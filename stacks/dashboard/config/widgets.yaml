@@ -11,8 +11,8 @@
       hourCycle: h12
 
 - openmeteo:
-    label: Home
-    latitude: 0.0          # Nearby City area (adjust if wrong)
+    label: Hometown
+    latitude: 0.0         # Hometown
     longitude: 0.0
     timezone: America/Chicago
     units: imperial
