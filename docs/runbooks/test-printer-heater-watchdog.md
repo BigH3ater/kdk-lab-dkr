@@ -11,6 +11,11 @@ table are in the [service page](../services/home-assistant.md#3d-printer-p1s-hea
 Run the tests attended, next to the printer, with the phone at hand. A false trip
 only costs print time. A heater left on is not acceptable.
 
+> **Until PR 2 wires the Panda's chamber temperature, the Panda Breath must not run
+> unattended.** Without it R1 cannot see an over-temperature. The Panda plug
+> refuses to turn on unless **Panda without telemetry (attended)** is on, and that
+> override turns itself off at every HA restart.
+
 ## Before you start
 
 All of these must be true:
@@ -25,6 +30,8 @@ All of these must be true:
    reads **0**. Before PR 2 it reads **3**: the Panda chamber temp, the sensor
    fault and drying have no data yet. Then skip the tests marked *(PR 2)*.
 4. Settings → Automations: every `P1S …` automation is enabled.
+5. Before PR 2 only: for every test that needs the Panda on, turn on **Panda without
+   telemetry (attended)** on the page and stay with the printer.
 
 **Shortening a limit.** Set the `input_number.p1s_*` value in the UI (Settings →
 Devices & services → Helpers, or the entity's more-info dialog). The repo owns the
@@ -43,20 +50,25 @@ for rules that act at once.
 - the **Last trip** line on the page names the rule;
 - Settings → Logbook has a *P1S watchdog* entry: "R<N> tripped: …".
 
-Turn the watchdog on for the tests: **Watchdog enabled** on the page.
+Turn the watchdog on for the tests with **Enable watchdog** on the page (it asks
+first). R1 and R7 act even with the watchdog off.
 
 ## R1: chamber over-temperature (PR 2)
 
 1. Heat the chamber: Panda in Auto mode, preheat the bed from the printer screen
    (no print), and wait until *Chamber* reads about 35 °C.
-2. Set `input_number.p1s_panda_max_temp` to 2 °C below the chamber reading.
-3. Within about 1 min: a **critical** R1 alert, the Panda plug off, and *Panda trip latched* on.
+2. Set `input_number.p1s_panda_max_temp` to 2 °C below the chamber reading. The
+   rules are level-based, so a limit lowered below the current reading trips just
+   like a rising temperature does.
+3. Within about 1 min: a **critical** R1 alert, the Panda plug off, and *Panda trip
+   latched* on. The **Trip latched** banner names the cause.
 4. **Latch, page:** tap *Panda Breath plug*. It stays off, and a note says the trip is latched.
 5. **Latch, other routes:** press the button on the plug, or toggle it in
    `zigbee.kmkdp.com`. It comes on, then goes off again within seconds, with a
    "switched off again" note.
-6. **Reset:** tap **Reset trip** and confirm. *Panda trip latched* goes off, but the
-   plug stays off. Turn it on by hand to check that it now stays on.
+6. **Reset:** tap **Reset trips** and confirm. *Panda trip latched* goes off, a
+   "Panda trip cleared" note names who cleared it, and the plug stays off. Turn it
+   on by hand to check that it now stays on.
 7. Set `p1s_panda_max_temp` back to 65 and switch the bed preheat off.
 
 ## R1: Panda sensor fault (PR 2)
@@ -127,7 +139,9 @@ longer than a device's report interval.
    printer shows offline: R6, EIBOS off. Unblock the P1S.
 2. **Plug not reporting:** as in R4 step 4, with the EIBOS plug: R6 "EIBOS plug not reporting".
 3. **12 h cap:** EIBOS plug on, then set `input_datetime.p1s_eibos_on_since` to 13
-   hours ago (as in R5 step 2). Within 1 min: R6 "cap 12 h".
+   hours ago (as in R5 step 2). Within 1 min: R6 "cap 12 h", EIBOS off and *EIBOS trip
+   latched* on. Turn the EIBOS on by hand (or let ha-bambulab do it): it goes off
+   again. Reset trips.
 4. Set `p1s_data_lost_minutes` back to 5. Put the ha-bambulab External AMS heater
    settings back: humidity thresholds, **55 °C** temperature cutoff, max runtime.
 
@@ -136,16 +150,38 @@ longer than a device's report interval.
 1. Turn both plugs on.
 2. Press the alarm's test button. If its test does not report `smoke: on` (many
    only beep), set the smoke alarm source entity to `on` in Developer Tools → States.
-3. The trip is immediate: **critical** R7, both plugs off, Panda latched.
+3. The trip is immediate: **critical** R7, both plugs off, both latched. This
+   also works with the watchdog off.
 4. While the alarm is still on, turn the EIBOS plug on by hand: it goes off again.
 5. Let the alarm clear (or set the source back to `off`), then reset the trip.
 
 ## Master switch
 
-1. Turn **Watchdog enabled** off.
+1. Turn the Panda plug on, then tap **Disable watchdog** and confirm. A **critical**
+   "Printer watchdog is OFF" alert arrives at once.
 2. Repeat the R3 fake (print status `failed`, grace 0, plug on). Nothing happens:
    no trip and no note.
-3. Turn the watchdog back on.
+3. **Hazard already present:** leave the fake `failed` state in place and tap
+   **Enable watchdog**. R3 trips at once (the evaluator checks every rule on
+   enable, and likewise at HA start).
+4. Clear the fake state and turn the Panda off.
+
+## Sources missing while heating
+
+1. Panda heating (bed preheat, as in R2), watchdog on.
+2. Set the smoke alarm source entity to `unavailable` in Developer Tools → States.
+3. About 1 min later: a **critical** "Printer heating with sources missing" alert
+   naming `binary_sensor.p1s_smoke`. Set the source back to `off`.
+
+## Restart with a hazard present
+
+1. Tap **Disable watchdog**, turn the Panda plug on, and set
+   `input_datetime.p1s_panda_on_since` to 15 hours ago (as in R5 step 2). R5's rule
+   sensor is now on, but gated.
+2. Restart HA. About 1 min after the start, a **critical** "Printer watchdog is OFF"
+   alert arrives, because a heater plug is on.
+3. Tap **Enable watchdog**. R5 "on for 15.x h (cap 14 h)" trips at once, which shows
+   that the clock survived the restart.
 
 ## Counters, maintenance and desiccant
 
@@ -164,7 +200,8 @@ longer than a device's report interval.
    repo value. Spot-check `p1s_panda_max_temp` 65, `p1s_idle_minutes` 20,
    `p1s_data_lost_minutes` 5, `p1s_overrun_minutes` 60 and `p1s_ams_humidity_minutes` 360.
 2. Check that **Watchdog enabled** is still on after the restart (it is restored),
-   and that *Panda trip latched* is off.
+   that both *trip latched* tiles are off (Reset trips if not), and that *Panda
+   without telemetry* is off.
 3. Unblock anything still blocked in UniFi, and switch the bed preheat off.
 4. Mark each maintenance task done once at its real state, so each one counts from
    its real last service (until then every task counts from the first deploy).
@@ -172,8 +209,9 @@ longer than a device's report interval.
 
 ## Rollback
 
-- **Stop the watchdog acting:** turn **Watchdog enabled** off. The plugs then
-  behave like plain plugs.
+- **Stop the watchdog acting:** tap **Disable watchdog**. R2–R6 stop, but R1, R7
+  and the latches still act, and a critical alert reminds you while a heater is on.
+  To stop everything, disable the `P1S watchdog evaluator` and `P1S latch` automations.
 - **Remove the whole package:** delete `printer.yaml` and the `printer` view in a
   PR. `pre_deploy` (`cp -f`) never deletes, so also remove
   `/opt/kdk-lab/home-assistant/config/packages/printer.yaml` on kdk-dkr-02, restart

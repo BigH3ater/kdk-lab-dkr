@@ -428,44 +428,91 @@ views:
       grid_options: {columns: 12}
       content: |-
         {%- set miss = state_attr('sensor.p1s_unwired_count', 'missing') or [] -%}
-        {%- if is_state('input_boolean.p1s_panda_tripped', 'on') -%}
-        <ha-alert alert-type="error">Panda trip latched: {{ states('input_text.p1s_last_trip') }}. Find the cause, then Reset trip. The plug stays off until someone turns it on.</ha-alert>
+        {%- if is_state('input_boolean.p1s_panda_tripped', 'on') or is_state('input_boolean.p1s_eibos_tripped', 'on') -%}
+        <ha-alert alert-type="error">Trip latched ({{ ['Panda' if is_state('input_boolean.p1s_panda_tripped', 'on'), 'EIBOS' if is_state('input_boolean.p1s_eibos_tripped', 'on')] | select | join(' + ') }}): {{ states('input_text.p1s_latched_trip') }}. Find the cause, then Reset trips. The plugs stay off until someone turns them on.</ha-alert>
         {%- endif %}
         {%- if is_state('input_boolean.p1s_watchdog_enabled', 'off') %}
-        <ha-alert alert-type="warning">Watchdog is OFF: nothing switches the heaters off. Enable it only after the runbook tests pass.</ha-alert>
+        <ha-alert alert-type="warning">Watchdog is OFF: only R1 (over-temperature, sensor fault) and R7 (smoke) act. Enable it only after the runbook tests pass.</ha-alert>
+        {%- endif %}
+        {%- if is_state('input_boolean.p1s_panda_without_telemetry', 'on') %}
+        <ha-alert alert-type="warning">Panda runs without chamber telemetry: stay with the printer. A restart turns this off.</ha-alert>
         {%- endif %}
         {%- if miss | count > 0 %}
-        <ha-alert alert-type="info">No data yet from {{ miss | count }}: {{ miss | map('replace', 'sensor.', '') | map('replace', 'binary_sensor.', '') | map('replace', 'switch.', '') | join(', ') }}. Rules that need them stay idle.</ha-alert>
+        <ha-alert alert-type="info">No data from {{ miss | count }}: {{ miss | map('replace', 'sensor.', '') | map('replace', 'binary_sensor.', '') | map('replace', 'switch.', '') | join(', ') }}.</ha-alert>
         {%- endif %}
-        Last trip: **{{ states('input_text.p1s_last_trip') if states('input_text.p1s_last_trip') not in ['', 'unknown'] else 'none' }}**
+        Last trip: **{{ states('input_text.p1s_last_trip') if states('input_text.p1s_last_trip') not in ['', 'unknown', '-'] else 'none' }}**
+    # State only: no toggle, and tap does nothing (more-info would show one).
+    # Changes go through the confirmed buttons below.
     - type: tile
       entity: input_boolean.p1s_watchdog_enabled
       name: Watchdog enabled
       grid_options: {columns: 6}
-      features:
-      - type: toggle
+      tap_action: {action: none}
+      hold_action: {action: none}
+    - type: tile
+      entity: sensor.p1s_unwired_count
+      name: Sources without data
+      grid_options: {columns: 6}
     - type: tile
       entity: input_boolean.p1s_panda_tripped
       name: Panda trip latched
       grid_options: {columns: 6}
-      tap_action:
-        action: more-info
+      tap_action: {action: none}
+      hold_action: {action: none}
+    - type: tile
+      entity: input_boolean.p1s_eibos_tripped
+      name: EIBOS trip latched
+      grid_options: {columns: 6}
+      tap_action: {action: none}
+      hold_action: {action: none}
     - type: button
-      name: Reset trip
+      name: Enable watchdog
+      icon: mdi:shield-check
+      show_state: false
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.p1s_watchdog_enabled
+        confirmation:
+          text: "Enable the watchdog? Only after every runbook test passed."
+    - type: button
+      name: Disable watchdog
+      icon: mdi:shield-off
+      show_state: false
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.p1s_watchdog_enabled
+        confirmation:
+          text: "Disable the watchdog? R2-R6 stop acting and your phone gets a critical alert while a heater is on."
+    - type: button
+      name: Reset trips
       icon: mdi:restore-alert
       show_state: false
-      grid_options: {columns: 6}
+      grid_options: {columns: 4}
       tap_action:
         action: perform-action
         perform_action: input_button.press
         target:
           entity_id: input_button.p1s_reset_trip
         confirmation:
-          text: "Reset the Panda trip? Only after you found the cause. The plug stays off until someone turns it on."
+          text: "Reset the latched trips? Only after you found the cause. The plugs stay off until someone turns them on."
     - type: tile
-      entity: sensor.p1s_unwired_count
-      name: Sources without data
-      grid_options: {columns: 6}
+      entity: input_boolean.p1s_panda_without_telemetry
+      name: Panda without telemetry (attended)
+      grid_options: {columns: 12}
+      tap_action:
+        action: perform-action
+        perform_action: input_boolean.toggle
+        target:
+          entity_id: input_boolean.p1s_panda_without_telemetry
+        confirmation:
+          text: "Toggle running the Panda without chamber telemetry? Only while you stay with the printer."
+      hold_action: {action: none}
 
   - type: grid
     cards:
@@ -563,7 +610,7 @@ views:
         <ha-alert alert-type="warning">Due: {{ due | map('replace', '_', ' ') | join(', ') }}</ha-alert>
         {%- endif %}
 
-        Tap a task when you have done it (it asks first): hours and date reset to now. Every task counts from the first deploy until it is first marked done.
+        Tap a task when you have done it (it asks first): hours and date reset to now. Every task counts from the first deploy until it is first marked done. AMS desiccant only logs the date: its alert clears when the AMS humidity drops.
     - type: tile
       entity: binary_sensor.p1s_carbon_filter_due
       name: Bento Box carbon
@@ -741,6 +788,6 @@ views:
         target:
           entity_id: input_button.p1s_ams_desiccant_done
         confirmation:
-          text: "Mark done: you changed or dried the AMS desiccant?"
+          text: "Log that you changed or dried the AMS desiccant? This records the date only; the alert clears when the AMS humidity drops."
       hold_action:
         action: more-info
