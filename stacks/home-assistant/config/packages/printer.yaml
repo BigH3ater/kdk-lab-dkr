@@ -1,0 +1,1343 @@
+# Bambu P1S — heater watchdog, run-time counters and maintenance helpers.
+# Shipped from git (stacks/home-assistant/config/packages/). Plan: vault
+# "1. Projects/maker-tools/p1s-home-assistant.md". Docs: docs/services/home-assistant.md
+# (section "3D printer (P1S)"); tests: docs/runbooks/test-printer-heater-watchdog.md.
+#
+# Hardware: P1S (0.4 hardened nozzle, hardened extruder gear), AMS gen 1,
+# BIQU Panda Breath chamber heater, EIBOS Series X AMS dryer, Bento Box carbon
+# filter, SteinWipe nozzle wiper. The Panda and the EIBOS each run from a Zigbee
+# power-metering plug (zigbee2mqtt, power_on_behavior: off, availability on).
+#
+# Sections, in file order:
+#   1. ADAPTERS     every outside entity (ha-bambulab, the two plugs, the Panda's
+#                   MQTT entities, the smoke alarm) is read in exactly ONE place: a
+#                   template entity with `variables: { src: ... }  # SET AFTER PAIRING:`.
+#                   Wiring the real ids later = edit those `src` lines, nothing else.
+#                   An adapter is `unknown` while its source does not exist (or has
+#                   no value) and `unavailable` when the source is unavailable (or
+#                   when `src` points at the adapter itself). It never turns a
+#                   missing reading into 0 or into "printing". Also the derived
+#                   states (printing, print_active, heater drawing power).
+#   2. RULES        one level-based binary sensor per watchdog condition
+#                   (binary_sensor.p1s_rule_*). Durations are `delay_on`, so a
+#                   condition that already holds at HA start or when the watchdog is
+#                   switched on still trips after its delay. Attributes say which
+#                   rule, which plugs, which latch, and whether the master switch
+#                   gates it. Plus the alert conditions (blind while heating).
+#   3. MAINTENANCE  hours/days since and due sensors per task.
+#   4. COUNTERS     print / Panda heater / EIBOS dryer hours (Riemann sum).
+#   5. SETTINGS     thresholds and intervals: input_numbers with `initial`, so the
+#                   repo owns them (a UI change lasts until the next restart).
+#                   Plus the watchdog state helpers (master switch, latches, clocks).
+#   6. SCRIPTS      p1s_notify, p1s_trip (every shutoff), p1s_maintenance_done.
+#   7. AUTOMATIONS  the evaluator (trips every rule sensor that is on), latches,
+#                   clocks, alerts, maintenance buttons.
+#
+# Master switch input_boolean.p1s_watchdog_enabled (off when first created, then
+# restored) gates R2–R6. R1 (over-temperature / sensor fault) and R7 (smoke)
+# act even with it off. Switching it off while a heater is on pages the phone.
+#
+# Later PRs (hooks only here):
+#   PR 2  Mosquitto LAN listener for the Panda Breath's native MQTT. Then set the
+#         Panda `src` lines below; R1 and the Panda half of R4 go live.
+#   PR 3  Vikunja "3D Printer" project + Node-RED bridge: reads
+#         binary_sensor.p1s_*_due, calls script.p1s_maintenance_done {task: <id>}.
+#
+# Phone alerts go to the owner only (notify.mobile_app_iphone), via script.p1s_notify.
+
+# ---------------------------------------------------------------------------
+# 1. ADAPTERS (+ states derived only from adapters)
+# ---------------------------------------------------------------------------
+# Every adapter's availability also refuses `src == this entity`: if a real id
+# ever equals the adapter's own id (e.g. ha-bambulab names one binary_sensor.p1s_online),
+# the adapter goes unavailable (= lost data, R4 trips) instead of reading itself.
+template:
+  - sensor:
+      # ha-bambulab "Print Status" (idle, init, offline, prepare, running, pause,
+      # finish, failed, slicing, unknown). Lower-cased copy.
+      - name: p1s_print_state
+        unique_id: p1s_print_state
+        icon: mdi:printer-3d
+        variables:
+          src: sensor.set_after_pairing_p1s_print_status   # SET AFTER PAIRING: ha-bambulab print status sensor
+        availability: &avail "{{ src != this.entity_id and states(src) != 'unavailable' }}"
+        state: "{{ states(src) | lower if has_value(src) else none }}"
+
+      # ha-bambulab AMS 1 humidity (%).
+      - name: p1s_ams_humidity
+        unique_id: p1s_ams_humidity
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        variables:
+          src: sensor.set_after_pairing_p1s_ams_1_humidity   # SET AFTER PAIRING: ha-bambulab AMS 1 humidity (percent, not the 1-5 index)
+        availability: *avail
+        state: &number "{{ states(src) | float if is_number(states(src)) else none }}"
+
+      # ha-bambulab "Total Usage Hours" — an estimate, kept as a cross-check
+      # against our own sensor.p1s_print_hours and the printer screen.
+      - name: p1s_total_usage_hours
+        unique_id: p1s_total_usage_hours
+        unit_of_measurement: h
+        icon: mdi:timer-cog-outline
+        variables:
+          src: sensor.set_after_pairing_p1s_total_usage   # SET AFTER PAIRING: ha-bambulab total usage hours
+        availability: *avail
+        state: *number
+
+      # Panda Breath plug power (W), zigbee2mqtt.
+      - name: p1s_panda_plug_power
+        unique_id: p1s_panda_plug_power
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        variables:
+          src: sensor.set_after_pairing_panda_plug_power   # SET AFTER PAIRING: Panda plug power sensor (z2m)
+        availability: *avail
+        state: *number
+
+      # EIBOS dryer plug power (W), zigbee2mqtt.
+      - name: p1s_eibos_plug_power
+        unique_id: p1s_eibos_plug_power
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        variables:
+          src: sensor.set_after_pairing_eibos_plug_power   # SET AFTER PAIRING: EIBOS plug power sensor (z2m)
+        availability: *avail
+        state: *number
+
+      # Panda Breath chamber temperature (°C). Arrives with PR 2 (native MQTT).
+      # No device_class: HA's unit system would convert it to °F (see doc).
+      - name: p1s_panda_chamber_temp
+        unique_id: p1s_panda_chamber_temp
+        unit_of_measurement: "°C"
+        state_class: measurement
+        icon: mdi:thermometer
+        variables:
+          src: sensor.set_after_pairing_panda_chamber_temp   # SET AFTER PAIRING (PR 2): Panda chamber_temp
+        availability: *avail
+        state: *number
+
+      # Counter inputs: 1 / 0, unknown when the source is unknown (so the
+      # integration below adds nothing for that time).
+      - name: p1s_printing_flag
+        unique_id: p1s_printing_flag
+        state: >-
+          {% set s = states('binary_sensor.p1s_printing') %}
+          {{ (1 if s == 'on' else 0) if s in ['on', 'off'] else none }}
+      - name: p1s_panda_heating_flag
+        unique_id: p1s_panda_heating_flag
+        state: >-
+          {% set p = states('sensor.p1s_panda_plug_power') %}
+          {{ (1 if p | float > states('input_number.p1s_heater_on_watts') | float(30) else 0)
+             if is_number(p) else none }}
+      - name: p1s_eibos_heating_flag
+        unique_id: p1s_eibos_heating_flag
+        state: >-
+          {% set p = states('sensor.p1s_eibos_plug_power') %}
+          {{ (1 if p | float > states('input_number.p1s_heater_on_watts') | float(30) else 0)
+             if is_number(p) else none }}
+
+      # Which adapters have no data. State = how many, attribute `missing` = ids.
+      - name: p1s_unwired_count
+        unique_id: p1s_unwired_count
+        icon: mdi:connection
+        variables:
+          checked:
+            - sensor.p1s_print_state
+            - binary_sensor.p1s_online
+            - binary_sensor.p1s_hms_serious
+            - sensor.p1s_ams_humidity
+            - sensor.p1s_total_usage_hours
+            - switch.p1s_panda_plug
+            - sensor.p1s_panda_plug_power
+            - switch.p1s_eibos_plug
+            - sensor.p1s_eibos_plug_power
+            - sensor.p1s_panda_chamber_temp
+            - binary_sensor.p1s_panda_sensor_fault
+            - binary_sensor.p1s_panda_drying
+            - binary_sensor.p1s_smoke
+        state: "{{ expand(checked) | selectattr('state', 'in', ['unknown', 'unavailable']) | list | count }}"
+        attributes:
+          missing: "{{ expand(checked) | selectattr('state', 'in', ['unknown', 'unavailable']) | map(attribute='entity_id') | list }}"
+
+  - binary_sensor:
+      # ha-bambulab online state.
+      - name: p1s_online
+        unique_id: p1s_online
+        device_class: connectivity
+        variables:
+          src: binary_sensor.set_after_pairing_p1s_online   # SET AFTER PAIRING: ha-bambulab online binary sensor
+        availability: *avail
+        state: &onoff "{{ is_state(src, 'on') if states(src) in ['on', 'off'] else none }}"
+
+      # ha-bambulab HMS errors -> "serious". If the source carries severity
+      # attributes (keys ending in "severity"), only fatal/serious count; if it
+      # carries none, any active HMS error counts (a false trip is acceptable).
+      - name: p1s_hms_serious
+        unique_id: p1s_hms_serious
+        device_class: problem
+        variables:
+          src: binary_sensor.set_after_pairing_p1s_hms_errors   # SET AFTER PAIRING: ha-bambulab HMS errors binary sensor
+        availability: *avail
+        state: >-
+          {% if states(src) not in ['on', 'off'] %}{{ none }}
+          {% elif is_state(src, 'off') %}false
+          {% else %}
+            {% set ns = namespace(sev=[]) %}
+            {% for k, v in (states[src].attributes.items() if states[src] else []) %}
+              {% if k | lower is search('severity$') %}{% set ns.sev = ns.sev + [v | string | lower] %}{% endif %}
+            {% endfor %}
+            {{ ns.sev | count == 0 or 'fatal' in ns.sev or 'serious' in ns.sev }}
+          {% endif %}
+
+      # Panda Breath sensor health (PR 2): PTC status and chamber sensor status,
+      # 0 = OK, 1 = open circuit, 2 = short. On = either is not 0.
+      - name: p1s_panda_sensor_fault
+        unique_id: p1s_panda_sensor_fault
+        device_class: problem
+        variables:
+          ptc: sensor.set_after_pairing_panda_ptc_status           # SET AFTER PAIRING (PR 2): Panda PTC sensor status
+          chamber: sensor.set_after_pairing_panda_chamber_status   # SET AFTER PAIRING (PR 2): Panda chamber sensor status
+        availability: >-
+          {{ this.entity_id not in [ptc, chamber]
+             and states(ptc) != 'unavailable' and states(chamber) != 'unavailable' }}
+        state: >-
+          {% set a, b = states(ptc), states(chamber) %}
+          {% if is_number(a) and a | int != 0 or is_number(b) and b | int != 0 %}true
+          {% elif is_number(a) and is_number(b) %}false
+          {% else %}{{ none }}{% endif %}
+
+      # Panda Breath drying cycle running (PR 2: drying_running).
+      - name: p1s_panda_drying
+        unique_id: p1s_panda_drying
+        icon: mdi:tumble-dryer
+        variables:
+          src: binary_sensor.set_after_pairing_panda_drying_running   # SET AFTER PAIRING (PR 2): Panda drying_running
+        availability: *avail
+        state: *onoff
+
+      # Smoke / CO alarm near the printer (installed before the heater runs).
+      - name: p1s_smoke
+        unique_id: p1s_smoke
+        device_class: smoke
+        variables:
+          src: binary_sensor.set_after_pairing_printer_smoke   # SET AFTER PAIRING: smoke alarm binary sensor
+        availability: *avail
+        state: *onoff
+
+      # --- derived from the adapters only ---
+      # printing = the extruder is working (feeds the print-hours counter).
+      - name: p1s_printing
+        unique_id: p1s_printing
+        icon: mdi:printer-3d-nozzle
+        availability: "{{ states('sensor.p1s_print_state') != 'unavailable' }}"
+        state: >-
+          {% set s = states('sensor.p1s_print_state') %}
+          {{ s == 'running' if s != 'unknown' else none }}
+      # A pause longer than p1s_pause_max_minutes stops counting as a job.
+      - name: p1s_pause_too_long
+        unique_id: p1s_pause_too_long
+        delay_on: "{{ (states('input_number.p1s_pause_max_minutes') | float(30) * 60) | int }}"
+        state: "{{ is_state('sensor.p1s_print_state', 'pause') }}"
+      # print_active = a job is under way (init, preparing, printing, or paused for
+      # less than the pause limit): the chamber heater may legitimately run.
+      # `slicing` does not count. Unknown/unavailable when the printer data is.
+      - name: p1s_print_active
+        unique_id: p1s_print_active
+        icon: mdi:printer-3d
+        availability: "{{ states('sensor.p1s_print_state') != 'unavailable' }}"
+        state: >-
+          {% set s = states('sensor.p1s_print_state') %}
+          {% if s == 'unknown' %}{{ none }}
+          {% else %}{{ s in ['init', 'prepare', 'running']
+                       or (s == 'pause' and not is_state('binary_sensor.p1s_pause_too_long', 'on')) }}{% endif %}
+
+      # Heater drawing power: power above the threshold, or the plug switched on
+      # while its power reading is missing (an unknown reading counts as drawing).
+      # Unknown only when neither the power nor the switch has a value.
+      - name: p1s_panda_drawing
+        unique_id: p1s_panda_drawing
+        device_class: power
+        variables: { power: sensor.p1s_panda_plug_power, plug: switch.p1s_panda_plug }
+        state: &drawing >-
+          {% set p = states(power) %}
+          {% if is_number(p) %}{{ p | float > states('input_number.p1s_heater_on_watts') | float(30) }}
+          {% elif is_state(plug, 'on') %}true
+          {% elif is_state(plug, 'off') %}false
+          {% else %}{{ none }}{% endif %}
+      - name: p1s_eibos_drawing
+        unique_id: p1s_eibos_drawing
+        device_class: power
+        variables: { power: sensor.p1s_eibos_plug_power, plug: switch.p1s_eibos_plug }
+        state: *drawing
+
+      # AMS desiccant (maintenance "on alert"): humidity above the limit for
+      # p1s_ams_humidity_minutes (6 h) while the EIBOS plug is available (so the
+      # dryer should have dried it). Clears when the humidity drops.
+      - name: p1s_ams_desiccant_due
+        unique_id: p1s_ams_desiccant_due
+        device_class: problem
+        icon: mdi:water-percent-alert
+        delay_on: >-
+          {% set m = states('input_number.p1s_ams_humidity_minutes') | int(360) %}
+          {{ '%02d:%02d:00' % (m // 60, m % 60) }}
+        state: >-
+          {{ states('sensor.p1s_ams_humidity') | float(0) > states('input_number.p1s_ams_humidity_limit') | float(30)
+             and states('switch.p1s_eibos_plug') in ['on', 'off'] }}
+        attributes:
+          summary: "AMS {{ states('sensor.p1s_ams_humidity') }} % (limit {{ states('input_number.p1s_ams_humidity_limit') | int(30) }} % for {{ (states('input_number.p1s_ams_humidity_minutes') | int(360) / 60) | round(1) }} h)"
+
+  - switch:
+      # The two plugs. The watchdog only ever switches these wrappers.
+      # Panda turn_on is refused while its trip is latched, and while the Panda
+      # has no chamber temperature (before PR 2) unless the attended override
+      # input_boolean.p1s_panda_without_telemetry is on. The latch automation also
+      # switches the real plug off again if it comes on some other way.
+      - name: p1s_panda_plug
+        unique_id: p1s_panda_plug
+        icon: mdi:heat-wave
+        variables:
+          src: switch.set_after_pairing_panda_plug   # SET AFTER PAIRING: Panda plug switch (z2m)
+        availability: *avail
+        state: *onoff
+        turn_on:
+          - choose:
+              - conditions: "{{ is_state('input_boolean.p1s_panda_tripped', 'on') }}"
+                sequence:
+                  - action: script.p1s_notify
+                    data:
+                      title: "Panda Breath stays off"
+                      message: "The watchdog trip is latched ({{ states('input_text.p1s_latched_trip') }}). Reset it on the printer page first."
+                      tag: p1s_latch
+              - conditions: >-
+                  {{ not is_number(states('sensor.p1s_panda_chamber_temp'))
+                     and is_state('input_boolean.p1s_panda_without_telemetry', 'off') }}
+                sequence:
+                  - action: script.p1s_notify
+                    data:
+                      title: "Panda Breath stays off"
+                      message: "No chamber temperature from the Panda. Turn on 'Panda without telemetry (attended)' to run it while you watch."
+                      tag: p1s_latch
+            default:
+              - action: switch.turn_on
+                target: { entity_id: "{{ src }}" }
+        turn_off:
+          - action: switch.turn_off
+            target: { entity_id: "{{ src }}" }
+      # ha-bambulab's External AMS heater option drives the REAL EIBOS plug
+      # (humidity on/off, temperature cutoff, max runtime). This wrapper is for
+      # the independent watchdog (R6/R7) and the dashboard.
+      - name: p1s_eibos_plug
+        unique_id: p1s_eibos_plug
+        icon: mdi:tumble-dryer
+        variables:
+          src: switch.set_after_pairing_eibos_plug   # SET AFTER PAIRING: EIBOS plug switch (z2m)
+        availability: *avail
+        state: *onoff
+        turn_on:
+          - if: "{{ is_state('input_boolean.p1s_eibos_tripped', 'on') }}"
+            then:
+              - action: script.p1s_notify
+                data:
+                  title: "EIBOS stays off"
+                  message: "The watchdog trip is latched ({{ states('input_text.p1s_latched_trip') }}). Reset it on the printer page first."
+                  tag: p1s_latch
+            else:
+              - action: switch.turn_on
+                target: { entity_id: "{{ src }}" }
+        turn_off:
+          - action: switch.turn_off
+            target: { entity_id: "{{ src }}" }
+
+# ---------------------------------------------------------------------------
+# 2. RULES — one level-based binary sensor per watchdog condition.
+# The evaluator automation (section 7) trips every rule sensor that is on: when
+# it turns on, at HA start, when the watchdog is switched on, and every minute
+# while the plug it protects still reads on. Attributes:
+#   rule, reason (with the readings), plugs (switched off), latch (latches set),
+#   gated (true = needs input_boolean.p1s_watchdog_enabled), level (notification).
+# Shared conditions:
+#   printer lost = print state unknown / unavailable / offline, or online not on
+#   Panda lost   = chamber temp unavailable, or unknown without the override
+# ---------------------------------------------------------------------------
+  - binary_sensor:
+      - name: p1s_rule_r1_overtemp
+        unique_id: p1s_rule_r1_overtemp
+        device_class: problem
+        delay_on: "00:01:00"
+        state: >-
+          {{ states('sensor.p1s_panda_chamber_temp') | float(-1000)
+             >= states('input_number.p1s_panda_max_temp') | float(65) }}
+        attributes:
+          rule: R1
+          reason: "chamber {{ states('sensor.p1s_panda_chamber_temp') }} °C at or above {{ states('input_number.p1s_panda_max_temp') | int(65) }} °C for 1 min"
+          plugs: "{{ ['panda'] }}"
+          latch: "{{ ['panda'] }}"
+          gated: "{{ false }}"
+          level: critical
+      - name: p1s_rule_r1_fault
+        unique_id: p1s_rule_r1_fault
+        device_class: problem
+        state: "{{ is_state('binary_sensor.p1s_panda_sensor_fault', 'on') }}"
+        attributes:
+          rule: R1
+          reason: "Panda PTC or chamber sensor fault"
+          plugs: "{{ ['panda'] }}"
+          latch: "{{ ['panda'] }}"
+          gated: "{{ false }}"
+          level: critical
+      - name: p1s_rule_r2_idle_heat
+        unique_id: p1s_rule_r2_idle_heat
+        device_class: problem
+        delay_on: "{{ (states('input_number.p1s_idle_minutes') | float(20) * 60) | int }}"
+        state: >-
+          {{ is_state('binary_sensor.p1s_panda_drawing', 'on')
+             and not is_state('binary_sensor.p1s_print_active', 'on')
+             and not is_state('binary_sensor.p1s_panda_drying', 'on') }}
+        attributes:
+          rule: R2
+          reason: "Panda drawing power with no print for {{ states('input_number.p1s_idle_minutes') | int(20) }} min (printer {{ states('sensor.p1s_print_state') }})"
+          plugs: "{{ ['panda'] }}"
+          latch: "{{ [] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      - name: p1s_rule_r3_failed
+        unique_id: p1s_rule_r3_failed
+        device_class: problem
+        delay_on: "{{ (states('input_number.p1s_failed_grace_minutes') | float(5) * 60) | int }}"
+        state: >-
+          {{ (is_state('sensor.p1s_print_state', 'failed') or is_state('binary_sensor.p1s_hms_serious', 'on'))
+             and (is_state('switch.p1s_panda_plug', 'on') or is_state('binary_sensor.p1s_panda_drawing', 'on'))
+             and not is_state('binary_sensor.p1s_panda_drying', 'on') }}
+        attributes:
+          rule: R3
+          reason: "{{ 'print failed' if is_state('sensor.p1s_print_state', 'failed') else 'serious HMS error' }} for {{ states('input_number.p1s_failed_grace_minutes') | int(5) }} min"
+          plugs: "{{ ['panda'] }}"
+          latch: "{{ [] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      - name: p1s_rule_r4_data_lost
+        unique_id: p1s_rule_r4_data_lost
+        device_class: problem
+        delay_on: &lost_delay "{{ (states('input_number.p1s_data_lost_minutes') | float(5) * 60) | int }}"
+        state: >-
+          {% set printer_lost = states('sensor.p1s_print_state') in ['unknown', 'unavailable', 'offline']
+                                or not is_state('binary_sensor.p1s_online', 'on') %}
+          {% set t = states('sensor.p1s_panda_chamber_temp') %}
+          {% set panda_lost = t == 'unavailable'
+                              or (t == 'unknown' and is_state('input_boolean.p1s_panda_without_telemetry', 'off')) %}
+          {{ is_state('binary_sensor.p1s_panda_drawing', 'on') and (printer_lost or panda_lost) }}
+        attributes:
+          rule: R4
+          reason: "Panda drawing power with data lost for {{ states('input_number.p1s_data_lost_minutes') | int(5) }} min (printer {{ states('sensor.p1s_print_state') }}, online {{ states('binary_sensor.p1s_online') }}, chamber {{ states('sensor.p1s_panda_chamber_temp') }})"
+          plugs: "{{ ['panda'] }}"
+          latch: "{{ [] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      - name: p1s_rule_r4_plug_lost
+        unique_id: p1s_rule_r4_plug_lost
+        device_class: problem
+        delay_on: *lost_delay
+        state: "{{ is_state('sensor.p1s_panda_plug_power', 'unavailable') }}"
+        attributes:
+          rule: R4
+          reason: "Panda plug not reporting for {{ states('input_number.p1s_data_lost_minutes') | int(5) }} min — check it by hand, the off command may not arrive"
+          plugs: "{{ ['panda'] }}"
+          latch: "{{ [] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      # R5 from the stored clocks (input_datetime, restored), re-rendered every minute.
+      - name: p1s_rule_r5_on_too_long
+        unique_id: p1s_rule_r5_on_too_long
+        device_class: problem
+        state: >-
+          {% set on_ts = state_attr('input_datetime.p1s_panda_on_since', 'timestamp') | float(0) %}
+          {% set end_ts = state_attr('input_datetime.p1s_print_ended', 'timestamp') | float(0) %}
+          {% set on_h = (now().timestamp() - on_ts) / 3600 %}
+          {% set idle_min = (now().timestamp() - [on_ts, end_ts] | max) / 60 %}
+          {{ is_state('switch.p1s_panda_plug', 'on')
+             and (on_h >= states('input_number.p1s_panda_max_hours') | float(14)
+                  or (not is_state('binary_sensor.p1s_print_active', 'on')
+                      and not is_state('binary_sensor.p1s_panda_drying', 'on')
+                      and idle_min >= states('input_number.p1s_overrun_minutes') | float(60))) }}
+        attributes:
+          rule: R5
+          reason: >-
+            {% set on_ts = state_attr('input_datetime.p1s_panda_on_since', 'timestamp') | float(0) %}
+            {% set end_ts = state_attr('input_datetime.p1s_print_ended', 'timestamp') | float(0) %}
+            {% set on_h = (now().timestamp() - on_ts) / 3600 %}
+            {% set max_h = states('input_number.p1s_panda_max_hours') | float(14) %}
+            {% if on_h >= max_h %}Panda plug on for {{ on_h | round(1) }} h (cap {{ '%g' % max_h }} h)
+            {%- else %}Panda plug on {{ ((now().timestamp() - [on_ts, end_ts] | max) / 60) | round | int }} min after the print ended or with no print (limit {{ states('input_number.p1s_overrun_minutes') | int(60) }} min){% endif %}
+          plugs: "{{ ['panda'] }}"
+          latch: "{{ [] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      - name: p1s_rule_r6_data_lost
+        unique_id: p1s_rule_r6_data_lost
+        device_class: problem
+        delay_on: *lost_delay
+        state: >-
+          {{ is_state('binary_sensor.p1s_eibos_drawing', 'on')
+             and (states('sensor.p1s_print_state') in ['unknown', 'unavailable', 'offline']
+                  or not is_state('binary_sensor.p1s_online', 'on')) }}
+        attributes:
+          rule: R6
+          reason: "EIBOS drawing power while the printer is offline or its data is lost for {{ states('input_number.p1s_data_lost_minutes') | int(5) }} min"
+          plugs: "{{ ['eibos'] }}"
+          latch: "{{ [] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      - name: p1s_rule_r6_plug_lost
+        unique_id: p1s_rule_r6_plug_lost
+        device_class: problem
+        delay_on: *lost_delay
+        state: "{{ is_state('sensor.p1s_eibos_plug_power', 'unavailable') }}"
+        attributes:
+          rule: R6
+          reason: "EIBOS plug not reporting for {{ states('input_number.p1s_data_lost_minutes') | int(5) }} min — check it by hand"
+          plugs: "{{ ['eibos'] }}"
+          latch: "{{ [] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      # 12 h cap per on-cycle, LATCHED: ha-bambulab would otherwise switch the
+      # plug back on and start a new cycle. Reset by hand.
+      - name: p1s_rule_r6_cap
+        unique_id: p1s_rule_r6_cap
+        device_class: problem
+        state: >-
+          {{ is_state('switch.p1s_eibos_plug', 'on')
+             and (now().timestamp() - state_attr('input_datetime.p1s_eibos_on_since', 'timestamp') | float(0)) / 3600
+                 >= states('input_number.p1s_eibos_max_hours') | float(12) }}
+        attributes:
+          rule: R6
+          reason: >-
+            {% set on_h = (now().timestamp() - state_attr('input_datetime.p1s_eibos_on_since', 'timestamp') | float(0)) / 3600 %}
+            EIBOS plug on for {{ on_h | round(1) }} h (cap {{ '%g' % (states('input_number.p1s_eibos_max_hours') | float(12)) }} h)
+          plugs: "{{ ['eibos'] }}"
+          latch: "{{ ['eibos'] }}"
+          gated: "{{ true }}"
+          level: time-sensitive
+      - name: p1s_rule_r7_smoke
+        unique_id: p1s_rule_r7_smoke
+        device_class: problem
+        state: "{{ is_state('binary_sensor.p1s_smoke', 'on') }}"
+        attributes:
+          rule: R7
+          reason: "smoke alarm"
+          plugs: "{{ ['panda', 'eibos'] }}"
+          latch: "{{ ['panda', 'eibos'] }}"
+          gated: "{{ false }}"
+          level: critical
+
+      # Alert (page, no shutoff): the watchdog is on and a heater draws power
+      # while a source it needs has no data (incl. the smoke alarm). The three
+      # Panda telemetry adapters are ignored while the attended override is on.
+      - name: p1s_alert_blind_heating
+        unique_id: p1s_alert_blind_heating
+        device_class: problem
+        delay_on: "00:01:00"
+        state: >-
+          {% set skip = ['sensor.p1s_panda_chamber_temp', 'binary_sensor.p1s_panda_sensor_fault', 'binary_sensor.p1s_panda_drying']
+                        if is_state('input_boolean.p1s_panda_without_telemetry', 'on') else [] %}
+          {% set miss = (state_attr('sensor.p1s_unwired_count', 'missing') or []) | reject('in', skip) | list %}
+          {{ is_state('input_boolean.p1s_watchdog_enabled', 'on')
+             and (is_state('binary_sensor.p1s_panda_drawing', 'on') or is_state('binary_sensor.p1s_eibos_drawing', 'on'))
+             and miss | count > 0 }}
+        attributes:
+          missing: >-
+            {% set skip = ['sensor.p1s_panda_chamber_temp', 'binary_sensor.p1s_panda_sensor_fault', 'binary_sensor.p1s_panda_drying']
+                          if is_state('input_boolean.p1s_panda_without_telemetry', 'on') else [] %}
+            {{ (state_attr('sensor.p1s_unwired_count', 'missing') or []) | reject('in', skip) | list }}
+
+# ---------------------------------------------------------------------------
+# 3. MAINTENANCE — template sensors (helpers in section 5)
+# ---------------------------------------------------------------------------
+# One block per task, all built from the same three templates (YAML anchors
+# &hours_since / &days_since / &due, defined on the first task). Each entity
+# only sets its `variables`: task id (matches the helper names) and, for
+# hour-based tasks, the counter that measures it.
+#   sensor.p1s_<task>_hours_since   counter - input_number.p1s_<task>_hours_at_service
+#   sensor.p1s_<task>_days_since    now - input_datetime.p1s_<task>_last_done
+#   binary_sensor.p1s_<task>_due    on at whichever limit comes first
+# A new input_datetime starts at midnight of the day it is created, and the
+# counters start at 0, so every task counts from the first deploy until it is
+# marked done at its real state.
+  - sensor:
+      # --- hours since last service (hour-based tasks only) ---
+      - name: p1s_carbon_filter_hours_since
+        unique_id: p1s_carbon_filter_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: carbon_filter, counter: sensor.p1s_print_hours }
+        state: &hours_since >-
+          {% set c = states(counter) | float(none) %}
+          {% set at = states('input_number.p1s_' ~ task ~ '_hours_at_service') | float(0) %}
+          {{ ([c - at, 0] | max) | round(1) if c is not none else none }}
+        attributes: &hours_since_attrs
+          counter: "{{ counter }}"
+          # true when the counter is below the stored reading (counter restarted
+          # from 0): automation p1s_counter_reset re-bases hours_at_service.
+          counter_reset: >-
+            {% set c = states(counter) | float(none) %}
+            {{ c is not none and c < states('input_number.p1s_' ~ task ~ '_hours_at_service') | float(0) }}
+      - name: p1s_panda_filter_hours_since
+        unique_id: p1s_panda_filter_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: panda_filter, counter: sensor.p1s_panda_heater_hours }
+        state: *hours_since
+        attributes: *hours_since_attrs
+      - name: p1s_rods_hours_since
+        unique_id: p1s_rods_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: rods, counter: sensor.p1s_print_hours }
+        state: *hours_since
+        attributes: *hours_since_attrs
+      - name: p1s_belts_hours_since
+        unique_id: p1s_belts_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: belts, counter: sensor.p1s_print_hours }
+        state: *hours_since
+        attributes: *hours_since_attrs
+      - name: p1s_steinwipe_hours_since
+        unique_id: p1s_steinwipe_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: steinwipe, counter: sensor.p1s_print_hours }
+        state: *hours_since
+        attributes: *hours_since_attrs
+      - name: p1s_fans_hours_since
+        unique_id: p1s_fans_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: fans, counter: sensor.p1s_print_hours }
+        state: *hours_since
+        attributes: *hours_since_attrs
+      - name: p1s_nozzle_hours_since
+        unique_id: p1s_nozzle_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: nozzle, counter: sensor.p1s_print_hours }
+        state: *hours_since
+        attributes: *hours_since_attrs
+      - name: p1s_eibos_hours_since
+        unique_id: p1s_eibos_hours_since
+        unit_of_measurement: h
+        icon: mdi:timer-sand
+        variables: { task: eibos, counter: sensor.p1s_eibos_dryer_hours }
+        state: *hours_since
+        attributes: *hours_since_attrs
+
+      # --- days since last done (every task) ---
+      - name: p1s_carbon_filter_days_since
+        unique_id: p1s_carbon_filter_days_since
+        unit_of_measurement: d
+        icon: mdi:calendar-clock
+        variables: { task: carbon_filter }
+        state: &days_since >-
+          {% set ts = state_attr('input_datetime.p1s_' ~ task ~ '_last_done', 'timestamp') | float(0) %}
+          {{ ((now().timestamp() - ts) / 86400) | round(1) if ts > 946684800 else none }}
+      - { name: p1s_panda_filter_days_since, unique_id: p1s_panda_filter_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: panda_filter }, state: *days_since }
+      - { name: p1s_rods_days_since, unique_id: p1s_rods_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: rods }, state: *days_since }
+      - { name: p1s_belts_days_since, unique_id: p1s_belts_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: belts }, state: *days_since }
+      - { name: p1s_steinwipe_days_since, unique_id: p1s_steinwipe_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: steinwipe }, state: *days_since }
+      - { name: p1s_fans_days_since, unique_id: p1s_fans_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: fans }, state: *days_since }
+      - { name: p1s_z_screws_days_since, unique_id: p1s_z_screws_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: z_screws }, state: *days_since }
+      - { name: p1s_nozzle_days_since, unique_id: p1s_nozzle_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: nozzle }, state: *days_since }
+      - { name: p1s_ams_ptfe_days_since, unique_id: p1s_ams_ptfe_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: ams_ptfe }, state: *days_since }
+      - { name: p1s_eibos_days_since, unique_id: p1s_eibos_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: eibos }, state: *days_since }
+      - { name: p1s_firmware_days_since, unique_id: p1s_firmware_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: firmware }, state: *days_since }
+      - { name: p1s_ams_desiccant_days_since, unique_id: p1s_ams_desiccant_days_since, unit_of_measurement: d, icon: mdi:calendar-clock, variables: { task: ams_desiccant }, state: *days_since }
+
+      # How many tasks are due, attribute `tasks` = their ids (dashboard, PR 3).
+      - name: p1s_maintenance_due
+        unique_id: p1s_maintenance_due
+        icon: mdi:wrench-clock
+        variables:
+          tasks: [carbon_filter, panda_filter, rods, belts, steinwipe, fans, z_screws,
+                  nozzle, ams_ptfe, eibos, firmware, ams_desiccant]
+        state: >-
+          {% set ns = namespace(due=[]) %}
+          {% for t in tasks if is_state('binary_sensor.p1s_' ~ t ~ '_due', 'on') %}{% set ns.due = ns.due + [t] %}{% endfor %}
+          {{ ns.due | count }}
+        attributes:
+          tasks: >-
+            {% set ns = namespace(due=[]) %}
+            {% for t in tasks if is_state('binary_sensor.p1s_' ~ t ~ '_due', 'on') %}{% set ns.due = ns.due + [t] %}{% endfor %}
+            {{ ns.due }}
+
+  - binary_sensor:
+      - name: p1s_carbon_filter_due
+        unique_id: p1s_carbon_filter_due
+        device_class: problem
+        icon: mdi:air-filter
+        variables: { task: carbon_filter }
+        state: &due >-
+          {% set h = states('sensor.p1s_' ~ task ~ '_hours_since') | float(none) %}
+          {% set d = states('sensor.p1s_' ~ task ~ '_days_since') | float(none) %}
+          {% set eh = states('input_number.p1s_' ~ task ~ '_every_h') | float(0) %}
+          {% set ed = states('input_number.p1s_' ~ task ~ '_every_d') | float(0) %}
+          {{ (eh > 0 and h is not none and h >= eh) or (ed > 0 and d is not none and d >= ed) }}
+        attributes: &due_attrs
+          summary: >-
+            {% set h = states('sensor.p1s_' ~ task ~ '_hours_since') %}
+            {% set d = states('sensor.p1s_' ~ task ~ '_days_since') %}
+            {% set eh = states('input_number.p1s_' ~ task ~ '_every_h') | float(0) %}
+            {% set ed = states('input_number.p1s_' ~ task ~ '_every_d') | float(0) %}
+            {% set ns = namespace(p=[]) %}
+            {% if eh > 0 %}{% set ns.p = ns.p + [(h if is_number(h) else '?') ~ ' / ' ~ (eh | int) ~ ' h'] %}{% endif %}
+            {% if ed > 0 %}{% set ns.p = ns.p + [(d if is_number(d) else '?') ~ ' / ' ~ (ed | int) ~ ' d'] %}{% endif %}
+            {{ ns.p | join(' · ') }}
+      - { name: p1s_panda_filter_due, unique_id: p1s_panda_filter_due, device_class: problem, icon: mdi:air-filter, variables: { task: panda_filter }, state: *due, attributes: *due_attrs }
+      - { name: p1s_rods_due, unique_id: p1s_rods_due, device_class: problem, icon: mdi:ray-start-end, variables: { task: rods }, state: *due, attributes: *due_attrs }
+      - { name: p1s_belts_due, unique_id: p1s_belts_due, device_class: problem, icon: mdi:sync, variables: { task: belts }, state: *due, attributes: *due_attrs }
+      - { name: p1s_steinwipe_due, unique_id: p1s_steinwipe_due, device_class: problem, icon: mdi:brush, variables: { task: steinwipe }, state: *due, attributes: *due_attrs }
+      - { name: p1s_fans_due, unique_id: p1s_fans_due, device_class: problem, icon: mdi:fan, variables: { task: fans }, state: *due, attributes: *due_attrs }
+      - { name: p1s_z_screws_due, unique_id: p1s_z_screws_due, device_class: problem, icon: mdi:screw-lag, variables: { task: z_screws }, state: *due, attributes: *due_attrs }
+      - { name: p1s_nozzle_due, unique_id: p1s_nozzle_due, device_class: problem, icon: mdi:printer-3d-nozzle-alert, variables: { task: nozzle }, state: *due, attributes: *due_attrs }
+      - { name: p1s_ams_ptfe_due, unique_id: p1s_ams_ptfe_due, device_class: problem, icon: mdi:pipe, variables: { task: ams_ptfe }, state: *due, attributes: *due_attrs }
+      - { name: p1s_eibos_due, unique_id: p1s_eibos_due, device_class: problem, icon: mdi:tumble-dryer-alert, variables: { task: eibos }, state: *due, attributes: *due_attrs }
+      - { name: p1s_firmware_due, unique_id: p1s_firmware_due, device_class: problem, icon: mdi:update, variables: { task: firmware }, state: *due, attributes: *due_attrs }
+      # p1s_ams_desiccant_due is the humidity alert defined in section 1.
+
+# ---------------------------------------------------------------------------
+# 4. COUNTERS — cumulative hours, restored across restarts. Unitless (the 0/1
+# source has no unit), the names say hours. Left Riemann sum: a 0/1 step input
+# integrates exactly; max_sub_interval keeps it moving during a long print.
+# ---------------------------------------------------------------------------
+sensor:
+  - platform: integration
+    name: p1s_print_hours
+    unique_id: p1s_print_hours
+    source: sensor.p1s_printing_flag
+    method: left
+    round: 2
+    unit_time: h
+    max_sub_interval: { minutes: 1 }
+  - platform: integration
+    name: p1s_panda_heater_hours
+    unique_id: p1s_panda_heater_hours
+    source: sensor.p1s_panda_heating_flag
+    method: left
+    round: 2
+    unit_time: h
+    max_sub_interval: { minutes: 1 }
+  - platform: integration
+    name: p1s_eibos_dryer_hours
+    unique_id: p1s_eibos_dryer_hours
+    source: sensor.p1s_eibos_heating_flag
+    method: left
+    round: 2
+    unit_time: h
+    max_sub_interval: { minutes: 1 }
+
+# ---------------------------------------------------------------------------
+# 5. SETTINGS (repo-owned start values; see header) + watchdog state helpers
+# ---------------------------------------------------------------------------
+input_number:
+  # --- watchdog thresholds (plan start values) ---
+  p1s_panda_max_temp:      { name: "P1S R1 Panda max chamber temp", min: 30, max: 80, step: 1, initial: 65, unit_of_measurement: "°C", mode: box }
+  p1s_heater_on_watts:     { name: "P1S heater drawing power above", min: 1, max: 500, step: 1, initial: 30, unit_of_measurement: W, mode: box }
+  p1s_idle_minutes:        { name: "P1S R2 heater idle limit", min: 1, max: 120, step: 1, initial: 20, unit_of_measurement: min, mode: box }
+  p1s_failed_grace_minutes: { name: "P1S R3 off after failed print / HMS", min: 0, max: 60, step: 1, initial: 5, unit_of_measurement: min, mode: box }
+  p1s_data_lost_minutes:   { name: "P1S R4/R6 data lost limit", min: 1, max: 60, step: 1, initial: 5, unit_of_measurement: min, mode: box }
+  p1s_overrun_minutes:     { name: "P1S R5 Panda on after print end", min: 1, max: 240, step: 1, initial: 60, unit_of_measurement: min, mode: box }
+  p1s_panda_max_hours:     { name: "P1S R5 Panda max on time", min: 1, max: 48, step: 0.5, initial: 14, unit_of_measurement: h, mode: box }
+  p1s_eibos_max_hours:     { name: "P1S R6 EIBOS max on time", min: 1, max: 48, step: 0.5, initial: 12, unit_of_measurement: h, mode: box }
+  p1s_ams_humidity_limit:  { name: "P1S AMS desiccant humidity limit", min: 5, max: 90, step: 1, initial: 30, unit_of_measurement: "%", mode: box }
+  p1s_pause_max_minutes:    { name: "P1S pause counts as a job for", min: 1, max: 240, step: 1, initial: 30, unit_of_measurement: min, mode: box }
+  p1s_ams_humidity_minutes: { name: "P1S AMS desiccant humid for", min: 1, max: 1440, step: 1, initial: 360, unit_of_measurement: min, mode: box }
+
+  # --- maintenance intervals (plan start values; 0 = no limit of that kind) ---
+  p1s_carbon_filter_every_h: { name: "P1S Bento carbon every (print h)", min: 0, max: 5000, step: 10, initial: 600, unit_of_measurement: h, mode: box }
+  p1s_carbon_filter_every_d: { name: "P1S Bento carbon every (days)", min: 0, max: 730, step: 1, initial: 60, unit_of_measurement: d, mode: box }
+  p1s_panda_filter_every_h:  { name: "P1S Panda filter every (heater h)", min: 0, max: 5000, step: 10, initial: 300, unit_of_measurement: h, mode: box }
+  p1s_panda_filter_every_d:  { name: "P1S Panda filter every (days)", min: 0, max: 730, step: 1, initial: 90, unit_of_measurement: d, mode: box }
+  p1s_rods_every_h:          { name: "P1S carbon rods every (print h)", min: 0, max: 5000, step: 10, initial: 200, unit_of_measurement: h, mode: box }
+  p1s_rods_every_d:          { name: "P1S carbon rods every (days)", min: 0, max: 730, step: 1, initial: 30, unit_of_measurement: d, mode: box }
+  p1s_belts_every_h:         { name: "P1S belts every (print h)", min: 0, max: 5000, step: 10, initial: 200, unit_of_measurement: h, mode: box }
+  p1s_belts_every_d:         { name: "P1S belts every (days)", min: 0, max: 730, step: 1, initial: 30, unit_of_measurement: d, mode: box }
+  p1s_steinwipe_every_h:     { name: "P1S SteinWipe pad every (print h)", min: 0, max: 5000, step: 10, initial: 100, unit_of_measurement: h, mode: box }
+  p1s_steinwipe_every_d:     { name: "P1S SteinWipe pad every (days)", min: 0, max: 730, step: 1, initial: 30, unit_of_measurement: d, mode: box }
+  p1s_fans_every_h:          { name: "P1S fans every (print h)", min: 0, max: 5000, step: 10, initial: 500, unit_of_measurement: h, mode: box }
+  p1s_fans_every_d:          { name: "P1S fans every (days)", min: 0, max: 730, step: 1, initial: 90, unit_of_measurement: d, mode: box }
+  p1s_z_screws_every_d:      { name: "P1S Z lead screws every (days)", min: 0, max: 730, step: 1, initial: 90, unit_of_measurement: d, mode: box }
+  # 500 h; the plan says 250 h after abrasive CF filament: lower it here in a PR.
+  p1s_nozzle_every_h:        { name: "P1S nozzle inspection every (print h)", min: 0, max: 5000, step: 10, initial: 500, unit_of_measurement: h, mode: box }
+  p1s_ams_ptfe_every_d:      { name: "P1S AMS PTFE + feeders every (days)", min: 0, max: 730, step: 1, initial: 180, unit_of_measurement: d, mode: box }
+  p1s_eibos_every_h:         { name: "P1S EIBOS check every (dryer h)", min: 0, max: 5000, step: 10, initial: 500, unit_of_measurement: h, mode: box }
+  p1s_eibos_every_d:         { name: "P1S EIBOS check every (days)", min: 0, max: 730, step: 1, initial: 180, unit_of_measurement: d, mode: box }
+  p1s_firmware_every_d:      { name: "P1S firmware check every (days)", min: 0, max: 730, step: 1, initial: 30, unit_of_measurement: d, mode: box }
+
+  # --- counter reading at the last service (no `initial`: restored; written by
+  # script.p1s_maintenance_done) ---
+  p1s_carbon_filter_hours_at_service: { name: "P1S Bento carbon hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+  p1s_panda_filter_hours_at_service:  { name: "P1S Panda filter hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+  p1s_rods_hours_at_service:          { name: "P1S carbon rods hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+  p1s_belts_hours_at_service:         { name: "P1S belts hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+  p1s_steinwipe_hours_at_service:     { name: "P1S SteinWipe hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+  p1s_fans_hours_at_service:          { name: "P1S fans hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+  p1s_nozzle_hours_at_service:        { name: "P1S nozzle hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+  p1s_eibos_hours_at_service:         { name: "P1S EIBOS hours at service", min: 0, max: 100000, step: 0.01, unit_of_measurement: h, mode: box }
+
+input_boolean:
+  # Master switch for R2–R6 (R1 and R7 act regardless). No `initial`: off when
+  # first created, then restored, so a restart never changes it. Switching it
+  # off while a heater is on pages the phone (p1s_watchdog_off_alert).
+  p1s_watchdog_enabled: { name: "P1S watchdog enabled", icon: mdi:shield-check }
+  # Latches: on = that plug is held off until input_button.p1s_reset_trip.
+  # Panda: R1, R7. EIBOS: R6 12 h cap, R7. Restored across restarts.
+  p1s_panda_tripped: { name: "P1S Panda trip latched", icon: mdi:shield-alert }
+  p1s_eibos_tripped: { name: "P1S EIBOS trip latched", icon: mdi:shield-alert }
+  # Attended override: lets the Panda run without chamber telemetry (before
+  # PR 2, or when the Panda's MQTT is down). `initial: false`, so every HA
+  # restart turns it off again.
+  p1s_panda_without_telemetry: { name: "P1S Panda without telemetry (attended)", icon: mdi:eye-alert, initial: false }
+
+input_button:
+  p1s_reset_trip: { name: "P1S reset watchdog trips", icon: mdi:restore-alert }
+  # mark a maintenance task done (sets hours-at-service and last-done to now)
+  p1s_carbon_filter_done: { name: "P1S Bento carbon replaced", icon: mdi:check }
+  p1s_panda_filter_done:  { name: "P1S Panda filter checked", icon: mdi:check }
+  p1s_rods_done:          { name: "P1S carbon rods wiped", icon: mdi:check }
+  p1s_belts_done:         { name: "P1S belts checked", icon: mdi:check }
+  p1s_steinwipe_done:     { name: "P1S SteinWipe pad checked", icon: mdi:check }
+  p1s_fans_done:          { name: "P1S fans dusted", icon: mdi:check }
+  p1s_z_screws_done:      { name: "P1S Z screws greased", icon: mdi:check }
+  p1s_nozzle_done:        { name: "P1S nozzle inspected", icon: mdi:check }
+  p1s_ams_ptfe_done:      { name: "P1S AMS PTFE checked", icon: mdi:check }
+  p1s_eibos_done:         { name: "P1S EIBOS checked", icon: mdi:check }
+  p1s_firmware_done:      { name: "P1S firmware checked", icon: mdi:check }
+  p1s_ams_desiccant_done: { name: "P1S AMS desiccant changed", icon: mdi:check }
+
+input_datetime:
+  # watchdog clocks (R5 / R6), restored across restarts. on_since is reset only
+  # when the plug starts a new on-cycle (on_since not newer than off_since); see
+  # automation p1s_plug_clock.
+  p1s_panda_on_since:  { name: "P1S Panda plug on since", has_date: true, has_time: true }
+  p1s_panda_off_since: { name: "P1S Panda plug off since", has_date: true, has_time: true }
+  p1s_eibos_on_since:  { name: "P1S EIBOS plug on since", has_date: true, has_time: true }
+  p1s_eibos_off_since: { name: "P1S EIBOS plug off since", has_date: true, has_time: true }
+  p1s_print_ended:     { name: "P1S last print ended", has_date: true, has_time: true }
+  # maintenance last-done (written by script.p1s_maintenance_done)
+  p1s_carbon_filter_last_done: { name: "P1S Bento carbon last done", has_date: true, has_time: true }
+  p1s_panda_filter_last_done:  { name: "P1S Panda filter last done", has_date: true, has_time: true }
+  p1s_rods_last_done:          { name: "P1S carbon rods last done", has_date: true, has_time: true }
+  p1s_belts_last_done:         { name: "P1S belts last done", has_date: true, has_time: true }
+  p1s_steinwipe_last_done:     { name: "P1S SteinWipe last done", has_date: true, has_time: true }
+  p1s_fans_last_done:          { name: "P1S fans last done", has_date: true, has_time: true }
+  p1s_z_screws_last_done:      { name: "P1S Z screws last done", has_date: true, has_time: true }
+  p1s_nozzle_last_done:        { name: "P1S nozzle last done", has_date: true, has_time: true }
+  p1s_ams_ptfe_last_done:      { name: "P1S AMS PTFE last done", has_date: true, has_time: true }
+  p1s_eibos_last_done:         { name: "P1S EIBOS last done", has_date: true, has_time: true }
+  p1s_firmware_last_done:      { name: "P1S firmware last done", has_date: true, has_time: true }
+  p1s_ams_desiccant_last_done: { name: "P1S AMS desiccant last done", has_date: true, has_time: true }
+
+input_text:
+  # last watchdog trip, for the dashboard: "R2 2026-12-01 14:03 — reason"
+  p1s_last_trip:    { name: "P1S last watchdog trip", max: 255, icon: mdi:shield-alert }
+  # the trip that set a latch (R1 / R6 cap / R7); later non-latching trips do
+  # not overwrite it
+  p1s_latched_trip: { name: "P1S latched trip cause", max: 255, icon: mdi:shield-lock }
+
+# ---------------------------------------------------------------------------
+# 6. SCRIPTS
+# ---------------------------------------------------------------------------
+script:
+  # One sink for printer phone alerts (owner's phone only).
+  p1s_notify:
+    alias: P1S notify
+    mode: queued
+    max: 50
+    fields:
+      title: { description: Alert title }
+      message: { description: Alert body }
+      tag: { description: Alert kind (replace key) }
+      level: { description: "passive | active | time-sensitive | critical (default active)" }
+    sequence:
+      - action: notify.mobile_app_iphone
+        continue_on_error: true
+        data:
+          title: "{{ title | default('3D printer') }}"
+          message: "{{ message }}"
+          data:
+            tag: "{{ tag | default('p1s_generic') }}"
+            group: printer
+            url: /home-controls/printer
+            push:
+              interruption-level: "{{ level | default('active') }}"
+
+  # Every watchdog shutoff goes through here. Order: readings first (before the
+  # plug drops), latch, plug(s) off, then the phone, a persistent notification
+  # (fallback if the phone is unreachable) and the records, in parallel, each
+  # with continue_on_error so one failing step cannot block the others.
+  p1s_trip:
+    alias: P1S watchdog trip
+    mode: queued
+    max: 50
+    fields:
+      rule: { description: "Rule id, e.g. R2" }
+      reason: { description: Why it tripped }
+      plugs: { description: "List of plugs to switch off: panda, eibos" }
+      latch: { description: "List of latches to set: panda, eibos" }
+      level: { description: "Notification level (default time-sensitive)" }
+    sequence:
+      - variables:
+          readings: >-
+            chamber {{ states('sensor.p1s_panda_chamber_temp') }} °C,
+            Panda {{ states('sensor.p1s_panda_plug_power') }} W ({{ states('switch.p1s_panda_plug') }}),
+            EIBOS {{ states('sensor.p1s_eibos_plug_power') }} W ({{ states('switch.p1s_eibos_plug') }}),
+            printer {{ states('sensor.p1s_print_state') }}, online {{ states('binary_sensor.p1s_online') }},
+            smoke {{ states('binary_sensor.p1s_smoke') }}
+          off_list: "{{ plugs | default(['panda']) }}"
+          latch_list: "{{ latch | default([]) }}"
+          stamp: "{{ (rule ~ ' ' ~ now().strftime('%Y-%m-%d %H:%M') ~ ' — ' ~ reason)[:255] }}"
+      - repeat:
+          for_each: "{{ latch_list }}"
+          sequence:
+            - action: input_boolean.turn_on
+              continue_on_error: true
+              target: { entity_id: "input_boolean.p1s_{{ repeat.item }}_tripped" }
+      - repeat:
+          for_each: "{{ off_list }}"
+          sequence:
+            - action: switch.turn_off
+              continue_on_error: true
+              target: { entity_id: "switch.p1s_{{ repeat.item }}_plug" }
+      - parallel:
+          - action: script.p1s_notify
+            continue_on_error: true
+            data:
+              title: "Printer watchdog {{ rule }}: {{ off_list | join(' + ') }} off"
+              message: "{{ reason }}. {{ readings }}"
+              tag: "p1s_trip_{{ rule | lower }}"
+              level: "{{ level | default('time-sensitive') }}"
+          - action: persistent_notification.create
+            continue_on_error: true
+            data:
+              notification_id: "p1s_trip_{{ rule | lower }}"
+              title: "Printer watchdog {{ rule }}: {{ off_list | join(' + ') }} off"
+              message: "{{ stamp }}. {{ readings }}"
+          - sequence:
+              - action: logbook.log
+                continue_on_error: true
+                data:
+                  name: "P1S watchdog"
+                  message: "{{ rule }} tripped: {{ reason }}. Off: {{ off_list | join(', ') }}. Readings: {{ readings }}"
+                  entity_id: "switch.p1s_{{ off_list[0] }}_plug"
+              - action: input_text.set_value
+                continue_on_error: true
+                target: { entity_id: input_text.p1s_last_trip }
+                data: { value: "{{ stamp }}" }
+              - if: "{{ latch_list | count > 0 }}"
+                then:
+                  - action: input_text.set_value
+                    continue_on_error: true
+                    target: { entity_id: input_text.p1s_latched_trip }
+                    data: { value: "{{ stamp }}" }
+
+  # Mark a maintenance task done: last-done = now and, for hour-based tasks,
+  # hours-at-service = the task's counter now. PR 3's Node-RED bridge calls this
+  # with {task: <id>} when the Vikunja chore is completed. Task ids: carbon_filter,
+  # panda_filter, rods, belts, steinwipe, fans, z_screws, nozzle, ams_ptfe, eibos,
+  # firmware, ams_desiccant.
+  p1s_maintenance_done:
+    alias: P1S maintenance done
+    mode: queued
+    fields:
+      task: { description: "Task id, e.g. carbon_filter" }
+    sequence:
+      - variables:
+          dt: "input_datetime.p1s_{{ task }}_last_done"
+          counter: "{{ state_attr('sensor.p1s_' ~ task ~ '_hours_since', 'counter') or '' }}"
+          hours: "{{ states(counter) | float(-1) if counter else -1 }}"
+      - condition: template
+        value_template: "{{ states(dt) not in ['unknown', 'unavailable'] }}"
+      - action: input_datetime.set_datetime
+        target: { entity_id: "{{ dt }}" }
+        data: { timestamp: "{{ now().timestamp() }}" }
+      - if: "{{ counter != '' and hours >= 0 }}"
+        then:
+          - action: input_number.set_value
+            target: { entity_id: "input_number.p1s_{{ task }}_hours_at_service" }
+            data: { value: "{{ hours }}" }
+      - if: "{{ counter != '' and hours < 0 }}"
+        then:
+          - action: script.p1s_notify
+            continue_on_error: true
+            data:
+              title: "Printer maintenance: hours not recorded"
+              message: "{{ task }} marked done, but {{ counter }} has no value, so its hours were not reset. Set input_number.p1s_{{ task }}_hours_at_service by hand."
+              tag: p1s_maintenance
+      - action: logbook.log
+        continue_on_error: true
+        data:
+          name: "P1S maintenance"
+          message: "{{ task }} done{{ ' at ' ~ hours ~ ' h' if hours >= 0 else '' }}"
+          entity_id: "{{ dt }}"
+
+# ---------------------------------------------------------------------------
+# 7. AUTOMATIONS
+# ---------------------------------------------------------------------------
+automation:
+  # The evaluator. Trips every rule sensor that is on (and allowed: R1/R7
+  # always, the rest only with the master switch on):
+  #   edge    a rule sensor turned on (its delay_on has run out)
+  #   start   HA start: any rule already on
+  #   enable  the watchdog was switched on: any rule already on
+  #   tick    every minute: any rule still on while a plug it protects is still
+  #           on (the off command was lost, or someone turned it back on)
+  - id: p1s_watchdog_evaluate
+    alias: "P1S watchdog evaluator (R1–R7)"
+    mode: queued
+    max: 50
+    triggers:
+      - trigger: state
+        entity_id: &rules
+          - binary_sensor.p1s_rule_r1_overtemp
+          - binary_sensor.p1s_rule_r1_fault
+          - binary_sensor.p1s_rule_r2_idle_heat
+          - binary_sensor.p1s_rule_r3_failed
+          - binary_sensor.p1s_rule_r4_data_lost
+          - binary_sensor.p1s_rule_r4_plug_lost
+          - binary_sensor.p1s_rule_r5_on_too_long
+          - binary_sensor.p1s_rule_r6_data_lost
+          - binary_sensor.p1s_rule_r6_plug_lost
+          - binary_sensor.p1s_rule_r6_cap
+          - binary_sensor.p1s_rule_r7_smoke
+        to: "on"
+        id: edge
+      - trigger: homeassistant
+        event: start
+        id: start
+      - trigger: state
+        entity_id: input_boolean.p1s_watchdog_enabled
+        from: "off"
+        to: "on"
+        id: enable
+      - trigger: time_pattern
+        minutes: /1
+        id: tick
+    actions:
+      - variables:
+          rules: *rules
+          enabled: "{{ is_state('input_boolean.p1s_watchdog_enabled', 'on') }}"
+      - repeat:
+          for_each: "{{ rules }}"
+          sequence:
+            - variables:
+                a: "{{ states[repeat.item].attributes if states[repeat.item] else {} }}"
+                plugs_on: "{{ (a.get('plugs') or []) | map('regex_replace', '^', 'switch.p1s_') | map('regex_replace', '$', '_plug') | select('is_state', 'on') | list | count > 0 }}"
+            - if: >-
+                {{ is_state(repeat.item, 'on')
+                   and (not a.get('gated', true) or enabled)
+                   and (trigger.id in ['start', 'enable']
+                        or (trigger.id == 'edge' and trigger.entity_id == repeat.item)
+                        or (trigger.id == 'tick' and plugs_on)) }}
+              then:
+                - action: script.p1s_trip
+                  continue_on_error: true
+                  data:
+                    rule: "{{ a.get('rule', '?') }}"
+                    reason: "{{ a.get('reason', repeat.item) }}"
+                    plugs: "{{ a.get('plugs', ['panda', 'eibos']) }}"
+                    latch: "{{ a.get('latch', []) }}"
+                    level: "{{ a.get('level', 'time-sensitive') }}"
+
+  # Latch enforcement: while a plug's latch is on, the plug is switched off again
+  # whenever it comes on (wrapper refused, but someone used zigbee2mqtt, the plug
+  # button, or ha-bambulab turned the EIBOS back on). Not gated.
+  - id: p1s_latch_enforce
+    alias: "P1S latch keeps tripped plugs off"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: [switch.p1s_panda_plug, switch.p1s_eibos_plug]
+        to: "on"
+      - trigger: state
+        entity_id: [input_boolean.p1s_panda_tripped, input_boolean.p1s_eibos_tripped]
+        to: "on"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - repeat:
+          for_each: [panda, eibos]
+          sequence:
+            - if: "{{ is_state('input_boolean.p1s_' ~ repeat.item ~ '_tripped', 'on') and is_state('switch.p1s_' ~ repeat.item ~ '_plug', 'on') }}"
+              then:
+                - action: switch.turn_off
+                  continue_on_error: true
+                  target: { entity_id: "switch.p1s_{{ repeat.item }}_plug" }
+                - action: logbook.log
+                  continue_on_error: true
+                  data:
+                    name: "P1S watchdog"
+                    message: "Latch: the {{ repeat.item }} plug came on while tripped, switched off again"
+                    entity_id: "switch.p1s_{{ repeat.item }}_plug"
+                - action: script.p1s_notify
+                  continue_on_error: true
+                  data:
+                    title: "{{ 'Panda Breath' if repeat.item == 'panda' else 'EIBOS' }} switched off again"
+                    message: "It came on while the watchdog trip is latched ({{ states('input_text.p1s_latched_trip') }}). Reset the trip on the printer page first."
+                    tag: p1s_latch
+
+  - id: p1s_reset_trip
+    alias: "P1S reset watchdog trips"
+    triggers:
+      - trigger: state
+        entity_id: input_button.p1s_reset_trip
+    conditions:
+      - "{{ trigger.from_state is not none and trigger.from_state.state != 'unavailable' }}"
+    actions:
+      - action: input_boolean.turn_off
+        target: { entity_id: [input_boolean.p1s_panda_tripped, input_boolean.p1s_eibos_tripped] }
+
+  # Any latch clearing (the reset button or by hand in more-info / Developer
+  # Tools) is logged and sent to the phone, with who did it.
+  - id: p1s_latch_cleared
+    alias: "P1S latch cleared"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: [input_boolean.p1s_panda_tripped, input_boolean.p1s_eibos_tripped]
+        from: "on"
+        to: "off"
+    actions:
+      - variables:
+          who: >-
+            {% set u = trigger.to_state.context.user_id %}
+            {{ (states.person | selectattr('attributes.user_id', 'eq', u) | map(attribute='name') | first) if u else 'an automation' }}
+          plug: "{{ 'Panda' if 'panda' in trigger.entity_id else 'EIBOS' }}"
+      - action: logbook.log
+        continue_on_error: true
+        data:
+          name: "P1S watchdog"
+          message: "{{ plug }} trip cleared by {{ who or 'someone' }} (was: {{ states('input_text.p1s_latched_trip') }}). The plug stays off until someone turns it on."
+          entity_id: "{{ trigger.entity_id }}"
+      - action: script.p1s_notify
+        continue_on_error: true
+        data:
+          title: "{{ plug }} trip cleared"
+          message: "Cleared by {{ who or 'someone' }}. Was: {{ states('input_text.p1s_latched_trip') }}"
+          tag: p1s_latch_cleared
+
+  # The master switch going off (or found off at start) while a heater is on:
+  # critical page, so a mis-tap cannot silently disable the watchdog.
+  - id: p1s_watchdog_off_alert
+    alias: "P1S watchdog off while a heater is on"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.p1s_watchdog_enabled
+        from: "on"
+        to: "off"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "{{ '00:00:00' if trigger.platform == 'state' else '00:01:00' }}"
+      - condition: state
+        entity_id: input_boolean.p1s_watchdog_enabled
+        state: "off"
+      - condition: template
+        value_template: >-
+          {{ is_state('switch.p1s_panda_plug', 'on') or is_state('switch.p1s_eibos_plug', 'on')
+             or is_state('binary_sensor.p1s_panda_drawing', 'on') or is_state('binary_sensor.p1s_eibos_drawing', 'on') }}
+      - action: logbook.log
+        continue_on_error: true
+        data:
+          name: "P1S watchdog"
+          message: "Watchdog is OFF while a heater plug is on (Panda {{ states('switch.p1s_panda_plug') }}, EIBOS {{ states('switch.p1s_eibos_plug') }})"
+          entity_id: input_boolean.p1s_watchdog_enabled
+      - action: script.p1s_notify
+        continue_on_error: true
+        data:
+          title: "Printer watchdog is OFF"
+          message: "A heater plug is on (Panda {{ states('switch.p1s_panda_plug') }}, EIBOS {{ states('switch.p1s_eibos_plug') }}) and only R1/R7 still act. Turn the watchdog back on."
+          tag: p1s_watchdog_off
+          level: critical
+
+  # Blind while heating (incl. the smoke alarm not reporting): critical page.
+  - id: p1s_blind_alert
+    alias: "P1S heating with sources missing"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.p1s_alert_blind_heating
+        to: "on"
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id: input_boolean.p1s_watchdog_enabled
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.p1s_alert_blind_heating
+        state: "on"
+    actions:
+      - action: script.p1s_notify
+        continue_on_error: true
+        data:
+          title: "Printer heating with sources missing"
+          message: "No data from: {{ state_attr('binary_sensor.p1s_alert_blind_heating', 'missing') | join(', ') }}. Some rules cannot see this. Check it now."
+          tag: p1s_blind
+          level: critical
+      - action: logbook.log
+        continue_on_error: true
+        data:
+          name: "P1S watchdog"
+          message: "Heating with sources missing: {{ state_attr('binary_sensor.p1s_alert_blind_heating', 'missing') | join(', ') }}"
+          entity_id: binary_sensor.p1s_alert_blind_heating
+
+  # Clocks for R5 / R6. off_since is stamped when a plug goes on -> off.
+  # on_since is stamped only when the plug is on and its on_since is not newer
+  # than its off_since (= a new on-cycle). So toggling the master switch or an
+  # HA restart never restarts a cap; a new input_datetime (midnight of its first
+  # day) counts as stale.
+  - id: p1s_plug_clock
+    alias: "P1S plug clocks"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: switch.p1s_panda_plug
+        to: "on"
+        id: panda_on
+      - trigger: state
+        entity_id: switch.p1s_panda_plug
+        from: "on"
+        to: "off"
+        id: panda_off
+      - trigger: state
+        entity_id: switch.p1s_eibos_plug
+        to: "on"
+        id: eibos_on
+      - trigger: state
+        entity_id: switch.p1s_eibos_plug
+        from: "on"
+        to: "off"
+        id: eibos_off
+      - trigger: homeassistant
+        event: start
+        id: start
+      - trigger: state
+        entity_id: input_boolean.p1s_watchdog_enabled
+        to: "on"
+        id: enable
+    actions:
+      - repeat:
+          for_each: [panda, eibos]
+          sequence:
+            - variables:
+                on_ts: "{{ state_attr('input_datetime.p1s_' ~ repeat.item ~ '_on_since', 'timestamp') | float(0) }}"
+                off_ts: "{{ state_attr('input_datetime.p1s_' ~ repeat.item ~ '_off_since', 'timestamp') | float(0) }}"
+            - choose:
+                - conditions: "{{ trigger.id == repeat.item ~ '_off' }}"
+                  sequence:
+                    - action: input_datetime.set_datetime
+                      target: { entity_id: "input_datetime.p1s_{{ repeat.item }}_off_since" }
+                      data: { timestamp: "{{ now().timestamp() }}" }
+                - conditions: "{{ is_state('switch.p1s_' ~ repeat.item ~ '_plug', 'on') and on_ts <= off_ts }}"
+                  sequence:
+                    - action: input_datetime.set_datetime
+                      target: { entity_id: "input_datetime.p1s_{{ repeat.item }}_on_since" }
+                      data: { timestamp: "{{ now().timestamp() }}" }
+  - id: p1s_print_end_clock
+    alias: "P1S print end clock"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.p1s_print_active
+        from: "on"
+        to: "off"
+    actions:
+      - action: input_datetime.set_datetime
+        target: { entity_id: input_datetime.p1s_print_ended }
+        data: { timestamp: "{{ now().timestamp() }}" }
+
+  # AMS desiccant alert (maintenance, not a shutoff): one passive note.
+  - id: p1s_ams_desiccant_alert
+    alias: "P1S AMS desiccant alert"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.p1s_ams_desiccant_due
+        from: "off"
+        to: "on"
+    actions:
+      - action: script.p1s_notify
+        data:
+          title: "AMS desiccant"
+          message: "{{ state_attr('binary_sensor.p1s_ams_desiccant_due', 'summary') }}. Change or dry the desiccant; the alert clears when the humidity drops."
+          tag: p1s_desiccant
+          level: passive
+
+  # A counter below its stored reading (the integration sensor restarted from
+  # 0): re-base hours_at_service to the counter so hours-since counts again.
+  - id: p1s_counter_reset
+    alias: "P1S maintenance counter reset"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.p1s_carbon_filter_hours_since
+          - sensor.p1s_panda_filter_hours_since
+          - sensor.p1s_rods_hours_since
+          - sensor.p1s_belts_hours_since
+          - sensor.p1s_steinwipe_hours_since
+          - sensor.p1s_fans_hours_since
+          - sensor.p1s_nozzle_hours_since
+          - sensor.p1s_eibos_hours_since
+        attribute: counter_reset
+        to: true
+    actions:
+      - variables:
+          task: "{{ trigger.entity_id | replace('sensor.p1s_', '') | replace('_hours_since', '') }}"
+          counter: "{{ state_attr(trigger.entity_id, 'counter') }}"
+          was: "{{ states('input_number.p1s_' ~ task ~ '_hours_at_service') }}"
+          now_h: "{{ states(counter) | float(0) }}"
+      - action: input_number.set_value
+        target: { entity_id: "input_number.p1s_{{ task }}_hours_at_service" }
+        data: { value: "{{ now_h }}" }
+      - action: logbook.log
+        continue_on_error: true
+        data:
+          name: "P1S maintenance"
+          message: "{{ counter }} went below the {{ task }} service reading ({{ now_h }} < {{ was }} h): re-based to {{ now_h }} h"
+          entity_id: "{{ trigger.entity_id }}"
+      - action: script.p1s_notify
+        continue_on_error: true
+        data:
+          title: "Printer counter restarted"
+          message: "{{ counter }} is below the {{ task }} service reading ({{ now_h }} < {{ was }} h). Hours since that service were re-based to 0; check the task by hand."
+          tag: p1s_counter_reset
+          level: passive
+
+  # Maintenance mark-done buttons -> script.p1s_maintenance_done.
+  - id: p1s_maintenance_buttons
+    alias: "P1S maintenance done buttons"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_button.p1s_carbon_filter_done
+          - input_button.p1s_panda_filter_done
+          - input_button.p1s_rods_done
+          - input_button.p1s_belts_done
+          - input_button.p1s_steinwipe_done
+          - input_button.p1s_fans_done
+          - input_button.p1s_z_screws_done
+          - input_button.p1s_nozzle_done
+          - input_button.p1s_ams_ptfe_done
+          - input_button.p1s_eibos_done
+          - input_button.p1s_firmware_done
+          - input_button.p1s_ams_desiccant_done
+    conditions:
+      - "{{ trigger.from_state is not none and trigger.from_state.state != 'unavailable' }}"
+    actions:
+      - action: script.p1s_maintenance_done
+        data:
+          # input_button.p1s_<task>_done -> <task>
+          task: "{{ trigger.entity_id | replace('input_button.p1s_', '') | replace('_done', '') }}"
