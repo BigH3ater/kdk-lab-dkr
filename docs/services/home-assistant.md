@@ -579,7 +579,9 @@ Adapter notes:
 - at **HA start**;
 - when the watchdog is **switched on**;
 - **every minute** while a plug the rule protects still reads on (the off command
-  was lost, or someone turned it back on).
+  was lost, or someone turned it back on). These retries page the phone on the first
+  retry and then at most every 15 min (`input_datetime.p1s_retry_paged`); the
+  persistent notification and the logbook record every retry.
 
 A hazard that already exists at start or at enable therefore trips. After a restart
 in the middle of a delay, the delay starts again from the restart. The rule sensors'
@@ -590,13 +592,17 @@ whether the master switch gates the rule, and the alert level.
 first created and then restored across restarts (no `initial`).
 
 - **R1 and R7 act even with it off.**
-- Turning it off while a heater plug is on, or HA starting with it off while one is
-  on, sends a **critical** page.
+- **Critical** page (`p1s_watchdog_off_alert`) when the watchdog is off and a heater
+  is on. It is checked when the switch goes off, at HA start, and when a heater plug
+  comes on or starts drawing.
+  - Heater starts page at most every 10 min (`input_datetime.p1s_off_alert_paged`).
+  - It stays quiet before pairing, while `sensor.p1s_unwired_count`'s `missing_core`
+    (everything except the Panda telemetry) is not empty.
 - The page has no toggle for it: **Enable / Disable watchdog** buttons, each with a
   confirmation.
 
-Every trip runs `script.p1s_trip`. It takes the readings first, sets the latches,
-switches the plug(s) off, then in parallel (each step `continue_on_error`):
+Every trip runs `script.p1s_trip`. It takes the readings first, switches the plug(s)
+off, sets the latches, then in parallel (each step `continue_on_error`):
 
 - sends the phone alert (`script.p1s_notify` → `notify.mobile_app_iphone`, tag `p1s_trip_r<N>`);
 - creates a persistent notification as a fallback;
@@ -624,8 +630,8 @@ R1 and R7 are critical alerts; the others are time-sensitive.
 
 - `binary_sensor.p1s_alert_blind_heating` (critical): the watchdog is on, a heater
   draws power, and an adapter has no data for 1 min. This includes the smoke alarm
-  not reporting. The three Panda telemetry adapters are ignored while the override
-  is on.
+  not reporting. The three Panda telemetry adapters count only while the Panda itself
+  draws power and the override is off, so an EIBOS cycle before PR 2 does not page.
 - Watchdog switched off while a heater is on (critical, above).
 - Any latch clearing (the reset button, or by hand in Developer Tools) is logged and
   sent to the phone, with who did it.
@@ -633,7 +639,12 @@ R1 and R7 are critical alerts; the others are time-sensitive.
 **Latches.** `input_boolean.p1s_panda_tripped` (R1, R7) and `p1s_eibos_tripped`
 (R6 cap, R7) are restored across restarts. While one is on, its plug is switched off
 again whenever it comes on, by any route (z2m UI, plug button, ha-bambulab) and at
-HA start. This is not gated by the master switch. **Reset trips** on the page
+HA start. This is not gated by the master switch. The phone gets **one** page per
+latch (`input_boolean.p1s_<plug>_reoff_paged`), and none in the first 30 s after
+the trip, because the trip has already paged and its own plug-off may still be on
+its way. The logbook records every round.
+**While the EIBOS is latched, switch ha-bambulab's External AMS heater control off**,
+or ha-bambulab and the latch keep switching the plug on and off. **Reset trips** on the page
 (`input_button.p1s_reset_trip`, with a confirmation) clears both; the plugs stay off
 until someone turns them on.
 
@@ -645,6 +656,9 @@ Further notes:
   - `on_since` is stamped only when the plug is on and `on_since` is not newer than
     `off_since`, i.e. a new on-cycle. So an HA restart or toggling the master switch
     never restarts a cap.
+  - R5 and the R6 cap treat a clock that is not newer than `off_since` as **now**. The
+    rule sensor re-renders on the plug's on-edge before `p1s_plug_clock` stamps the
+    new cycle, and must not see the previous cycle's clock.
   - R5 and R6-cap re-render every minute from the clocks.
 - **R5 timing.** "Print time left + 60 min" is measured as 60 min after the print
   ends. While a job is active the heater may run, up to the 14 h cap.

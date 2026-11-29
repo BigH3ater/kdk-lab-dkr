@@ -126,9 +126,19 @@ longer than a device's report interval.
    **1**. Turn the Panda plug on with no print. Within 2 min: R5 "after the print
    ended or with no print", Panda off. Set it back to 60.
 2. **14 h cap:** turn the Panda plug on. In Developer Tools → **Actions**, run
-   `input_datetime.set_datetime` on `input_datetime.p1s_panda_on_since` with a
-   `datetime` 15 hours ago. Within 1 min: R5 "on for 15.0 h (cap 14 h)". This fires
+   `input_datetime.set_datetime` on `input_datetime.p1s_panda_off_since` with a
+   `datetime` 16 hours ago, then on `input_datetime.p1s_panda_on_since` with 15
+   hours ago. A clock that is not newer than the last off counts as a new cycle, so
+   set `off_since` first. Within 1 min: R5 "on for 15.0 h (cap 14 h)". This fires
    even during a print.
+
+## Normal starts do not trip
+
+1. Leave both plugs off for a while (or set both `…_on_since` and `…_off_since` clocks
+   to about 20 hours ago, with `off_since` the newer one).
+2. With the watchdog on and a print running, turn the Panda and the EIBOS on.
+3. Wait 2 min: no R5 or R6 trip and no EIBOS latch, and both `…_on_since` clocks now
+   show the current time.
 
 ## R6: EIBOS independent watchdog
 
@@ -138,10 +148,12 @@ longer than a device's report interval.
    `p1s_data_lost_minutes` to **1**. Block the P1S in UniFi. About 1 min after the
    printer shows offline: R6, EIBOS off. Unblock the P1S.
 2. **Plug not reporting:** as in R4 step 4, with the EIBOS plug: R6 "EIBOS plug not reporting".
-3. **12 h cap:** EIBOS plug on, then set `input_datetime.p1s_eibos_on_since` to 13
-   hours ago (as in R5 step 2). Within 1 min: R6 "cap 12 h", EIBOS off and *EIBOS trip
+3. **12 h cap:** EIBOS plug on, then set `input_datetime.p1s_eibos_off_since` to 14
+   hours ago and `input_datetime.p1s_eibos_on_since` to 13 hours ago (as in R5 step 2). Within 1 min: R6 "cap 12 h", EIBOS off and *EIBOS trip
    latched* on. Turn the EIBOS on by hand (or let ha-bambulab do it): it goes off
-   again. Reset trips.
+   again, with one "switched off again" page (not one per round). While the EIBOS is
+   latched, switch ha-bambulab's External AMS heater control off. Reset trips, then
+   switch it back on.
 4. Set `p1s_data_lost_minutes` back to 5. Put the ha-bambulab External AMS heater
    settings back: humidity thresholds, **55 °C** temperature cutoff, max runtime.
 
@@ -158,7 +170,9 @@ longer than a device's report interval.
 ## Master switch
 
 1. Turn the Panda plug on, then tap **Disable watchdog** and confirm. A **critical**
-   "Printer watchdog is OFF" alert arrives at once.
+   "Printer watchdog is OFF" alert arrives at once. Turn the plug off, wait 10 min,
+   and turn it on again with the watchdog still off: the same alert arrives (heater
+   starts page at most every 10 min).
 2. Repeat the R3 fake (print status `failed`, grace 0, plug on). Nothing happens:
    no trip and no note.
 3. **Hazard already present:** leave the fake `failed` state in place and tap
@@ -176,6 +190,7 @@ longer than a device's report interval.
 ## Restart with a hazard present
 
 1. Tap **Disable watchdog**, turn the Panda plug on, and set
+   `input_datetime.p1s_panda_off_since` to 16 hours ago and
    `input_datetime.p1s_panda_on_since` to 15 hours ago (as in R5 step 2). R5's rule
    sensor is now on, but gated.
 2. Restart HA. About 1 min after the start, a **critical** "Printer watchdog is OFF"
