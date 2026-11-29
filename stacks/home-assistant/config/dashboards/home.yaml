@@ -396,3 +396,398 @@ views:
         service: input_button.press
         target:
           entity_id: input_button.rr_return_dock
+
+# 3D printer (P1S) — heater watchdog, run time, maintenance. Entities from
+# packages/printer.yaml. Owner page; not linked from the Home view.
+- title: 3D Printer
+  path: printer
+  icon: mdi:printer-3d
+  type: sections
+  max_columns: 3
+  badges:
+  - type: entity
+    entity: input_boolean.p1s_watchdog_enabled
+    name: Watchdog
+  - type: entity
+    entity: switch.p1s_panda_plug
+    name: Panda
+  - type: entity
+    entity: switch.p1s_eibos_plug
+    name: EIBOS
+  - type: entity
+    entity: sensor.p1s_maintenance_due
+    name: Tasks due
+  sections:
+
+  - type: grid
+    cards:
+    - type: heading
+      heading: Watchdog
+      icon: mdi:shield-check
+    - type: markdown
+      grid_options: {columns: 12}
+      content: |-
+        {%- set miss = state_attr('sensor.p1s_unwired_count', 'missing') or [] -%}
+        {%- if is_state('input_boolean.p1s_panda_tripped', 'on') or is_state('input_boolean.p1s_eibos_tripped', 'on') -%}
+        <ha-alert alert-type="error">Trip latched ({{ ['Panda' if is_state('input_boolean.p1s_panda_tripped', 'on'), 'EIBOS' if is_state('input_boolean.p1s_eibos_tripped', 'on')] | select | join(' + ') }}): {{ states('input_text.p1s_latched_trip') }}. Find the cause, then Reset trips. The plugs stay off until someone turns them on.</ha-alert>
+        {%- endif %}
+        {%- if is_state('input_boolean.p1s_watchdog_enabled', 'off') %}
+        <ha-alert alert-type="warning">Watchdog is OFF: only R1 (over-temperature, sensor fault) and R7 (smoke) act. Enable it only after the runbook tests pass.</ha-alert>
+        {%- endif %}
+        {%- if is_state('input_boolean.p1s_panda_without_telemetry', 'on') %}
+        <ha-alert alert-type="warning">Panda runs without chamber telemetry: stay with the printer. A restart turns this off.</ha-alert>
+        {%- endif %}
+        {%- if miss | count > 0 %}
+        <ha-alert alert-type="info">No data from {{ miss | count }}: {{ miss | map('replace', 'sensor.', '') | map('replace', 'binary_sensor.', '') | map('replace', 'switch.', '') | join(', ') }}.</ha-alert>
+        {%- endif %}
+        Last trip: **{{ states('input_text.p1s_last_trip') if states('input_text.p1s_last_trip') not in ['', 'unknown', '-'] else 'none' }}**
+    # State only: no toggle, and tap does nothing (more-info would show one).
+    # Changes go through the confirmed buttons below.
+    - type: tile
+      entity: input_boolean.p1s_watchdog_enabled
+      name: Watchdog enabled
+      grid_options: {columns: 6}
+      tap_action: {action: none}
+      hold_action: {action: none}
+    - type: tile
+      entity: sensor.p1s_unwired_count
+      name: Sources without data
+      grid_options: {columns: 6}
+    - type: tile
+      entity: input_boolean.p1s_panda_tripped
+      name: Panda trip latched
+      grid_options: {columns: 6}
+      tap_action: {action: none}
+      hold_action: {action: none}
+    - type: tile
+      entity: input_boolean.p1s_eibos_tripped
+      name: EIBOS trip latched
+      grid_options: {columns: 6}
+      tap_action: {action: none}
+      hold_action: {action: none}
+    - type: button
+      name: Enable watchdog
+      icon: mdi:shield-check
+      show_state: false
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.p1s_watchdog_enabled
+        confirmation:
+          text: "Enable the watchdog? Only after every runbook test passed."
+    - type: button
+      name: Disable watchdog
+      icon: mdi:shield-off
+      show_state: false
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.p1s_watchdog_enabled
+        confirmation:
+          text: "Disable the watchdog? R2-R6 stop acting and your phone gets a critical alert while a heater is on."
+    - type: button
+      name: Reset trips
+      icon: mdi:restore-alert
+      show_state: false
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_reset_trip
+        confirmation:
+          text: "Reset the latched trips? Only after you found the cause. The plugs stay off until someone turns them on."
+    - type: tile
+      entity: input_boolean.p1s_panda_without_telemetry
+      name: Panda without telemetry (attended)
+      grid_options: {columns: 12}
+      tap_action:
+        action: perform-action
+        perform_action: input_boolean.toggle
+        target:
+          entity_id: input_boolean.p1s_panda_without_telemetry
+        confirmation:
+          text: "Toggle running the Panda without chamber telemetry? Only while you stay with the printer."
+      hold_action: {action: none}
+
+  - type: grid
+    cards:
+    - type: heading
+      heading: Heaters
+      icon: mdi:heat-wave
+    - type: tile
+      entity: switch.p1s_panda_plug
+      name: Panda Breath plug
+      grid_options: {columns: 6}
+    - type: tile
+      entity: sensor.p1s_panda_plug_power
+      name: Panda power
+      grid_options: {columns: 6}
+    - type: tile
+      entity: sensor.p1s_panda_chamber_temp
+      name: Chamber
+      grid_options: {columns: 6}
+    - type: tile
+      entity: binary_sensor.p1s_panda_drying
+      name: Panda drying
+      grid_options: {columns: 6}
+    - type: tile
+      entity: binary_sensor.p1s_panda_sensor_fault
+      name: Panda sensors
+      grid_options: {columns: 6}
+    - type: tile
+      entity: binary_sensor.p1s_smoke
+      name: Smoke alarm
+      grid_options: {columns: 6}
+    - type: tile
+      entity: switch.p1s_eibos_plug
+      name: EIBOS dryer plug
+      grid_options: {columns: 6}
+    - type: tile
+      entity: sensor.p1s_eibos_plug_power
+      name: EIBOS power
+      grid_options: {columns: 6}
+
+  - type: grid
+    cards:
+    - type: heading
+      heading: Printer
+      icon: mdi:printer-3d
+    - type: tile
+      entity: sensor.p1s_print_state
+      name: Status
+      grid_options: {columns: 6}
+    - type: tile
+      entity: binary_sensor.p1s_online
+      name: Online
+      grid_options: {columns: 6}
+    - type: tile
+      entity: binary_sensor.p1s_hms_serious
+      name: Serious HMS error
+      grid_options: {columns: 6}
+    - type: tile
+      entity: sensor.p1s_ams_humidity
+      name: AMS humidity
+      grid_options: {columns: 6}
+    - type: heading
+      heading: Run time
+      heading_style: subtitle
+      icon: mdi:timer-outline
+    - type: tile
+      entity: sensor.p1s_print_hours
+      name: Print hours
+      grid_options: {columns: 6}
+    - type: tile
+      entity: sensor.p1s_total_usage_hours
+      name: Printer's own estimate
+      grid_options: {columns: 6}
+    - type: tile
+      entity: sensor.p1s_panda_heater_hours
+      name: Panda heater hours
+      grid_options: {columns: 6}
+    - type: tile
+      entity: sensor.p1s_eibos_dryer_hours
+      name: EIBOS dryer hours
+      grid_options: {columns: 6}
+
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Maintenance
+      icon: mdi:wrench-clock
+    - type: markdown
+      grid_options: {columns: 12}
+      content: |-
+        {%- set due = state_attr('sensor.p1s_maintenance_due', 'tasks') or [] -%}
+        {%- if due | count == 0 -%}
+        Nothing due.
+        {%- else -%}
+        <ha-alert alert-type="warning">Due: {{ due | map('replace', '_', ' ') | join(', ') }}</ha-alert>
+        {%- endif %}
+
+        Tap a task when you have done it (it asks first): hours and date reset to now. Every task counts from the first deploy until it is first marked done. AMS desiccant only logs the date: its alert clears when the AMS humidity drops.
+    - type: tile
+      entity: binary_sensor.p1s_carbon_filter_due
+      name: Bento Box carbon
+      icon: mdi:air-filter
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_carbon_filter_done
+        confirmation:
+          text: "Mark done: you replaced the Bento Box carbon pellets?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_panda_filter_due
+      name: Panda Breath filter
+      icon: mdi:air-filter
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_panda_filter_done
+        confirmation:
+          text: "Mark done: you checked the Panda Breath filter?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_rods_due
+      name: Carbon rods
+      icon: mdi:ray-start-end
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_rods_done
+        confirmation:
+          text: "Mark done: you wiped the carbon rods (dry or IPA, no oil)?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_belts_due
+      name: Belt tension
+      icon: mdi:sync
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_belts_done
+        confirmation:
+          text: "Mark done: you checked the belt tension?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_steinwipe_due
+      name: SteinWipe pad
+      icon: mdi:brush
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_steinwipe_done
+        confirmation:
+          text: "Mark done: you checked (or replaced) the SteinWipe pad?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_fans_due
+      name: Fans dusted
+      icon: mdi:fan
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_fans_done
+        confirmation:
+          text: "Mark done: you dusted the hotend, part, aux and chamber fans?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_z_screws_due
+      name: Z lead screws
+      icon: mdi:screw-lag
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_z_screws_done
+        confirmation:
+          text: "Mark done: you cleaned and greased the Z lead screws?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_nozzle_due
+      name: Hotend / nozzle
+      icon: mdi:printer-3d-nozzle-alert
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_nozzle_done
+        confirmation:
+          text: "Mark done: you inspected the hotend and hardened nozzle?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_ams_ptfe_due
+      name: AMS PTFE + feeders
+      icon: mdi:pipe
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_ams_ptfe_done
+        confirmation:
+          text: "Mark done: you checked the AMS PTFE tubes and feeders?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_eibos_due
+      name: EIBOS dryer
+      icon: mdi:tumble-dryer
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_eibos_done
+        confirmation:
+          text: "Mark done: you checked the EIBOS dryer?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_firmware_due
+      name: Firmware + notes
+      icon: mdi:update
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_firmware_done
+        confirmation:
+          text: "Mark done: you checked firmware and release notes (then the SteinWipe location check)?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: binary_sensor.p1s_ams_desiccant_due
+      name: AMS desiccant
+      icon: mdi:water-percent-alert
+      state_content: [state, summary]
+      grid_options: {columns: 4}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.p1s_ams_desiccant_done
+        confirmation:
+          text: "Log that you changed or dried the AMS desiccant? This records the date only; the alert clears when the AMS humidity drops."
+      hold_action:
+        action: more-info
