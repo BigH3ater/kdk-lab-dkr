@@ -36,6 +36,10 @@ UA = "kdk-lab-advisory-watch/1 (+https://github.com/BigH3ater/kdk-lab-dkr)"
 IMAGE_RE = re.compile(r"""^\s*image:\s*["']?([^\s"'#]+)""", re.M)
 FROM_RE = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*(\S+)", re.M | re.I)
 VER_RE = re.compile(r"^v?(\d+(?:\.\d+)*)")
+# Range/patched version: x.y.z plus an optional semver pre-release (v3.8.0-rc.3).
+RANGE_VER = r"v?\d+(?:\.\d+)*(?:-[0-9A-Za-z.]+)?"
+# Pre-release ranks: all below a release's 0 padding, in semver (lexical) order.
+PRE_RANK = {"alpha": -6, "beta": -5, "dev": -4, "pre": -3, "preview": -2, "rc": -1}
 FEED_DEFAULT_FILTER = r"(?i)secur|cve-|vulnerab|advisory"
 NOW = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 
@@ -127,8 +131,17 @@ def tag_version(tag: str) -> str | None:
 
 
 def vtuple(s: str) -> tuple[int, ...] | None:
-    m = VER_RE.match(s.strip())
-    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+    """'3.8.0' -> (3, 8, 0); a pre-release '3.8.0-rc.3' -> (3, 8, 0, -1, 3), which
+    vcmp() orders below 3.8.0 (padded with 0) and above 3.8.0-rc.2 / -beta.N."""
+    s = s.strip()
+    m = VER_RE.match(s)
+    if not m:
+        return None
+    v = tuple(int(x) for x in m.group(1).split("."))
+    pre = re.match(r"-([A-Za-z]+)\.?(\d*)", s[m.end():])
+    if pre and pre.group(1).lower() in PRE_RANK:
+        v = v + (0,) * (3 - len(v)) + (PRE_RANK[pre.group(1).lower()], int(pre.group(2) or 0))
+    return v
 
 
 def vcmp(a: tuple[int, ...], b: tuple[int, ...]) -> int:
@@ -147,7 +160,7 @@ def parse_range(rng: str) -> list[tuple[str, tuple[int, ...]]] | None:
     """[(op, version)] for each condition; None when empty or any part is unparsable."""
     parsed = []
     for c in split_range(rng):
-        m = re.match(r"^(>=|<=|>|<|=)?\s*(v?\d+(?:\.\d+)*)", c)
+        m = re.match(r"^(>=|<=|>|<|=)?\s*(" + RANGE_VER + ")", c)
         if not m:
             return None
         parsed.append((m.group(1) or "=", vtuple(m.group(2))))
@@ -183,7 +196,7 @@ def entry_verdict(bounds, rng: str, patched: str | None) -> tuple[bool | None, s
     also covers the fix ('<= v2.36.1' patched '>= v2.36.1') the metadata
     contradicts itself: keep the range's answer and say so."""
     r = in_range(bounds, rng)
-    fixes = [vtuple(x) for x in re.findall(r"v?\d+(?:\.\d+)*", patched or "")]
+    fixes = [vtuple(x) for x in re.findall(RANGE_VER, patched or "")]
     if r is False or bounds is None or not fixes:
         return r, ""
     fix = max(fixes)                  # several lines listed: only the newest is safe for all
@@ -635,6 +648,14 @@ def selftest() -> int:
         ("rclone GHSA-qjw8 1.75.1 still vulnerable", judge(ex("1.75.1"), [(">= 1.75.0", "1.75.2")])[0], "Vulnerable"),
         ("ABS 2.36.1 contradictory", judge(ex("2.36.1"), [("<= v2.36.1", ">= v2.36.1")]),
          ("Vulnerable", ">= v2.36.1", "contradictory-metadata")),
+        ("traefik v3.8.0 vs rc-only range (GHSA-3rh5)",
+         judge(ex("v3.8.0"), [(">= v3.0.0, <= v3.7.19", "v3.7.20"), (">= v3.8.0-rc.1, <= v3.8.0-rc.3", "v3.8.0")]),
+         ("Patched", "v3.7.20|v3.8.0", "")),
+        ("traefik v3.8.0-rc.3 < v3.8.0", vcmp(vtuple("v3.8.0-rc.3"), vtuple("v3.8.0")), -1),
+        ("rc.2 < rc.10, beta < rc", (vcmp(vtuple("1.0.0-rc.2"), vtuple("1.0.0-rc.10")),
+                                     vcmp(vtuple("1.0.0-beta.9"), vtuple("1.0.0-rc.1"))), (-1, -1)),
+        ("in_range 3.8.0 vs >= v3.8.0-rc.1", in_range(ex("v3.8.0"), ">= v3.8.0-rc.1"), True),
+        ("in_range 3.8.0 vs < v3.8.0-rc.1", in_range(ex("v3.8.0"), "< v3.8.0-rc.1"), False),
         ("traefik 3.3.7 vs < 3.6.14", judge(ex("v3.3.7"), [("< 3.6.14", "3.6.14")]), ("Vulnerable", "3.6.14", "")),
         ("trivy 0.76.1 GHSA ranges", judge(ex("0.76.1"), [("=0.69.4", ""), ("<0.35.0", "0.35.0"), ("<0.2.6", "0.2.6")])[0], "Patched"),
         ("osv_entries events", osv_entries(cdn["affected"], "github.com/coredns/coredns"), [(">= 0, < 1.14.3", "1.14.3")]),
