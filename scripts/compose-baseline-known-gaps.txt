@@ -5,7 +5,6 @@
 # silence a regression -- use a documented skip/exception label.
 actual/actual: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,healthcheck
 apps/adguardhome-sync: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,logging,healthcheck
-apps/ntp: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,logging,healthcheck
 apps/proton-bridge: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,logging,healthcheck
 apps/roborock: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,logging,healthcheck
 arr-list-guard/guard: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,logging,healthcheck,host-net
