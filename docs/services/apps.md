@@ -39,7 +39,7 @@ sudo docker exec ntp chronyc -n tracking | head -3        # Stratum 2-4, a publi
 sudo docker exec ntp chronyc -n clients | head            # LAN clients polling it
 ```
 
-From any LAN host: `sntp ntp.kmkdp.com` (or `chronyc -h ...`/`ntpdate -q` where installed) answers with stratum 2-4.
+From any LAN host: `sntp ntp.kmkdp.com` or `ntpdate -q ntp.kmkdp.com` (or, with chrony installed, `chronyd -Q 'server ntp.kmkdp.com iburst'`) answers with stratum 2-4. Remote `chronyc -h` does not work: `cmdport 0` turns off UDP 323.
 
 ## Troubleshooting
 
