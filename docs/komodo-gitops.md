@@ -115,9 +115,8 @@ itself. Keep those out of the file.
 ## Dependency updates (Renovate)
 
 Image versions are pinned to full tags in every `compose.yaml` and
-`Dockerfile`; nothing floats (`:latest`, `:stable`, `:3.20`) except four
-documented cases: `cturra/ntp:latest` (the image publishes no other tag;
-Renovate pins its digest), the Immich database and cache images
+`Dockerfile`; nothing floats (`:latest`, `:stable`, `:3.20`) except three
+documented cases: the Immich database and cache images
 (`ghcr.io/immich-app/postgres:14-vectorchord…`, `valkey:9`, both digest-pinned
 and copied from Immich's own release compose, tag bumps disabled), and the
 locally built `kdk/*:latest` images. The Mend
