@@ -5,6 +5,14 @@
 # FAILS here and the old container keeps running until the patch is re-based.
 FROM ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379021ca881dc519c702aad0ddafbdc67a
 
+# Alpine security fixes upstream has not shipped yet (Trivy 2026-11-30: brotli-libs
+# CVE-2026-111497, curl, musl, zlib). Runs as root (upstream has no USER; the
+# entrypoint drops to PUID/PGID at start). The layer is cached: a later deploy
+# only re-runs it when this file changes, so bump the -kdkN tag and this comment
+# to pick up new fixes. The app's Python wheels live in /app/.venv and are synced
+# to upstream's uv.lock by `uv run --frozen` at start, so they are NOT upgraded here.
+RUN apk upgrade --no-cache
+
 COPY patches/ /tmp/kdk-patches/
 # grep = belt and braces: the refusal string must be in the shipped file. The
 # __pycache__ wipe stops a stale upstream .pyc from ever shadowing the patch.
