@@ -172,11 +172,15 @@ in LDAP" action fails rather than setting a random password on the existing acco
 `apk upgrade --no-cache` as root (Alpine fixes upstream has not shipped yet; added
 2026-11-30 for brotli-libs CVE-2026-111497, tag `-kdk2`), copies `patches/` in and
 runs `patches/apply.py` (the Alpine image has no `patch` or `git`).
-The upgrade layer is cached on the host, so a plain redeploy does not pull newer
-Alpine fixes: to refresh them, bump the `-kdkN` tag (compose + Image row) and touch
-the Dockerfile comment. Python wheels in `/app/.venv` are not upgraded: `uv run
---frozen` re-syncs them to upstream's `uv.lock` at start, so those findings wait for
-an upstream release.
+The upgrade layer is cached on the host: a plain redeploy, a comment edit or a tag
+bump alone does not re-run it. To pull new Alpine fixes, bump `ARG APK_REFRESH` in the
+Dockerfile (and the `-kdkN` tag in compose + the Image row); a `FROM` bump or a builder
+prune also re-runs it. The build needs `dl-cdn.alpinelinux.org` (DMZ egress,
+[network](../network.md)).
+Python wheels in `/app/.venv` are not upgraded: `uv run --frozen` re-syncs them to
+upstream's `uv.lock` at start. **Owner decision 2026-11-30:** the remaining Python
+criticals (`brotli` 1.2.0 CVE-2026-111497, `certifi` GHSA-6q48-6c7w-9gw2) are accepted
+until upstream ships a release; no lockfile overrides at build time.
 The applier is zero-fuzz: every hunk's old lines must occur exactly once or the build
 exits non-zero. Komodo builds it on deploy (`run_build = true`, `auto_pull = false`)
 and tags it `kdk/wizarr:v2026.10.1-kdk2`; user, entrypoint and command are upstream's.

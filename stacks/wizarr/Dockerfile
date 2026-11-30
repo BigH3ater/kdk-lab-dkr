@@ -7,11 +7,15 @@ FROM ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379
 
 # Alpine security fixes upstream has not shipped yet (Trivy 2026-11-30: brotli-libs
 # CVE-2026-111497, curl, musl, zlib). Runs as root (upstream has no USER; the
-# entrypoint drops to PUID/PGID at start). The layer is cached: a later deploy
-# only re-runs it when this file changes, so bump the -kdkN tag and this comment
-# to pick up new fixes. The app's Python wheels live in /app/.venv and are synced
-# to upstream's uv.lock by `uv run --frozen` at start, so they are NOT upgraded here.
-RUN apk upgrade --no-cache
+# entrypoint drops to PUID/PGID at start). Docker caches this layer: editing a
+# comment or bumping the compose tag does NOT re-run it. To pull new Alpine fixes,
+# bump APK_REFRESH (and the -kdkN tag); a FROM bump or a builder prune also re-runs it.
+# Needs dl-cdn.alpinelinux.org at build time (docs/network.md, DMZ egress).
+# The app's Python wheels in /app/.venv are not upgraded: `uv run --frozen` re-syncs
+# them to upstream's uv.lock at start, and the owner accepted the remaining Python
+# findings until upstream ships a release (no lockfile overrides here).
+ARG APK_REFRESH=2026-11-30
+RUN echo "apk refresh $APK_REFRESH" && apk upgrade --no-cache
 
 COPY patches/ /tmp/kdk-patches/
 # grep = belt and braces: the refusal string must be in the shipped file. The
