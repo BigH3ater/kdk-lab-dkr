@@ -28,7 +28,7 @@ Exit 0 = clean, 1 = some source failed (others saved), 2 = Loki push failed.
 """
 from __future__ import annotations
 
-import argparse, datetime as dt, email.utils, glob, json, os, re, sys, time
+import argparse, datetime as dt, email.utils, functools, glob, json, os, re, sys, time
 import urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
@@ -150,6 +150,11 @@ def vcmp(a: tuple[int, ...], b: tuple[int, ...]) -> int:
     return (a > b) - (a < b)
 
 
+def vmax(vs: list[tuple[int, ...]]) -> tuple[int, ...]:
+    """Newest version by vcmp() (plain tuple max puts 3.8.0-rc.4 above 3.8.0)."""
+    return max(vs, key=functools.cmp_to_key(vcmp))
+
+
 def split_range(rng: str) -> list[str]:
     """'>=v1.68.0 <= 1.75.1' or '>= 1.0.0, < 1.2.3' -> one string per condition.
     GitHub uses commas, but also plain spaces before the next operator."""
@@ -199,7 +204,7 @@ def entry_verdict(bounds, rng: str, patched: str | None) -> tuple[bool | None, s
     fixes = [vtuple(x) for x in re.findall(RANGE_VER, patched or "")]
     if r is False or bounds is None or not fixes:
         return r, ""
-    fix = max(fixes)                  # several lines listed: only the newest is safe for all
+    fix = vmax(fixes)                 # several lines listed: only the newest is safe for all
     if vcmp(bounds[0], fix) < 0:
         return r, ""
     if any(op in ("<", "<=", "=") for op, _ in parse_range(rng) or []):
@@ -652,6 +657,11 @@ def selftest() -> int:
          judge(ex("v3.8.0"), [(">= v3.0.0, <= v3.7.19", "v3.7.20"), (">= v3.8.0-rc.1, <= v3.8.0-rc.3", "v3.8.0")]),
          ("Patched", "v3.7.20|v3.8.0", "")),
         ("traefik v3.8.0-rc.3 < v3.8.0", vcmp(vtuple("v3.8.0-rc.3"), vtuple("v3.8.0")), -1),
+        ("patched '3.8.0-rc.4, 3.8.0': release is newest",
+         vmax([vtuple(x) for x in re.findall(RANGE_VER, "3.8.0-rc.4, 3.8.0")]), (3, 8, 0)),
+        ("1.0-rc.1 pads to 1.0.0 and sorts below 1.0", (vtuple("1.0-rc.1"), vcmp(vtuple("1.0-rc.1"), vtuple("1.0"))),
+         ((1, 0, 0, -1, 1), -1)),
+        ("unknown pre word -next.1 parses as the release", vtuple("2.0.0-next.1"), (2, 0, 0)),
         ("rc.2 < rc.10, beta < rc", (vcmp(vtuple("1.0.0-rc.2"), vtuple("1.0.0-rc.10")),
                                      vcmp(vtuple("1.0.0-beta.9"), vtuple("1.0.0-rc.1"))), (-1, -1)),
         ("in_range 3.8.0 vs >= v3.8.0-rc.1", in_range(ex("v3.8.0"), ">= v3.8.0-rc.1"), True),
