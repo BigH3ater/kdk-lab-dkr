@@ -9,7 +9,7 @@ dependencies = [
     # Relay mode only (ESPHome Bluetooth proxy); imported lazily, so the local
     # adapter path never touches it.
     "bleak-esphome==4.1.0",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
 ]
 
 [dependency-groups]
