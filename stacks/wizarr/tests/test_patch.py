@@ -111,3 +111,10 @@ def test_local_tag_and_docs_match_the_from_pin():
 def test_build_context_ships_the_patches():
     ignore = (STACK / ".dockerignore").read_text().split()
     assert {"*", "!Dockerfile", "!patches/"} <= set(ignore)
+
+
+def test_dockerfile_apk_upgrade_has_cache_buster():
+    # Bumping APK_REFRESH is the only in-file way to re-run the cached apk layer.
+    dockerfile = (STACK / "Dockerfile").read_text()
+    assert re.search(r"^ARG APK_REFRESH=\d{4}-\d{2}-\d{2}$", dockerfile, re.M)
+    assert re.search(r"^RUN echo \"apk refresh \$APK_REFRESH\" && apk upgrade --no-cache$", dockerfile, re.M)
