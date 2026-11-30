@@ -21,6 +21,9 @@ ts=2026-11-02T13:03:20Z image=traefik tag=v3.3 severity=High id=GHSA-46wh-3698-f
 - **Ranges.** GitHub `vulnerable_version_range` conditions are split on commas
   *and* on whitespace before an operator, so `>=v1.68.0 <= 1.75.1` is two
   conditions; a missing space after the operator (`>=v1.68.0`) is fine.
+  Pre-release versions (`-alpha.N`, `-beta.N`, `-rc.N`, also `dev`, `pre`,
+  `preview`) sort below their release, so `<= v3.8.0-rc.3` does not cover
+  `v3.8.0` and `>= v3.8.0-rc.1` does.
 - **Patched wins over an open range.** When the tag's lowest version is at or
   after the advisory's `patched_versions` (a leading `>=`/`v` is ignored; several
   listed fixes -> the newest), the verdict is `Patched` even if an open-ended
