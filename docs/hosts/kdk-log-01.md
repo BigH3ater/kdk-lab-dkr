@@ -12,7 +12,7 @@ vmid: 320
 console: Proxmox → VM 320 → Console
 standards: compliant
 secrets: []
-updated: 2026-11-08
+updated: 2026-11-30
 tags: [homelab/host, role/log-host, status/live, tier/internal]
 ---
 
@@ -33,7 +33,7 @@ A small VM that holds the lab's logs: Loki plus the Alloy syslog receiver. It ha
 | OS | Debian 13 (template 9000) |
 | Hardware | 4 vCPU / 8 GiB / 200 GiB on `local-zfs` |
 | Managed by | cloud-init at build (`cloud-init/kdk-log-01-vendor-data.yaml`); Komodo periphery thereafter |
-| Runs | **loki** (Loki 3.7.9 `:3100` + Alloy syslog `:514` tcp/udp), observability-agent, node-exporter, the hourly `cloudflare-watch` (+ weekly `cloudflare-watch-weekly`), and the weekly `advisory-watch` and `trivy-scan-log01` one-shots |
+| Runs | **loki** (Loki 3.7.11 `:3100` + Alloy syslog `:514` tcp/udp), observability-agent, node-exporter, the hourly `cloudflare-watch` (+ weekly `cloudflare-watch-weekly`), and the weekly `advisory-watch` and `trivy-scan-log01` one-shots |
 | Blast radius | No log ingestion or log search lab-wide; Loki alerts (`LokiShippingStalled`) stop. Senders buffer (Alloy WAL, rsyslog disk queue) and catch up |
 
 ## Access

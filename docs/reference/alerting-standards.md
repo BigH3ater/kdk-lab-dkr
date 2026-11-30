@@ -3,6 +3,7 @@ title: Alerting standards
 status: active
 tier: infra
 tags: [monitoring, prometheus, loki, alertmanager, alerts]
+updated: 2026-11-30
 ---
 
 # Alerting standards
@@ -197,7 +198,7 @@ docker run --rm -v "$PWD/stacks/monitoring/prometheus:/p:ro" prom/prometheus:v3.
 **Laptop, repo root**
 
 ```sh
-docker run --rm -v "$PWD/stacks/monitoring/alertmanager:/a:ro" --entrypoint amtool prom/alertmanager:v0.35.0 check-config /a/alertmanager.yml   # no-sudo-ok (laptop)
+docker run --rm -v "$PWD/stacks/monitoring/alertmanager:/a:ro" --entrypoint amtool prom/alertmanager:v0.35.1 check-config /a/alertmanager.yml   # no-sudo-ok (laptop)
 ```
 
 (The secret files — `pushover-*`, `proton-bridge-smtp-password` — are installed
