@@ -161,6 +161,12 @@ template:
         state: "{{ expand(checked) | selectattr('state', 'in', ['unknown', 'unavailable']) | list | count }}"
         attributes:
           missing: "{{ expand(checked) | selectattr('state', 'in', ['unknown', 'unavailable']) | map(attribute='entity_id') | list }}"
+          # what is missing apart from the Panda telemetry (which only arrives in
+          # PR 2): empty = the printer, plugs and smoke alarm are paired
+          missing_core: >-
+            {{ expand(checked) | selectattr('state', 'in', ['unknown', 'unavailable']) | map(attribute='entity_id')
+               | reject('in', ['sensor.p1s_panda_chamber_temp', 'binary_sensor.p1s_panda_sensor_fault', 'binary_sensor.p1s_panda_drying'])
+               | list }}
 
   - binary_sensor:
       # ha-bambulab online state.
@@ -449,11 +455,15 @@ template:
           gated: "{{ true }}"
           level: time-sensitive
       # R5 from the stored clocks (input_datetime, restored), re-rendered every minute.
+      # A clock not newer than the last off is stale (the plug just started a new
+      # cycle and p1s_plug_clock has not stamped it yet): it counts as now.
       - name: p1s_rule_r5_on_too_long
         unique_id: p1s_rule_r5_on_too_long
         device_class: problem
         state: >-
           {% set on_ts = state_attr('input_datetime.p1s_panda_on_since', 'timestamp') | float(0) %}
+          {% set off_ts = state_attr('input_datetime.p1s_panda_off_since', 'timestamp') | float(0) %}
+          {% set on_ts = on_ts if on_ts > off_ts else now().timestamp() %}
           {% set end_ts = state_attr('input_datetime.p1s_print_ended', 'timestamp') | float(0) %}
           {% set on_h = (now().timestamp() - on_ts) / 3600 %}
           {% set idle_min = (now().timestamp() - [on_ts, end_ts] | max) / 60 %}
@@ -466,6 +476,8 @@ template:
           rule: R5
           reason: >-
             {% set on_ts = state_attr('input_datetime.p1s_panda_on_since', 'timestamp') | float(0) %}
+            {% set off_ts = state_attr('input_datetime.p1s_panda_off_since', 'timestamp') | float(0) %}
+            {% set on_ts = on_ts if on_ts > off_ts else now().timestamp() %}
             {% set end_ts = state_attr('input_datetime.p1s_print_ended', 'timestamp') | float(0) %}
             {% set on_h = (now().timestamp() - on_ts) / 3600 %}
             {% set max_h = states('input_number.p1s_panda_max_hours') | float(14) %}
@@ -503,18 +515,24 @@ template:
           gated: "{{ true }}"
           level: time-sensitive
       # 12 h cap per on-cycle, LATCHED: ha-bambulab would otherwise switch the
-      # plug back on and start a new cycle. Reset by hand.
+      # plug back on and start a new cycle. Reset by hand. A stale clock (not
+      # newer than the last off) counts as now, as in R5.
       - name: p1s_rule_r6_cap
         unique_id: p1s_rule_r6_cap
         device_class: problem
         state: >-
+          {% set on_ts = state_attr('input_datetime.p1s_eibos_on_since', 'timestamp') | float(0) %}
+          {% set off_ts = state_attr('input_datetime.p1s_eibos_off_since', 'timestamp') | float(0) %}
+          {% set on_ts = on_ts if on_ts > off_ts else now().timestamp() %}
           {{ is_state('switch.p1s_eibos_plug', 'on')
-             and (now().timestamp() - state_attr('input_datetime.p1s_eibos_on_since', 'timestamp') | float(0)) / 3600
-                 >= states('input_number.p1s_eibos_max_hours') | float(12) }}
+             and (now().timestamp() - on_ts) / 3600 >= states('input_number.p1s_eibos_max_hours') | float(12) }}
         attributes:
           rule: R6
           reason: >-
-            {% set on_h = (now().timestamp() - state_attr('input_datetime.p1s_eibos_on_since', 'timestamp') | float(0)) / 3600 %}
+            {% set on_ts = state_attr('input_datetime.p1s_eibos_on_since', 'timestamp') | float(0) %}
+            {% set off_ts = state_attr('input_datetime.p1s_eibos_off_since', 'timestamp') | float(0) %}
+            {% set on_ts = on_ts if on_ts > off_ts else now().timestamp() %}
+            {% set on_h = (now().timestamp() - on_ts) / 3600 %}
             EIBOS plug on for {{ on_h | round(1) }} h (cap {{ '%g' % (states('input_number.p1s_eibos_max_hours') | float(12)) }} h)
           plugs: "{{ ['eibos'] }}"
           latch: "{{ ['eibos'] }}"
@@ -534,14 +552,16 @@ template:
 
       # Alert (page, no shutoff): the watchdog is on and a heater draws power
       # while a source it needs has no data (incl. the smoke alarm). The three
-      # Panda telemetry adapters are ignored while the attended override is on.
+      # Panda telemetry adapters count only while the Panda itself draws power
+      # and the attended override is off.
       - name: p1s_alert_blind_heating
         unique_id: p1s_alert_blind_heating
         device_class: problem
         delay_on: "00:01:00"
         state: >-
           {% set skip = ['sensor.p1s_panda_chamber_temp', 'binary_sensor.p1s_panda_sensor_fault', 'binary_sensor.p1s_panda_drying']
-                        if is_state('input_boolean.p1s_panda_without_telemetry', 'on') else [] %}
+                        if is_state('input_boolean.p1s_panda_without_telemetry', 'on')
+                           or not is_state('binary_sensor.p1s_panda_drawing', 'on') else [] %}
           {% set miss = (state_attr('sensor.p1s_unwired_count', 'missing') or []) | reject('in', skip) | list %}
           {{ is_state('input_boolean.p1s_watchdog_enabled', 'on')
              and (is_state('binary_sensor.p1s_panda_drawing', 'on') or is_state('binary_sensor.p1s_eibos_drawing', 'on'))
@@ -549,7 +569,8 @@ template:
         attributes:
           missing: >-
             {% set skip = ['sensor.p1s_panda_chamber_temp', 'binary_sensor.p1s_panda_sensor_fault', 'binary_sensor.p1s_panda_drying']
-                          if is_state('input_boolean.p1s_panda_without_telemetry', 'on') else [] %}
+                          if is_state('input_boolean.p1s_panda_without_telemetry', 'on')
+                             or not is_state('binary_sensor.p1s_panda_drawing', 'on') else [] %}
             {{ (state_attr('sensor.p1s_unwired_count', 'missing') or []) | reject('in', skip) | list }}
 
 # ---------------------------------------------------------------------------
@@ -794,6 +815,9 @@ input_boolean:
   # Panda: R1, R7. EIBOS: R6 12 h cap, R7. Restored across restarts.
   p1s_panda_tripped: { name: "P1S Panda trip latched", icon: mdi:shield-alert }
   p1s_eibos_tripped: { name: "P1S EIBOS trip latched", icon: mdi:shield-alert }
+  # set when the latch automation has paged once for that latch (cleared with it)
+  p1s_panda_reoff_paged: { name: "P1S Panda re-off paged", icon: mdi:bell-check }
+  p1s_eibos_reoff_paged: { name: "P1S EIBOS re-off paged", icon: mdi:bell-check }
   # Attended override: lets the Panda run without chamber telemetry (before
   # PR 2, or when the Panda's MQTT is down). `initial: false`, so every HA
   # restart turns it off again.
@@ -824,6 +848,10 @@ input_datetime:
   p1s_eibos_on_since:  { name: "P1S EIBOS plug on since", has_date: true, has_time: true }
   p1s_eibos_off_since: { name: "P1S EIBOS plug off since", has_date: true, has_time: true }
   p1s_print_ended:     { name: "P1S last print ended", has_date: true, has_time: true }
+  # last phone page for a minute-tick re-trip (lost off command): max 1 per 15 min
+  p1s_retry_paged:     { name: "P1S last re-trip page", has_date: true, has_time: true }
+  # last "watchdog is OFF" page (heater starts page at most every 10 min)
+  p1s_off_alert_paged: { name: "P1S last watchdog-off page", has_date: true, has_time: true }
   # maintenance last-done (written by script.p1s_maintenance_done)
   p1s_carbon_filter_last_done: { name: "P1S Bento carbon last done", has_date: true, has_time: true }
   p1s_panda_filter_last_done:  { name: "P1S Panda filter last done", has_date: true, has_time: true }
@@ -873,7 +901,8 @@ script:
               interruption-level: "{{ level | default('active') }}"
 
   # Every watchdog shutoff goes through here. Order: readings first (before the
-  # plug drops), latch, plug(s) off, then the phone, a persistent notification
+  # plug drops), plug(s) off, latch (after the off, so the latch automation does
+  # not count the trip's own plug as a re-on), then the phone, a persistent notification
   # (fallback if the phone is unreachable) and the records, in parallel, each
   # with continue_on_error so one failing step cannot block the others.
   p1s_trip:
@@ -886,6 +915,7 @@ script:
       plugs: { description: "List of plugs to switch off: panda, eibos" }
       latch: { description: "List of latches to set: panda, eibos" }
       level: { description: "Notification level (default time-sensitive)" }
+      page: { description: "false = no phone alert (a throttled retry); default true" }
     sequence:
       - variables:
           readings: >-
@@ -898,25 +928,27 @@ script:
           latch_list: "{{ latch | default([]) }}"
           stamp: "{{ (rule ~ ' ' ~ now().strftime('%Y-%m-%d %H:%M') ~ ' — ' ~ reason)[:255] }}"
       - repeat:
-          for_each: "{{ latch_list }}"
-          sequence:
-            - action: input_boolean.turn_on
-              continue_on_error: true
-              target: { entity_id: "input_boolean.p1s_{{ repeat.item }}_tripped" }
-      - repeat:
           for_each: "{{ off_list }}"
           sequence:
             - action: switch.turn_off
               continue_on_error: true
               target: { entity_id: "switch.p1s_{{ repeat.item }}_plug" }
+      - repeat:
+          for_each: "{{ latch_list }}"
+          sequence:
+            - action: input_boolean.turn_on
+              continue_on_error: true
+              target: { entity_id: "input_boolean.p1s_{{ repeat.item }}_tripped" }
       - parallel:
-          - action: script.p1s_notify
-            continue_on_error: true
-            data:
-              title: "Printer watchdog {{ rule }}: {{ off_list | join(' + ') }} off"
-              message: "{{ reason }}. {{ readings }}"
-              tag: "p1s_trip_{{ rule | lower }}"
-              level: "{{ level | default('time-sensitive') }}"
+          - if: "{{ page | default(true) | bool }}"
+            then:
+              - action: script.p1s_notify
+                continue_on_error: true
+                data:
+                  title: "Printer watchdog {{ rule }}: {{ off_list | join(' + ') }} off"
+                  message: "{{ reason }}. {{ readings }}"
+                  tag: "p1s_trip_{{ rule | lower }}"
+                  level: "{{ level | default('time-sensitive') }}"
           - action: persistent_notification.create
             continue_on_error: true
             data:
@@ -1033,6 +1065,11 @@ automation:
             - variables:
                 a: "{{ states[repeat.item].attributes if states[repeat.item] else {} }}"
                 plugs_on: "{{ (a.get('plugs') or []) | map('regex_replace', '^', 'switch.p1s_') | map('regex_replace', '$', '_plug') | select('is_state', 'on') | list | count > 0 }}"
+                # tick re-trips page the phone on the first retry, then at most
+                # every 15 min (the plug-off retry itself runs every minute)
+                page: >-
+                  {{ trigger.id != 'tick'
+                     or now().timestamp() - state_attr('input_datetime.p1s_retry_paged', 'timestamp') | float(0) >= 900 }}
             - if: >-
                 {{ is_state(repeat.item, 'on')
                    and (not a.get('gated', true) or enabled)
@@ -1040,14 +1077,21 @@ automation:
                         or (trigger.id == 'edge' and trigger.entity_id == repeat.item)
                         or (trigger.id == 'tick' and plugs_on)) }}
               then:
+                - if: "{{ trigger.id == 'tick' and page }}"
+                  then:
+                    - action: input_datetime.set_datetime
+                      continue_on_error: true
+                      target: { entity_id: input_datetime.p1s_retry_paged }
+                      data: { timestamp: "{{ now().timestamp() }}" }
                 - action: script.p1s_trip
                   continue_on_error: true
                   data:
                     rule: "{{ a.get('rule', '?') }}"
-                    reason: "{{ a.get('reason', repeat.item) }}"
+                    reason: "{{ a.get('reason', repeat.item) ~ (' (retry: the plug still reads on)' if trigger.id == 'tick' else '') }}"
                     plugs: "{{ a.get('plugs', ['panda', 'eibos']) }}"
                     latch: "{{ a.get('latch', []) }}"
                     level: "{{ a.get('level', 'time-sensitive') }}"
+                    page: "{{ page }}"
 
   # Latch enforcement: while a plug's latch is on, the plug is switched off again
   # whenever it comes on (wrapper refused, but someone used zigbee2mqtt, the plug
@@ -1079,12 +1123,25 @@ automation:
                     name: "P1S watchdog"
                     message: "Latch: the {{ repeat.item }} plug came on while tripped, switched off again"
                     entity_id: "switch.p1s_{{ repeat.item }}_plug"
-                - action: script.p1s_notify
-                  continue_on_error: true
-                  data:
-                    title: "{{ 'Panda Breath' if repeat.item == 'panda' else 'EIBOS' }} switched off again"
-                    message: "It came on while the watchdog trip is latched ({{ states('input_text.p1s_latched_trip') }}). Reset the trip on the printer page first."
-                    tag: p1s_latch
+                # Page once per latch: ha-bambulab can keep turning the EIBOS
+                # back on, and each round would page again. The logbook keeps
+                # every round. (Switch ha-bambulab's External AMS heater off while
+                # the EIBOS is latched.)
+                # Not in the first 30 s of a latch: the trip's own plug-off may not
+                # have reached the wrapper yet, and the trip has already paged.
+                - if: >-
+                    {{ is_state('input_boolean.p1s_' ~ repeat.item ~ '_reoff_paged', 'off')
+                       and (now() - states['input_boolean.p1s_' ~ repeat.item ~ '_tripped'].last_changed).total_seconds() > 30 }}
+                  then:
+                    - action: input_boolean.turn_on
+                      continue_on_error: true
+                      target: { entity_id: "input_boolean.p1s_{{ repeat.item }}_reoff_paged" }
+                    - action: script.p1s_notify
+                      continue_on_error: true
+                      data:
+                        title: "{{ 'Panda Breath' if repeat.item == 'panda' else 'EIBOS' }} switched off again"
+                        message: "It came on while the watchdog trip is latched ({{ states('input_text.p1s_latched_trip') }}). It is switched off again each time; this is the only page until the trip is reset.{{ ' Turn off ha-bambulab External AMS heater control until then.' if repeat.item == 'eibos' else '' }}"
+                        tag: p1s_latch
 
   - id: p1s_reset_trip
     alias: "P1S reset watchdog trips"
@@ -1095,7 +1152,12 @@ automation:
       - "{{ trigger.from_state is not none and trigger.from_state.state != 'unavailable' }}"
     actions:
       - action: input_boolean.turn_off
-        target: { entity_id: [input_boolean.p1s_panda_tripped, input_boolean.p1s_eibos_tripped] }
+        target:
+          entity_id:
+            - input_boolean.p1s_panda_tripped
+            - input_boolean.p1s_eibos_tripped
+            - input_boolean.p1s_panda_reoff_paged
+            - input_boolean.p1s_eibos_reoff_paged
 
   # Any latch clearing (the reset button or by hand in more-info / Developer
   # Tools) is logged and sent to the phone, with who did it.
@@ -1126,8 +1188,11 @@ automation:
           message: "Cleared by {{ who or 'someone' }}. Was: {{ states('input_text.p1s_latched_trip') }}"
           tag: p1s_latch_cleared
 
-  # The master switch going off (or found off at start) while a heater is on:
-  # critical page, so a mis-tap cannot silently disable the watchdog.
+  # The watchdog off while a heater is on: critical page, so a mis-tap (or a
+  # watchdog never switched on) cannot leave R2–R6 silently disabled. Fires when
+  # the switch goes off, at HA start, and when a heater plug comes on or starts
+  # drawing while the switch is off. Quiet before pairing (anything but the Panda
+  # telemetry still without data) and at most once per 10 min for heater starts.
   - id: p1s_watchdog_off_alert
     alias: "P1S watchdog off while a heater is on"
     mode: restart
@@ -1136,13 +1201,37 @@ automation:
         entity_id: input_boolean.p1s_watchdog_enabled
         from: "on"
         to: "off"
+        id: master_off
       - trigger: homeassistant
         event: start
+        id: start
+      - trigger: state
+        entity_id:
+          - switch.p1s_panda_plug
+          - switch.p1s_eibos_plug
+          - binary_sensor.p1s_panda_drawing
+          - binary_sensor.p1s_eibos_drawing
+        to: "on"
+        id: heater_on
     actions:
-      - delay: "{{ '00:00:00' if trigger.platform == 'state' else '00:01:00' }}"
+      - delay: "{{ '00:01:00' if trigger.id == 'start' else '00:00:00' }}"
       - condition: state
         entity_id: input_boolean.p1s_watchdog_enabled
         state: "off"
+      - condition: template
+        # paired: the attribute exists and lists nothing (an empty list is falsy,
+        # so no `or` default here)
+        value_template: >-
+          {% set m = state_attr('sensor.p1s_unwired_count', 'missing_core') %}
+          {{ m is not none and m | count == 0 }}
+      - condition: template
+        value_template: >-
+          {{ trigger.id == 'master_off'
+             or now().timestamp() - state_attr('input_datetime.p1s_off_alert_paged', 'timestamp') | float(0) > 600 }}
+      - action: input_datetime.set_datetime
+        continue_on_error: true
+        target: { entity_id: input_datetime.p1s_off_alert_paged }
+        data: { timestamp: "{{ now().timestamp() }}" }
       - condition: template
         value_template: >-
           {{ is_state('switch.p1s_panda_plug', 'on') or is_state('switch.p1s_eibos_plug', 'on')
@@ -1157,7 +1246,7 @@ automation:
         continue_on_error: true
         data:
           title: "Printer watchdog is OFF"
-          message: "A heater plug is on (Panda {{ states('switch.p1s_panda_plug') }}, EIBOS {{ states('switch.p1s_eibos_plug') }}) and only R1/R7 still act. Turn the watchdog back on."
+          message: "A heater plug is on (Panda {{ states('switch.p1s_panda_plug') }}, EIBOS {{ states('switch.p1s_eibos_plug') }}) and only R1/R7 act. Turn the watchdog on."
           tag: p1s_watchdog_off
           level: critical
 

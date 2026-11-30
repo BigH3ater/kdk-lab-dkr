@@ -408,6 +408,9 @@ views:
   - type: entity
     entity: input_boolean.p1s_watchdog_enabled
     name: Watchdog
+    # no more-info (it has a toggle): use the confirmed buttons on the page
+    tap_action: {action: none}
+    hold_action: {action: none}
   - type: entity
     entity: switch.p1s_panda_plug
     name: Panda
