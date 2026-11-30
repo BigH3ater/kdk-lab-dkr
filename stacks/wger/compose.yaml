@@ -297,7 +297,7 @@ services:
     container_name: wger-celery-worker
     init: true                 # image USER wger (non-root)
     tmpfs: [/tmp, /home/wger/.cache]
-    mem_limit: 768m
+    mem_limit: 1g              # 768m OOM-killed 2026-11-28 (7d peak 767 MiB); steady ~140 MiB
     command: /start-worker
     environment:
       <<: *wger-env
