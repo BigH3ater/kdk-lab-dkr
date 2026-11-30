@@ -33,7 +33,7 @@ services:
       context: .
       dockerfile: Dockerfile
       provenance: false
-    image: kdk/wizarr:v2026.10.1-kdk1
+    image: kdk/wizarr:v2026.10.1-kdk2
     container_name: wizarr
     restart: unless-stopped
     # Compose baseline (security plan A3; wizarr posture W4). The image starts as

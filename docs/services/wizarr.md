@@ -28,7 +28,7 @@ the invitee paths are reachable without auth; the admin portal is behind Autheli
 | Status | 🟢 Live — invitee paths open; admin = Authelia login only (`DISABLE_BUILTIN_AUTH=true`, group `wizarr-admin`, 2FA); Wizarr's native OIDC is still "Planned" upstream (V4) |
 | Host | [[kdk-dkr-dmz-01]] (192.168.191.20) |
 | Endpoint | `https://wizarr.kmkdp.com` (public invitee paths; admin behind Authelia) |
-| Image | `kdk/wizarr:v2026.10.1-kdk1`, built on the host from `ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379021ca881dc519c702aad0ddafbdc67a` + one LDAP patch ([Local image (patched)](#local-image-patched)); lldap create needs ≥ 2026.10.0 (sends cn/sn, lowercases uids) |
+| Image | `kdk/wizarr:v2026.10.1-kdk2`, built on the host from `ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379021ca881dc519c702aad0ddafbdc67a` + one LDAP patch ([Local image (patched)](#local-image-patched)); lldap create needs ≥ 2026.10.0 (sends cn/sn, lowercases uids) |
 | Deploy | Komodo stack `wizarr` (git-linked, `run_build = true`, `auto_pull = false`) on kdk-dkr-dmz-01 |
 | Storage | `/mnt/appdata/wizarr` → `/data/database` (sqlite `database.db` + `secrets.json` + `sessions/`, ~6.6 MB) |
 | Blast radius | No new invites / onboarding; existing Jellyfin/Seerr users unaffected |
@@ -168,11 +168,22 @@ in LDAP" action fails rather than setting a random password on the existing acco
 `WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`) now means
 "the patch is missing": the lines it matches can no longer be logged.
 
-**Build.** `stacks/wizarr/Dockerfile` is `FROM` the upstream digest pin, copies
-`patches/` in and runs `patches/apply.py` (the Alpine image has no `patch` or `git`).
+**Build.** `stacks/wizarr/Dockerfile` is `FROM` the upstream digest pin, runs
+`apk upgrade --no-cache` as root (Alpine fixes upstream has not shipped yet; added
+2026-11-30 for brotli-libs CVE-2026-111497, tag `-kdk2`), copies `patches/` in and
+runs `patches/apply.py` (the Alpine image has no `patch` or `git`).
+The upgrade layer is cached on the host: a plain redeploy, a comment edit or a tag
+bump alone does not re-run it. To pull new Alpine fixes, bump `ARG APK_REFRESH` in the
+Dockerfile (and the `-kdkN` tag in compose + the Image row); a `FROM` bump or a builder
+prune also re-runs it. The build needs `dl-cdn.alpinelinux.org` (DMZ egress,
+[network](../network.md)).
+Python wheels in `/app/.venv` are not upgraded: `uv run --frozen` re-syncs them to
+upstream's `uv.lock` at start. **Owner decision 2026-11-30:** the remaining Python
+criticals (`brotli` 1.2.0 CVE-2026-111497, `certifi` GHSA-6q48-6c7w-9gw2) are accepted
+until upstream ships a release; no lockfile overrides at build time.
 The applier is zero-fuzz: every hunk's old lines must occur exactly once or the build
 exits non-zero. Komodo builds it on deploy (`run_build = true`, `auto_pull = false`)
-and tags it `kdk/wizarr:v2026.10.1-kdk1`; user, entrypoint and command are upstream's.
+and tags it `kdk/wizarr:v2026.10.1-kdk2`; user, entrypoint and command are upstream's.
 `stacks/wizarr/tests/test_patch.py` (CI: `wizarr-patch` workflow) applies the patch to
 a byte-for-byte copy of the upstream file and checks the pins agree.
 
