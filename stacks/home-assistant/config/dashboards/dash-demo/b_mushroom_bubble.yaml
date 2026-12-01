@@ -3,7 +3,10 @@
 # overview, each room a Bubble pop-up (URL hash #living-room etc.), and a
 # horizontal-buttons-stack as sticky footer nav.
 # Keys checked against Mushroom docs/src at v5.3.0 and the Bubble Card README at v3.4.3.
-# Bubble actions use call-service (the action list its README documents).
+# Bubble actions use perform-action: the README lists only call-service, but
+# src/tools/tap-actions.js (v3.4.3) hands the action to HA's own `hass-action`
+# handler, so perform-action and confirmation work as on native cards.
+# Vacuum presses start a real clean, so each asks first.
 title: B · Mushroom + Bubble
 path: bubble
 icon: mdi:mushroom-outline
@@ -162,10 +165,12 @@ sections:
       icon: mdi:robot-vacuum
       button_action:
         tap_action:
-          action: call-service
-          service: input_button.press
+          action: perform-action
+          perform_action: input_button.press
           target:
             entity_id: input_button.rr_clean_living_room
+          confirmation:
+            text: "Vacuum Living Room now?"
 
   - type: custom:bubble-card
     card_type: pop-up
@@ -207,10 +212,12 @@ sections:
       icon: mdi:robot-vacuum
       button_action:
         tap_action:
-          action: call-service
-          service: input_button.press
+          action: perform-action
+          perform_action: input_button.press
           target:
             entity_id: input_button.rr_clean_kitchen
+          confirmation:
+            text: "Vacuum Kitchen now?"
 
   - type: custom:bubble-card
     card_type: pop-up

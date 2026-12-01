@@ -100,6 +100,8 @@ sections:
     template: vacuum_room
     entity: input_button.rr_clean_living_room
     name: Vacuum room
+    variables:
+      room: Living Room
     grid_options: {columns: 6, rows: 1}
 
 # --- Kitchen ---
@@ -144,6 +146,8 @@ sections:
     template: vacuum_room
     entity: input_button.rr_clean_kitchen
     name: Vacuum room
+    variables:
+      room: Kitchen
     grid_options: {columns: 6, rows: 1}
 
 # --- Theater ---

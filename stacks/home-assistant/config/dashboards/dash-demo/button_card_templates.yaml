@@ -39,17 +39,22 @@ control_tile:
     - value: "open"
       color: var(--state-cover-active-color)
 
-# Vacuum one room: entity = the room's input_button, tap presses it.
+# Vacuum one room: entity = the room's input_button, tap presses it after a
+# confirmation (a press starts a real clean). Instance passes variables.room.
 vacuum_room:
   template: control_tile
   icon: mdi:robot-vacuum
   show_state: false
   layout: icon_name
+  variables:
+    room: this room
   tap_action:
     action: perform-action
     perform_action: input_button.press
     data:
       entity_id: entity            # button-card keyword: this card's entity
+    confirmation:
+      text: "[[[ return `Vacuum ${variables.room} now?` ]]]"
   hold_action:
     action: none
 

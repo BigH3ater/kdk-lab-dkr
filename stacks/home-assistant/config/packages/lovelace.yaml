@@ -2,9 +2,12 @@
 #
 # Packages CAN carry lovelace: (checked against HA 2026.11.3 source): lovelace's
 # CONFIG_SCHEMA has a dict default, so homeassistant/config.py merge_packages_config
-# merges it like any dict integration. The merge refuses duplicate keys, so the old
-# `lovelace:` block MUST be gone from the host configuration.yaml when this lands
-# (owner hand step in the PR), or HA logs "has duplicate key" and drops this package.
+# merges it like any dict integration. If the old `lovelace:` block is still in the
+# host configuration.yaml, the two merge silently and the host values win on any
+# duplicate key (check_config shows no error either way). Remove the host block
+# (PR hand step 2) so this file is the single source.
+# After that hand step this file is the ONLY registration for Home, Roborock and
+# Homelab too: deleting or renaming it removes those dashboards at the next restart.
 #
 # resource_mode: storage — dashboard resources (custom card JS) stay in .storage, which
 # is what the built-in Marketplace (2026.11, ex-HACS) writes to when it installs a

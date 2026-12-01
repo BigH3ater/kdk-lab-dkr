@@ -61,6 +61,15 @@ sections:
       action: perform-action
       perform_action: input_button.press
       target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
   - type: tile
     entity: cover.0xbc026efffe57b2fc
     name: Blind
@@ -97,6 +106,15 @@ sections:
       action: perform-action
       perform_action: input_button.press
       target: {entity_id: input_button.rr_clean_kitchen}
+      confirmation:
+        text: "Vacuum Kitchen now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_kitchen}
+      confirmation:
+        text: "Vacuum Kitchen now?"
   - type: tile
     entity: cover.0xbc026efffe579f1b
     name: North Blind
@@ -133,6 +151,15 @@ sections:
       action: perform-action
       perform_action: input_button.press
       target: {entity_id: input_button.rr_clean_master_bedroom}
+      confirmation:
+        text: "Vacuum Master Bedroom now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_master_bedroom}
+      confirmation:
+        text: "Vacuum Master Bedroom now?"
   - type: tile
     entity: cover.0x3425b4fffe32a911
     name: North Blind
@@ -177,6 +204,15 @@ sections:
       action: perform-action
       perform_action: input_button.press
       target: {entity_id: input_button.rr_clean_garage_entrance}
+      confirmation:
+        text: "Vacuum the garage entrance now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_garage_entrance}
+      confirmation:
+        text: "Vacuum the garage entrance now?"
 
 # ===== Basement =====
 - type: grid
