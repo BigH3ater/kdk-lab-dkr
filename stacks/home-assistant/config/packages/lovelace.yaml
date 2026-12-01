@@ -1,0 +1,47 @@
+# Dashboard registration (lovelace:), moved from the host configuration.yaml into git.
+#
+# Packages CAN carry lovelace: (checked against HA 2026.11.3 source): lovelace's
+# CONFIG_SCHEMA has a dict default, so homeassistant/config.py merge_packages_config
+# merges it like any dict integration. The merge refuses duplicate keys, so the old
+# `lovelace:` block MUST be gone from the host configuration.yaml when this lands
+# (owner hand step in the PR), or HA logs "has duplicate key" and drops this package.
+#
+# resource_mode: storage — dashboard resources (custom card JS) stay in .storage, which
+# is what the built-in Marketplace (2026.11, ex-HACS) writes to when it installs a
+# card; in YAML resource mode it logs "YAML mode detected, can not update resources".
+# This is the non-deprecated spelling of the old `mode: storage` (the `mode` key is
+# marked "Deprecated - Remove in 2026.8" in the source). The default dashboard and
+# the storage dashboards (Bambu, Map) are unaffected: storage dashboards always load.
+#
+# Adding/removing/changing an entry here needs an HA RESTART (dashboards register at
+# startup). Editing the dashboard FILES themselves applies on a browser refresh.
+lovelace:
+  resource_mode: storage
+  dashboards:
+    # --- copied unchanged from the host configuration.yaml (2026-11-30) ---
+    roborock-vac:
+      mode: yaml
+      title: Roborock
+      icon: mdi:robot-vacuum
+      show_in_sidebar: true
+      filename: dashboards/roborock.yaml
+    home-controls:
+      mode: yaml
+      title: Home
+      icon: mdi:home-assistant
+      show_in_sidebar: true
+      filename: dashboards/home.yaml
+    homelab-hw:              # retired later (redesign step 7), not in this PR
+      mode: yaml
+      title: Homelab
+      icon: mdi:server
+      show_in_sidebar: true
+      filename: dashboards/homelab.yaml
+    # --- redesign step 1: style demo (admin only) ---
+    dash-demo:
+      mode: yaml
+      title: Dashboard Demo
+      icon: mdi:view-dashboard-variant
+      show_in_sidebar: true
+      require_admin: true
+      filename: dashboards/dash-demo.yaml
