@@ -68,7 +68,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
   [[kdk-nas-01]], the [[nut]] UPS, and CPU/memory/uptime for all monitored hosts.
 - **Bambu** (`/printer-bambu`, `config/dashboards/bambu.yaml`, since 2026-11-30)
   — P1S status/camera, current print, AMS 1 + AMS HT, watchdog tiles (plug and
-  watchdog tiles open more-info, no one-tap toggles; print controls hidden) and a
+  watchdog tiles open more-info, no one-tap toggles; status card in the minimal style, which has no print controls; do not switch it to `simple`) and a
   link to the 3D Printer page. The ha-bambulab cards load from the storage-mode
   resource `/bambu_lab/ha-bambulab-cards.js`; YAML dashboards use it too because
   the main `lovelace` mode is `storage`. Registered host-side in `configuration.yaml`
