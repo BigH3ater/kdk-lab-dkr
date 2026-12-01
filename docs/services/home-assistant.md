@@ -525,6 +525,8 @@ supplies the account details. Device prefix `p1s_01p09c470401525`.
   ha-bambulab → **Reconfigure** with the code from the printer screen.
 - **Total Usage** reads 0 (2026-11-30) until it is seeded once in ha-bambulab with
   the usage hours shown on the printer screen. Until then it is no cross-check.
+  When ha-bambulab has no value for it, `total_usage` shows **unavailable** (not 0);
+  `sensor.p1s_unwired_count` then reads 9 instead of 8. That is not a wiring fault.
 - The ha-bambulab **External AMS heater** option is **not used**. The AMS has an
   aftermarket EIBOS heater lid, so the AMS humidity and temperature readings are not
   usable and the package does not read them.

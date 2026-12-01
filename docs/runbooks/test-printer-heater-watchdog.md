@@ -204,10 +204,12 @@ longer than a device's report interval.
 2. Tap a maintenance task (e.g. *Firmware + notes*) and confirm. It shows OK, and
    its summary reads "0.0 / 30 d". For an hour-based task, `hours_at_service` now
    equals the counter.
-3. Desiccant (time-based, 60 days): set `input_number.p1s_ams_desiccant_every_d`
-   to **1** (0 means no limit). Once *AMS desiccant* has counted a day or more, it
-   turns due at once. Tap it and confirm: it shows OK with "0.0 / 1 d". No phone
-   note is sent for maintenance.
+3. Desiccant (time-based, 60 days): first set
+   `input_datetime.p1s_ams_desiccant_last_done` to two days ago (so the step works
+   even if the task was marked done in the last 24 h), then set
+   `input_number.p1s_ams_desiccant_every_d` to **1** (0 means no limit). *AMS
+   desiccant* turns due at once. Tap it and confirm: it shows OK with "0.0 / 1 d".
+   No phone note is sent for maintenance.
 
 ## Finish
 
