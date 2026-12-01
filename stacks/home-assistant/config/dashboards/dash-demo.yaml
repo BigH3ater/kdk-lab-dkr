@@ -1,0 +1,24 @@
+# Dashboard Demo (/dash-demo) — redesign step 1: what each style looks like on the
+# CURRENT entities, before we fix a standard. Admin only (packages/lovelace.yaml).
+# Throwaway: the real Home/Roborock rebuilds (steps 5-6) replace it.
+#
+# Every view sets `theme: Bernese` (themes/bernese.yaml); the backend default stays Kodiak.
+# Views B and C need community cards from Settings -> Marketplace (Mushroom, Bubble Card,
+# button-card); until they are installed those cards render as red "custom element
+# doesn't exist" boxes. Views A, Patterns, Floors and Kiosk are native only.
+#
+# Split with !include (paths relative to this file); pre_deploy copies the whole
+# config/dashboards/ tree, subfolder included. Edits apply on a browser refresh.
+title: Dashboard Demo
+
+# button-card (view C) reads its templates from the dashboard top level.
+button_card_templates: !include dash-demo/button_card_templates.yaml
+
+views:
+- !include dash-demo/a_native.yaml
+- !include dash-demo/b_mushroom_bubble.yaml
+- !include dash-demo/c_button_card.yaml
+- !include dash-demo/patterns.yaml
+- !include dash-demo/floors.yaml
+- !include dash-demo/kiosk.yaml
+- !include dash-demo/room_living_room.yaml

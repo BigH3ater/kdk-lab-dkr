@@ -1,0 +1,235 @@
+# Floors — the tablet layout: one view, a full-width floor banner, then that floor's
+# rooms. HA has no floors defined yet (step 3 adds Main/Basement and moves the
+# devices into the agreed areas), so the floor split is hand-made here from the
+# areas that exist today. Native cards only.
+title: Floors
+path: floors
+icon: mdi:home-floor-1
+type: sections
+theme: Bernese
+max_columns: 3
+dense_section_placement: false     # keep floor order; do not back-fill gaps
+header:
+  card:
+    type: markdown
+    text_only: true
+    content: |
+      ## Per floor
+      Wall-tablet style: everything on a floor at a glance, no tapping into rooms.
+      A floor banner spans the full width (`column_span: 3`), rooms follow.
+      Trade-off: long scroll on a phone — phones use the overview + room
+      pages (view A) instead.
+sections:
+
+# ===== Main floor =====
+- type: grid
+  column_span: 3
+  cards:
+  - type: heading
+    heading: Main floor
+    icon: mdi:home-floor-1
+    badges:
+    - type: entity
+      entity: sensor.t9_thermostat_current_temperature
+      name: Inside
+    - type: entity
+      entity: sensor.t9_thermostat_current_humidity
+      name: Humidity
+    - type: entity
+      entity: climate.t9_thermostat
+      state_content: hvac_action
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Living Room
+    icon: mdi:sofa
+    heading_style: subtitle
+  - type: tile
+    entity: switch.living_room_outlet
+    name: Outlet
+    icon: mdi:lamp
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: input_button.rr_clean_living_room
+    name: Vacuum room
+    icon: mdi:robot-vacuum
+    hide_state: true
+    grid_options: {columns: 6, rows: 1}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_living_room}
+  - type: tile
+    entity: cover.0xbc026efffe57b2fc
+    name: Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+  - type: tile
+    entity: climate.t9_thermostat
+    name: Thermostat
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: target-temperature
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Kitchen
+    icon: mdi:silverware-fork-knife
+    heading_style: subtitle
+  - type: tile
+    entity: switch.kitchen_outlet
+    name: Outlet
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: input_button.rr_clean_kitchen
+    name: Vacuum room
+    icon: mdi:robot-vacuum
+    hide_state: true
+    grid_options: {columns: 6, rows: 1}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_kitchen}
+  - type: tile
+    entity: cover.0xbc026efffe579f1b
+    name: North Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+  - type: tile
+    entity: cover.0x3425b4fffe32a918
+    name: South Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Master Bedroom
+    icon: mdi:bed-king
+    heading_style: subtitle
+  - type: tile
+    entity: light.master_bedroom_ceiling_fan_light
+    name: Fan light
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: input_button.rr_clean_master_bedroom
+    name: Vacuum room
+    icon: mdi:robot-vacuum
+    hide_state: true
+    grid_options: {columns: 6, rows: 1}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_master_bedroom}
+  - type: tile
+    entity: cover.0x3425b4fffe32a911
+    name: North Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+  - type: tile
+    entity: cover.south_bedroom
+    name: South Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+  - type: tile
+    entity: fan.master_bedroom_ceiling_fan
+    name: Ceiling fan
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: fan-speed
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Garage
+    icon: mdi:garage
+    heading_style: subtitle
+  - type: tile
+    entity: switch.garage_spot_lights
+    name: Can lights
+    icon: mdi:light-recessed
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: input_button.rr_clean_garage_entrance
+    name: Vacuum entrance
+    icon: mdi:robot-vacuum
+    hide_state: true
+    grid_options: {columns: 6, rows: 1}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_garage_entrance}
+
+# ===== Basement =====
+- type: grid
+  column_span: 3
+  cards:
+  - type: heading
+    heading: Basement
+    icon: mdi:home-floor-b
+    badges:
+    - type: entity
+      entity: sensor.living_room_air_sensor_01_temperature_sensor
+      name: Basement
+    - type: entity
+      entity: sensor.living_room_air_sensor_01_humidity_sensor
+      name: Humidity
+    - type: entity
+      entity: binary_sensor.living_room_air_sensor_01_motion_sensor
+      name: Motion
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Theater
+    icon: mdi:theater
+    heading_style: subtitle
+  - type: tile
+    entity: light.theater_lights
+    name: All lights
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: light-brightness
+  - type: tile
+    entity: media_player.theater_2
+    name: Apple TV
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: media_player.theater_theater_homepod
+    name: HomePod
+    grid_options: {columns: 6, rows: 1}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Basement (open area)
+    icon: mdi:sofa-outline
+    heading_style: subtitle
+  - type: tile
+    entity: media_player.basement
+    name: HomePod
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: media-player-volume-slider

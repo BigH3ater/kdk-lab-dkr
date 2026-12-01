@@ -1,0 +1,219 @@
+# Patterns — building blocks to pick from, independent of card style:
+# view header options, a sticky footer, four alert-strip variants, subview vs pop-up,
+# and automatic (strategy) sections for the later Water/Air views.
+# Option names checked against the HA 2026.11.3 frontend (20261028.8) bundle.
+title: Patterns
+path: patterns
+icon: mdi:puzzle-outline
+type: sections
+theme: Bernese
+max_columns: 3
+top_margin: true
+# Header: centred title card, badges ABOVE it, one scrolling line instead of wrapping.
+header:
+  layout: center                    # responsive | start | center
+  badges_position: top              # bottom (default) | top
+  badges_wrap: scroll               # wrap (default) | scroll
+  card:
+    type: markdown
+    text_only: true
+    content: |
+      ## Patterns
+      This view's header is `layout: center` with `badges_position: top` and
+      `badges_wrap: scroll` (the badge row scrolls sideways on a phone). The nav
+      bar at the bottom is the sections view `footer:` — it stays put while the
+      page scrolls. Trade-off: footer and header take space on small phones.
+# Status strip that is ALWAYS visible: alert badges go green (clear_color) when fine.
+badges:
+- type: alert
+  entity: binary_sensor.mr_slave_water_shortage_2
+  name: Vacuum water
+  alert_color: amber
+  clear_color: green
+- type: alert
+  entity: binary_sensor.p1s_smoke
+  name: Printer smoke
+  alert_color: red
+  clear_color: green
+- type: alert
+  entity: binary_sensor.p1s_hms_serious
+  name: Printer HMS
+  alert_color: red
+  clear_color: green
+- type: entity
+  entity: sensor.p1s_maintenance_due
+  name: Printer tasks due
+  color: amber
+  visibility:
+  - condition: numeric_state
+    entity: sensor.p1s_maintenance_due
+    above: 0
+# Sticky footer nav (native): one card, max width so it does not stretch on a laptop.
+footer:
+  max_width: 640
+  card:
+    type: horizontal-stack
+    cards:
+    - type: shortcut
+      label: Native
+      icon: mdi:home-variant-outline
+      vertical: true
+      tap_action: {action: navigate, navigation_path: /dash-demo/native}
+    - type: shortcut
+      label: Bubble
+      icon: mdi:mushroom-outline
+      vertical: true
+      tap_action: {action: navigate, navigation_path: /dash-demo/bubble}
+    - type: shortcut
+      label: Button
+      icon: mdi:gesture-tap-button
+      vertical: true
+      tap_action: {action: navigate, navigation_path: /dash-demo/button-card}
+    - type: shortcut
+      label: Floors
+      icon: mdi:home-floor-1
+      vertical: true
+      tap_action: {action: navigate, navigation_path: /dash-demo/floors}
+sections:
+
+# --- Alert strip variants ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Alert strips
+    icon: mdi:alert-outline
+  - type: markdown
+    grid_options: {columns: 12}
+    content: |
+      Four ways to surface "something needs you":
+      1. **Alert badges in the view header** (view A: only while firing;
+         this view: always on, green when clear).
+      2. **Templated `ha-alert` markdown** (below) — one card, many rules,
+         nothing rendered when all is fine (`show_empty: false`).
+      3. **Conditional card** — a normal tile that only exists while true.
+      4. **Home summary "alerts"** — one tile that counts active alerts.
+  # 2. templated markdown strip: empty (and hidden) when nothing is wrong
+  - type: markdown
+    show_empty: false
+    grid_options: {columns: 12}
+    content: |-
+      {%- if is_state('binary_sensor.mr_slave_water_shortage_2', 'on') %}
+      <ha-alert alert-type="warning">Vacuum dock: clean-water tank is empty.</ha-alert>
+      {%- endif %}
+      {%- if is_state('binary_sensor.p1s_smoke', 'on') %}
+      <ha-alert alert-type="error">Printer: smoke detected.</ha-alert>
+      {%- endif %}
+      {%- if is_state('input_boolean.p1s_panda_tripped', 'on') or is_state('input_boolean.p1s_eibos_tripped', 'on') %}
+      <ha-alert alert-type="error">Printer: heater trip latched.</ha-alert>
+      {%- endif %}
+  # 3. conditional tile
+  - type: conditional
+    conditions:
+    - condition: state
+      entity: binary_sensor.mr_slave_water_shortage_2
+      state: "on"
+    card:
+      type: tile
+      entity: binary_sensor.mr_slave_water_shortage_2
+      name: Refill the vacuum dock
+      icon: mdi:water-off
+      color: amber
+      grid_options: {columns: 12}
+  # 4. home summary
+  - type: home-summary
+    summary: alerts
+    alert_entities:
+    - entity: binary_sensor.mr_slave_water_shortage_2
+    - entity: binary_sensor.p1s_smoke
+    - entity: binary_sensor.p1s_hms_serious
+    - entity: input_boolean.p1s_panda_tripped
+    - entity: input_boolean.p1s_eibos_tripped
+    grid_options: {columns: 12}
+
+# --- Subview vs pop-up ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Room page vs pop-up
+    icon: mdi:open-in-app
+  - type: markdown
+    grid_options: {columns: 12}
+    content: |
+      **Subview** (native): a hidden view with a back arrow (`subview: true` +
+      `back_path`). Full page, own URL, works in every card style, the visual
+      editor handles it. Costs a page load and you lose the overview.
+
+      **Pop-up** (Bubble Card): a sheet over the current view, opened by a URL
+      hash. Feels like an app on a phone and keeps the overview behind it.
+      Needs Bubble Card; hidden in the section editor.
+  - type: tile
+    entity: sensor.t9_thermostat_current_temperature
+    name: Living Room subview
+    icon: mdi:arrow-right-circle
+    vertical: true
+    hide_state: true
+    grid_options: {columns: 6, rows: 2}
+    tap_action:
+      action: navigate
+      navigation_path: /dash-demo/living-room
+  - type: tile
+    entity: sensor.t9_thermostat_current_temperature
+    name: Living Room pop-up
+    icon: mdi:card-outline
+    vertical: true
+    hide_state: true
+    grid_options: {columns: 6, rows: 2}
+    tap_action:
+      action: navigate
+      navigation_path: /dash-demo/bubble#living-room
+
+# --- Automatic sections: notes ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Automatic sections
+    icon: mdi:auto-fix
+  - type: markdown
+    grid_options: {columns: 12}
+    content: |
+      The two sections next to this one have **no cards in YAML**. They use the
+      2026.11 `entities` section strategy: a target (area, floor, label or
+      device) plus entity types, and HA draws a tile per matching entity.
+
+      - **Air** targets the Living Room and Basement areas and picks
+        temperature/humidity sensors, grouped by area.
+      - **Water** targets every current area and picks leak (`moisture`)
+        sensors and valves. None exist yet, so it says so; leak sensors added
+        to any area later appear with no dashboard edit.
+
+      After the clean-up (step 3) these switch to a label target
+      (e.g. `label_id: water`), so a device joins by getting the label.
+
+# Air: area-targeted strategy, fills from today's registry
+- type: grid
+  column_span: 1
+  strategy:
+    type: entities
+    title: Air
+    target:
+      area_id: [living_room, basement]
+    entity_types:
+    - sensor/temperature
+    - sensor/humidity
+    group_by: area
+
+# Water: placeholder that fills itself once leak sensors / valves exist
+- type: grid
+  column_span: 1
+  strategy:
+    type: entities
+    title: Water
+    target:
+      area_id: [living_room, kitchen, master_bedroom, bedroom, rachel_s_office, computer_room, front_door, garage, basement, theater, datacenter]
+    entity_types:
+    - binary_sensor/moisture
+    - valve
+    group_by: area
