@@ -571,11 +571,7 @@ views:
     - type: tile
       entity: binary_sensor.p1s_hms_serious
       name: Serious HMS error
-      grid_options: {columns: 6}
-    - type: tile
-      entity: sensor.p1s_ams_humidity
-      name: AMS humidity
-      grid_options: {columns: 6}
+      grid_options: {columns: 12}
     - type: heading
       heading: Run time
       heading_style: subtitle
@@ -613,7 +609,7 @@ views:
         <ha-alert alert-type="warning">Due: {{ due | map('replace', '_', ' ') | join(', ') }}</ha-alert>
         {%- endif %}
 
-        Tap a task when you have done it (it asks first): hours and date reset to now. Every task counts from the first deploy until it is first marked done. AMS desiccant only logs the date: its alert clears when the AMS humidity drops.
+        Tap a task when you have done it (it asks first): hours and date reset to now. Every task counts from the first deploy until it is first marked done.
     - type: tile
       entity: binary_sensor.p1s_carbon_filter_due
       name: Bento Box carbon
@@ -791,6 +787,6 @@ views:
         target:
           entity_id: input_button.p1s_ams_desiccant_done
         confirmation:
-          text: "Log that you changed or dried the AMS desiccant? This records the date only; the alert clears when the AMS humidity drops."
+          text: "Mark done: you changed or dried the AMS desiccant?"
       hold_action:
         action: more-info

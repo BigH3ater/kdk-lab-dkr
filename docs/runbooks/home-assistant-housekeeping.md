@@ -22,7 +22,8 @@ read-only; the fixes are noted next to each.
    it once the change is validated.
 2. **Remove unused custom components.** A component with no config entry and no
    YAML is dead code that still loads at start and still needs updates. Remove it
-   in HACS (HACS → the repository → ⋮ → **Remove**), then restart HA. The kept
+   in the HA Marketplace (Settings > Marketplace → the component → ⋮ → **Remove**;
+   HACS was migrated into it in 2026.11), then restart HA. The kept
    list is in the [service page](../services/home-assistant.md#configuration).
 3. **Prune dead Zigbee devices in Zigbee2MQTT.** In `zigbee.kmkdp.com` → **Devices**,
    a device that is gone for good (sold, broken, re-paired under a new address)

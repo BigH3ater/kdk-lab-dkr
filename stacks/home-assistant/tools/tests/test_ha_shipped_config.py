@@ -3,7 +3,8 @@
 pre_deploy copies with `cp -f` and never deletes, so a stray copy or a retired file in
 the repo would stay live on the host. Retired here: the per-exercise ex_* helpers and
 script.workout_mark_done (2026-11-06, wger won the tracking pilot) and the whole treadmill
-integration (2026-11-08: tm_* helpers, sensor.treadmill_*, the Treadmill dashboard).
+integration (2026-11-08: tm_* helpers, sensor.treadmill_*, the Treadmill dashboard), and
+the P1S AMS humidity adapter and its desiccant-alert limits (2026-11-30: EIBOS heater lid).
 """
 import re
 from pathlib import Path
@@ -15,6 +16,7 @@ PKG = HA / "config" / "packages"
 RETIRED = re.compile(
     r"\b(input_number|input_datetime)\.ex_|workout_mark_done"
     r"|\b\w+\.tm_\w+|\bsensor\.treadmill_\w+|treadmill-workouts"
+    r"|\bp1s_ams_humidity"
 )
 
 
