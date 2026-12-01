@@ -568,7 +568,8 @@ Adapter notes:
   names an entity e.g. `binary_sensor.p1s_online`. HA then calls the later one
   `…_2`; point `src` at the ha-bambulab entity, not the adapter.
 - `sensor.p1s_unwired_count` counts adapters without data; its `missing` attribute
-  lists them. It reads 12 before pairing and **8** with only the printer wired (the
+  lists them. It reads 12 before pairing and **8** (9 if Total Usage is still unavailable)
+  with only the printer wired (the
   four plug adapters, the smoke alarm and the three Panda telemetry adapters). With
   the plugs and the smoke alarm wired it reads 3 (the Panda telemetry) until PR 2,
   and 0 after it.

@@ -30,8 +30,8 @@ All of these must be true:
 3. On the **3D Printer** page (`/home-controls/printer`), *Sources without data*
    reads **0**. Before PR 2 it reads **3**: the Panda chamber temp, the sensor
    fault and drying have no data yet. Then skip the tests marked *(PR 2)*. With
-   only the printer wired (no plugs or smoke alarm yet) it reads **8**: do not
-   start the tests then.
+   only the printer wired (no plugs or smoke alarm yet) it reads **8** (9 if Total Usage is still unavailable): do
+   not start the tests then.
 4. Settings → Automations: every `P1S …` automation is enabled.
 5. Before PR 2 only: for every test that needs the Panda on, turn on **Panda without
    telemetry (attended)** on the page and stay with the printer.
