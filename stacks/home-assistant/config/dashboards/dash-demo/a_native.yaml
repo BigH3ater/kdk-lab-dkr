@@ -182,8 +182,16 @@ sections:
     tap_action:
       action: perform-action
       perform_action: input_button.press
-      target:
-        entity_id: input_button.rr_clean_living_room
+      target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
 
 # --- Kitchen ---
 - type: grid
@@ -237,8 +245,16 @@ sections:
     tap_action:
       action: perform-action
       perform_action: input_button.press
-      target:
-        entity_id: input_button.rr_clean_kitchen
+      target: {entity_id: input_button.rr_clean_kitchen}
+      confirmation:
+        text: "Vacuum Kitchen now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_kitchen}
+      confirmation:
+        text: "Vacuum Kitchen now?"
 
 # --- Theater (basement) ---
 - type: grid
