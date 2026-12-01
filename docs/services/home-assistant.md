@@ -66,6 +66,13 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
   See [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29).
 - **Homelab** (`/homelab-hw`) — iDRAC gauges for [[kdk-hyp-01]] and
   [[kdk-nas-01]], the [[nut]] UPS, and CPU/memory/uptime for all monitored hosts.
+- **Bambu** (`/printer-bambu`, `config/dashboards/bambu.yaml`, since 2026-11-30)
+  — P1S status/camera, current print, AMS 1 + AMS HT, watchdog tiles (plug and
+  watchdog tiles open more-info, no one-tap toggles; print controls hidden) and a
+  link to the 3D Printer page. The ha-bambulab cards load from the storage-mode
+  resource `/bambu_lab/ha-bambulab-cards.js`; YAML dashboards use it too because
+  the main `lovelace` mode is `storage`. Registered host-side in `configuration.yaml`
+  as `printer-bambu` (not `dashboard-bambu`: that was the old storage dashboard).
 - **Treadmill** — retired 2026-11-08 with the whole treadmill integration (see
   below). Exercise, walks included, is logged in [[wger]].
 
