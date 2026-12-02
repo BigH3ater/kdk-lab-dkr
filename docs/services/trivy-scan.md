@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: []
-updated: 2026-11-23
+updated: 2026-12-02
 tags: [homelab/stack, tier/infra, status/live, security]
 ---
 
@@ -20,7 +20,7 @@ Every Monday each compose host scans the images of its **running** containers wi
 
 | Field | Value |
 |---|---|
-| Runs | Monday 06:03 America/Chicago, procedure `trivy-scan` → stacks `trivy-scan-{dkr01,dmz01,mon01,dkr02,dkr03,log01}` (one stage, parallel; deploy=false, destroy_before_deploy) |
+| Runs | Monday 06:03 America/Chicago, procedure `trivy-scan` → stacks `trivy-scan-{dkr01,dmz01,mon01,dkr02,dkr03,log01,dkr04}` (one stage, parallel; deploy=false, destroy_before_deploy) |
 | Services | `socket-proxy` (`tecnativa/docker-socket-proxy:v0.5.0`), `scan` (`aquasec/trivy:0.76.2`), `report` (`python:3.12.16-alpine`) |
 | Host access | GET-only Docker API through the proxy (CONTAINERS, IMAGES, INFO, PING, VERSION; POST=0) on an `internal` network; the proxy exits when `report` has finished |
 | Output | Loki `{job="trivy", host="<host>"}`: `image image_id status critical high fixable_critical fixable_high top_cve top_pkg top_fixed`, plus a `summary=1` line |
@@ -44,7 +44,7 @@ sudo docker ps -a --filter name=trivy-scan --format '{{.Names}} {{.Status}}'   #
 | `scan_exit` non-zero / report exit 1 | the scan container failed (DB download, proxy unreachable) | `docker logs trivy-scan` |
 | Pull denied on kdk-mon-01 | Docker Hub rate limit on the Pi | `docker pull aquasec/trivy:0.76.2` by hand once |
 | Disk fills during the run | trivy exports each image under `/cache/tmp` (volume) | `docker system df -v \| grep trivy` |
-| dmz-01 `loki push failed ... timed out` | DOCKER-USER drops `trivy-scan-report` → `10.1.20.21:3100` (`kdk-du-drop` in `journalctl -k`); needs the `allow_ctr trivy-scan-report` line installed on dmz-01 | `sudo iptables-nft -S DOCKER-USER \| grep 3100` while the report runs |
+| dmz-01 / dkr-04 `loki push failed ... timed out` | DOCKER-USER (`MODE=enforce`) drops `trivy-scan-report` → `10.1.20.21:3100` (`kdk-du-drop` in `journalctl -k`); needs the `allow_ctr trivy-scan-report` line from `hosts/<host>/kdk-docker-user.conf` installed as `/etc/default/kdk-docker-user` | `sudo iptables-nft -S DOCKER-USER \| grep 3100` while the report runs |
 | `pushover failed [Errno 13] ... /pushover.env` | the mount is not the pre_deploy copy (`./pushover.env`, 0400 1000:1000) | `stat -c '%a %u' <run dir>/pushover.env` |
 | `scan failed ... blobs/sha256/... not found in tar` (dkr-02) | a layer blob is missing from the containerd content store (the snapshot is kept, so containers run), and `docker save` silently leaves the whole platform image out of the tar. On 2026-11-04 one shared Alpine base layer (`d3531b7a4f21`) was missing, hitting every image built on it | scan.sh retries an exact `name@sha256` ref from the registry (`msg=retry_ok by=remote_digest`); check with `sudo -n docker save <ref> \| tar -t` (no config/layer blobs listed = this case) |
 | Proxy still running | `report` never started; proxy stops itself after 3 h | `docker logs trivy-scan-proxy` |

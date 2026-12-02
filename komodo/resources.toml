@@ -1991,7 +1991,7 @@ executions = [
 # trivy-scan: one stack per compose host (same compose, NODE_NAME differs), each
 # scanning the images RUNNING on its host through a GET-only socket proxy that
 # exists only for the run. Read-only for the host (no POST), so dkr-03 (NUT) is
-# safe to include. Lines -> Loki job="trivy",host=<NODE_NAME>. All six run in
+# safe to include. Lines -> Loki job="trivy",host=<NODE_NAME>. All seven run in
 # one stage (different hosts, no shared lock).
 [[stack]]
 tags = ["kdk-lab"]
@@ -2077,6 +2077,20 @@ destroy_before_deploy = true   # one locked down+up so the one-shot re-runs
 pre_deploy.command = "sh -c 'if [ -d pushover.env ]; then rmdir pushover.env; fi; install -m 0400 -o 1000 -g 1000 /etc/kdk/pushover.env pushover.env'"   # report.py runs as 1000:1000; the host file is root 0600
 environment = "NODE_NAME=kdk-log-01\nLOKI_URL=http://10.1.20.21:3100"
 
+[[stack]]
+tags = ["kdk-lab"]
+name = "trivy-scan-dkr04"
+deploy = false   # run weekly by the trivy-scan Procedure
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-04"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/trivy-scan"
+destroy_before_deploy = true   # one locked down+up so the one-shot re-runs
+pre_deploy.command = "sh -c 'if [ -d pushover.env ]; then rmdir pushover.env; fi; install -m 0400 -o 1000 -g 1000 /etc/kdk/pushover.env pushover.env'"   # report.py runs as 1000:1000; the host file is root 0600
+environment = "NODE_NAME=kdk-dkr-04\nLOKI_URL=http://10.1.20.21:3100"
+
 [[procedure]]
 tags = ["kdk-lab"]
 name = "trivy-scan"
@@ -2096,6 +2110,7 @@ executions = [
   { execution.type = "DeployStack", execution.params.stack = "trivy-scan-dkr02", enabled = true },
   { execution.type = "DeployStack", execution.params.stack = "trivy-scan-dkr03", enabled = true },
   { execution.type = "DeployStack", execution.params.stack = "trivy-scan-log01", enabled = true },
+  { execution.type = "DeployStack", execution.params.stack = "trivy-scan-dkr04", enabled = true },
 ]
 
 # ---- cloudflare-watch: read-only Cloudflare edge watch (kmkdp.com zone) ----
