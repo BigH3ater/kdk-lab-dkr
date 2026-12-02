@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [wger-secret-key, wger-postgres, wger-powersync-storage, wger-jwt-keys, wger-admin, wger-api-jmack, wger-api-rach]
-updated: 2026-11-23
+updated: 2026-12-02
 tags: [homelab/stack, tier/internal, status/live]
 ---
 
@@ -72,10 +72,10 @@ depth) are slot comments.
 | Purpose | Workout routines + per-set logs + history for jmack and rach, iOS app with offline sync. jmack's four and rach's seven weekday routines from `wger_plan.json` (see above) |
 | Host | [[kdk-dkr-01]] |
 | Endpoint | `https://wger.kmkdp.com` (internal Traefik). Off the LAN: Tailscale (subnet router advertises 10.1.20.0/24; tailnet DNS resolves `*.kmkdp.com` split-horizon) |
-| Images | `wger/server:2.7.0` (web, celery_worker, celery_beat), `nginx:1.31.10-alpine`, `postgres:18.7-alpine`, `redis:8.12.0-alpine`, `journeyapps/powersync-service:1.28.3`; all digest-pinned, Renovate-tracked |
+| Images | `wger/server:2.7.0` (web, celery_worker, celery_beat), `nginx:1.31.10-alpine`, `postgres:19.0-alpine`, `redis:8.12.0-alpine`, `journeyapps/powersync-service:1.28.3`; all digest-pinned, Renovate-tracked |
 | Upstream | `wger-project/docker` production compose at commit `bd7851e2` (2026-10-24), adapted to the [compose baseline](../reference/compose-baseline.md) |
 | Deploy | Komodo stack `wger` (`deploy = true`, webhook; `pre_deploy` creates the bind dirs, `op inject`s `.env`, appends the nginx/PowerSync config SHAs) |
-| Storage | `/opt/kdk-lab/wger/postgres` (Postgres 18), `/opt/kdk-lab/wger/media` (exercise images, uploads), `/opt/kdk-lab/wger/static` (collectstatic output, regenerable), `/opt/kdk-lab/wger/beat` (Celery beat schedule) |
+| Storage | `/opt/kdk-lab/wger/postgres` (Postgres 19), `/opt/kdk-lab/wger/media` (exercise images, uploads), `/opt/kdk-lab/wger/static` (collectstatic output, regenerable), `/opt/kdk-lab/wger/beat` (Celery beat schedule) |
 | Backup | `pgdump-wger` in `backup-dkr-01`: nightly `wger-YYYY-MM-DD.sql.gz` (keeps 15) in `/mnt/backup/dkr/kdk-dkr-01/pgdump/`, PowerSync's `powersync` schema excluded (derived). `wger/postgres` and `wger/static` are excluded from the rsync; `media` and `beat` ride it. `backup-verify` pages if today's dump is missing or corrupt |
 | Blast radius | No exercise logging at all (wger is the only tracker since 2026-11-06); treadmill walks too since 2026-11-08 (the HA treadmill integration is retired) |
 
@@ -186,7 +186,7 @@ Seven containers on two stack networks plus `proxy`:
 |---|---|---|---|---|
 | `web` (gunicorn) | wger/server | backend, egress | `/home/wger/static`, `/home/wger/media` (binds), `/tmp` | yes + tmpfs `/tmp`, `/home/wger/.cache` (not runtime-tested) |
 | `nginx` | nginx alpine | backend (10.208.200.10), proxy | `/var/cache/nginx`, `/run`, `/tmp` | yes + tmpfs (not runtime-tested) |
-| `db` | postgres 18 alpine | backend | PGDATA bind | yes + tmpfs `/tmp`, `/var/run/postgresql` (baseline recipe) |
+| `db` | postgres 19 alpine | backend | PGDATA bind | yes + tmpfs `/tmp`, `/var/run/postgresql` (baseline recipe) |
 | `cache` | redis 8 alpine | backend | nothing (no persistence) | yes |
 | `celery_worker` | wger/server | backend, egress | `/home/wger/media` | yes (not runtime-tested) |
 | `celery_beat` | wger/server | backend | `/home/wger/beat` | yes (not runtime-tested) |
