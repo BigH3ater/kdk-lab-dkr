@@ -6,8 +6,8 @@
 # host configuration.yaml, the two merge silently and the host values win on any
 # duplicate key (check_config shows no error either way). Remove the host block
 # (PR hand step 2) so this file is the single source.
-# After that hand step this file is the ONLY registration for Home, Roborock and
-# Homelab too: deleting or renaming it removes those dashboards at the next restart.
+# After that hand step this file is the ONLY registration for Home, Roborock,
+# Homelab and Bambu (printer-bambu) too: deleting or renaming it removes those dashboards at the next restart.
 #
 # resource_mode: storage — dashboard resources (custom card JS) stay in .storage, which
 # is what the built-in Marketplace (2026.11, ex-HACS) writes to when it installs a
@@ -40,6 +40,12 @@ lovelace:
       icon: mdi:server
       show_in_sidebar: true
       filename: dashboards/homelab.yaml
+    printer-bambu:           # PR #614; its host-side registration step is replaced by this entry
+      mode: yaml
+      title: Bambu
+      icon: mdi:printer-3d
+      show_in_sidebar: true
+      filename: dashboards/bambu.yaml
     # --- redesign step 1: style demo (admin only) ---
     dash-demo:
       mode: yaml
