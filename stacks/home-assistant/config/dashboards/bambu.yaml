@@ -1,0 +1,200 @@
+# Bambu (P1S) dashboard: sections layout, YAML-mode, shipped from git
+# (url_path printer-bambu, registered in the host-managed configuration.yaml).
+# Replaces the old storage-mode "Bambu" dashboard (/dashboard-bambu), deleted by
+# hand once this one works. The ha-bambulab cards load from the storage-mode
+# lovelace resource /bambu_lab/ha-bambulab-cards.js (main lovelace mode is
+# storage, so YAML dashboards get the resource too).
+# Device ids from the host device registry 2026-11-30: printer d7afaeb1…, AMS 1 800b7d9f…, AMS HT 4581273e….
+# Safety: every watchdog tile opens more-info on tap (no one-tap toggles). The status card uses the
+# minimal style, which has no print controls (the firmware blocks them without Developer LAN Mode).
+# AMS 1 humidity is hidden: the EIBOS lid makes it meaningless.
+# Card bundle 0.8.5 (ha-bambulab 2.4.1) has no error card and no hide_controls / show_end_time /
+# show_percentage options (newer docs list them); the ams-graphic card squeezes the AMS HT, so both AMS
+# units use the ams card. Print-only tiles show only while a job is under way.
+title: Bambu
+views:
+  - title: P1S
+    path: p1s
+    icon: mdi:printer-3d
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Printer
+            icon: mdi:printer-3d
+          - type: picture-entity
+            entity: camera.p1s_01p09c470401525_camera
+            camera_view: live
+            show_name: false
+            show_state: false
+          - type: custom:ha-bambulab-print_status-card
+            printer: d7afaeb1731a9a8b520fb82779f53a5d
+            style: minimal
+            show_cover: true
+            cover_position: left
+            cover_progress: true
+          - type: tile
+            entity: binary_sensor.p1s_01p09c470401525_hms_errors
+            name: HMS errors
+            icon: mdi:alert-circle-outline
+            visibility:
+              - condition: state
+                entity: binary_sensor.p1s_01p09c470401525_hms_errors
+                state: "on"
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Current print
+            icon: mdi:file-cad
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_task_name
+            name: Job
+            icon: mdi:file-cad
+            grid_options: { columns: full }
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_print_status
+            name: Status
+            icon: mdi:printer-3d
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_print_progress
+            name: Progress
+            icon: mdi:percent-circle
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_current_stage
+            name: Stage
+            icon: mdi:progress-wrench
+            visibility:
+              - condition: state
+                entity: sensor.p1s_01p09c470401525_print_status
+                state: [prepare, running, pause]
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_current_layer
+            name: Layer
+            icon: mdi:layers-triple
+            visibility:
+              - condition: state
+                entity: sensor.p1s_01p09c470401525_print_status
+                state: [prepare, running, pause]
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_remaining_time
+            name: Time left
+            icon: mdi:timer-sand
+            visibility:
+              - condition: state
+                entity: sensor.p1s_01p09c470401525_print_status
+                state: [prepare, running, pause]
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_end_time
+            name: Ends
+            icon: mdi:clock-end
+            visibility:
+              - condition: state
+                entity: sensor.p1s_01p09c470401525_print_status
+                state: [prepare, running, pause]
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_nozzle_temperature
+            name: Nozzle
+            icon: mdi:printer-3d-nozzle-heat
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_bed_temperature
+            name: Bed
+            icon: mdi:radiator
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_active_tray
+            name: Filament
+            icon: mdi:printer-3d-nozzle
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_print_weight
+            name: Weight
+            icon: mdi:weight-gram
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: AMS
+            icon: mdi:tray-full
+          - type: custom:ha-bambulab-ams-card
+            ams: 800b7d9f0952ab11a4c195d0b46fddb1
+            style: vector
+            subtitle: AMS 1 (EIBOS lid)
+            show_info_bar: false
+            show_type: true
+          - type: custom:ha-bambulab-ams-card
+            ams: 4581273eb448b21f75f36d4f2a098c01
+            style: vector
+            subtitle: AMS HT
+            show_info_bar: false
+            show_type: true
+          - type: tile
+            entity: binary_sensor.p1s_01p09c470401525_ams_128_drying
+            name: HT drying
+            icon: mdi:heat-wave
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_ams_128_remaining_drying_time
+            name: HT drying left
+            icon: mdi:timer-sand
+            visibility:
+              - condition: state
+                entity: binary_sensor.p1s_01p09c470401525_ams_128_drying
+                state: "on"
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_ams_128_humidity
+            name: HT humidity
+            icon: mdi:water-percent
+          - type: tile
+            entity: sensor.p1s_01p09c470401525_ams_128_temperature
+            name: HT temperature
+            icon: mdi:thermometer
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Heater watchdog
+            icon: mdi:shield-check
+          - type: tile
+            entity: input_boolean.p1s_watchdog_enabled
+            name: Watchdog
+            tap_action: { action: more-info }
+            icon_tap_action: { action: more-info }
+          - type: tile
+            entity: input_text.p1s_latched_trip
+            name: Latched trip
+          - type: tile
+            entity: switch.p1s_panda_plug
+            name: Panda Breath
+            tap_action: { action: more-info }
+            icon_tap_action: { action: more-info }
+          - type: tile
+            entity: sensor.p1s_panda_chamber_temp
+            name: Chamber
+          - type: tile
+            entity: switch.p1s_eibos_plug
+            name: EIBOS dryer
+            tap_action: { action: more-info }
+            icon_tap_action: { action: more-info }
+          - type: tile
+            entity: binary_sensor.p1s_smoke
+            name: Smoke
+          - type: tile
+            entity: sensor.p1s_unwired_count
+            name: Not wired yet
+          - type: tile
+            entity: sensor.p1s_total_usage_hours
+            name: Usage hours
+          - type: tile
+            entity: sensor.p1s_maintenance_due
+            name: Maintenance due
+            grid_options: { columns: full }
+            tap_action:
+              action: navigate
+              navigation_path: /home-controls/printer
+          - type: button
+            name: Full printer page (reset trips, mark maintenance done)
+            icon: mdi:open-in-app
+            tap_action:
+              action: navigate
+              navigation_path: /home-controls/printer
+            grid_options: { columns: full, rows: 1 }
