@@ -1,0 +1,83 @@
+# Kiosk — what a wall tablet could show: big vertical tiles, clock + weather, no
+# small text. Sections view with large tiles (a `panel` view would give one card the
+# whole screen, which suits a single map/camera better than a control grid).
+# kiosk-mode and browser_mod are NOT installed: the HA sidebar and top bar still
+# show. Hiding them, per-tablet sign-in and screen dimming are decided when the
+# two wall tablets are bought (redesign notes).
+title: Kiosk
+path: kiosk
+icon: mdi:tablet-dashboard
+type: sections
+theme: Bernese
+max_columns: 2
+header:
+  card:
+    type: markdown
+    text_only: true
+    content: |
+      ## Kiosk / wall tablet
+      Large touch targets (2-3 rows per tile), two columns, glanceable state.
+      Trade-offs: few controls per screen; chrome hiding needs kiosk-mode or
+      browser_mod (not installed yet).
+sections:
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: clock
+    clock_size: large
+    grid_options: {columns: 12}
+  - type: weather-forecast
+    entity: weather.forecast_home
+    forecast_type: hourly
+    show_current: true
+    show_forecast: true
+    grid_options: {columns: 12}
+  - type: tile
+    entity: climate.t9_thermostat
+    name: Thermostat
+    vertical: true
+    grid_options: {columns: 12, rows: 3}
+    features:
+    - type: target-temperature
+    - type: climate-hvac-modes
+      hvac_modes: [heat, cool, heat_cool, "off"]
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: tile
+    entity: light.theater_lights
+    name: Theater lights
+    vertical: true
+    grid_options: {columns: 6, rows: 3}
+    features:
+    - type: light-brightness
+  - type: tile
+    entity: switch.living_room_outlet
+    name: Living Room lamp
+    icon: mdi:lamp
+    vertical: true
+    grid_options: {columns: 6, rows: 3}
+  - type: tile
+    entity: cover.0xbc026efffe579f1b
+    name: Kitchen N blind
+    vertical: true
+    grid_options: {columns: 6, rows: 3}
+    features:
+    - type: cover-open-close
+  - type: tile
+    entity: cover.0x3425b4fffe32a918
+    name: Kitchen S blind
+    vertical: true
+    grid_options: {columns: 6, rows: 3}
+    features:
+    - type: cover-open-close
+  - type: tile
+    entity: vacuum.mr_slave_2
+    name: Mr. Slave
+    vertical: true
+    grid_options: {columns: 12, rows: 3}
+    features:
+    - type: vacuum-commands
+      commands: [start_pause, return_home]
