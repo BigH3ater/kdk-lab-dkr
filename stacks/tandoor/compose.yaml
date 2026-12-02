@@ -25,7 +25,7 @@ x-logging: &logging
 
 services:
   db:
-    image: docker.io/postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71   # PG16->18 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
+    image: docker.io/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f   # PG18->19 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
     container_name: tandoor-db
     restart: unless-stopped
     # Data dir /opt/kdk-lab/tandoor/postgres is already owned by uid 70 (the image's
@@ -63,9 +63,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      # PG18 moved the image default PGDATA to /var/lib/postgresql/18/docker and its
-      # declared VOLUME to /var/lib/postgresql; pin PGDATA back to the 16 path so our
-      # host bind mount at /var/lib/postgresql/data stays authoritative (else PG18
+      # PG18+ images default PGDATA to /var/lib/postgresql/<major>/docker and declare
+      # VOLUME /var/lib/postgresql; pin PGDATA to the classic path so our host bind
+      # mount at /var/lib/postgresql/data stays authoritative (else the server
       # initdb's a fresh empty cluster in an anonymous volume -- silent data loss).
       PGDATA: /var/lib/postgresql/data
     volumes:
