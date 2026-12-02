@@ -92,17 +92,6 @@
       "dependencyDashboardApproval": false
     },
     {
-      "description": "backup-* pg_dump client: hold on Postgres 18 (owner decision 2026-11-24). The DB servers run 18 and a dump written by a v19 client may not restore cleanly into them, so the client moves to 19 together with the server migration (docs/runbooks/postgres-major-upgrade.md); remove this rule in that change. Own rule because allowedVersions cannot share a rule with matchUpdateTypes; same matchers as the backup-* rule above, so the DB-server stacks are not affected and 18.x patch/digest updates keep flowing.",
-      "matchFileNames": [
-        "stacks/backup-dkr-01/**",
-        "stacks/backup-dmz/**"
-      ],
-      "matchPackageNames": [
-        "postgres"
-      ],
-      "allowedVersions": "<19"
-    },
-    {
       "description": "Auth / edge components: extra label so they are reviewed with the identity stack in mind.",
       "matchDatasources": [
         "docker"
@@ -276,7 +265,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "postgres DB servers (identity, jellystat, tandoor, wger): all run 18 (wger from its first deploy, 2026-11). A major is still a dump/restore done by hand in an attended window (docs/runbooks/postgres-major-upgrade.md); Renovate may open the PR, which stays behind Dependency Dashboard approval and is merged only mid-window after the 16-style park step.",
+      "description": "postgres DB servers (identity, jellystat, tandoor, wger): all four run 19 (18 -> 19 dump/restore, 2026-12-02). A major is still a dump/restore done by hand in an attended window (docs/runbooks/postgres-major-upgrade.md); Renovate may open the PR, which stays behind Dependency Dashboard approval and is merged only mid-window after the park step (runbook step 3). The backup-* pg_dump client moves to the new major in the same window.",
       "matchDatasources": [
         "docker"
       ],

@@ -1,33 +1,36 @@
 ---
-title: PostgreSQL major upgrade (16 → 18)
+title: PostgreSQL major upgrade (current major → next)
 tags: [homelab/process, postgres, komodo, backups]
-updated: 2026-10-30
+updated: 2026-12-02
 ---
 
-# PostgreSQL major upgrade (16 → 18)
+# PostgreSQL major upgrade (current major → next)
 
 A PostgreSQL **major** bump is never an in-place tag change: the on-disk cluster
-format changes between majors, so starting an 18 server on a 16 data directory
-fails with `database files are incompatible with server` and the container
-**crash-loops**. Because a merge to `main` deploys within 15 minutes through
-`gitops-sync` and **any image-string change recreates the container**
+format changes between majors, so starting an `<NEXT>` server on a `<CUR>` data
+directory fails with `database files are incompatible with server` and the
+container **crash-loops**. Because a merge to `main` deploys within 15 minutes
+through `gitops-sync` and **any image-string change recreates the container**
 ([[komodo-gitops]]), a bare tag bump on a DB server is a planned outage waiting
 to happen. This runbook does the migration as a **logical dump → fresh init →
 restore**, per stack, in an attended window.
 
-This plan unblocks the Renovate rule that holds postgres majors back for the
-three DB-server stacks (see [Re-enable the Renovate rule](#6-re-enable-the-renovate-rule)).
+Version-generic: `<CUR>` is the major the servers run now, `<NEXT>` the target.
+History: 16 → 18 (2026-10/11), 18 → 19 (2026-12-02, all four stacks in one
+attended window). All four DB servers run **19** today.
 
-**Scope.** Three stacks own a PostgreSQL *server* that this runbook migrates:
+**Scope.** Four stacks own a PostgreSQL *server* that this runbook migrates:
 
 | Stack | Host | DB container | db / user | Data dir (host) | Stack network | pgdump dir (host) |
 |---|---|---|---|---|---|---|
 | [[jellystat]] | kdk-dkr-01 `10.1.20.20` | `jellystat-db` | `jfstat` / `jellystat` | `/opt/kdk-lab/jellystat/postgres` | `jellystat_default` | `/mnt/backup/dkr/kdk-dkr-01/pgdump/` |
 | [[tandoor]] | kdk-dkr-dmz-01 `192.168.191.20` | `tandoor-db` | `tandoor` / `tandoor` | `/opt/kdk-lab/tandoor/postgres` | `tandoor_default` | `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/` |
+| [[wger]] | kdk-dkr-01 `10.1.20.20` | `wger-db` | `wger` / `wger` | `/opt/kdk-lab/wger/postgres` | `wger_backend` | `/mnt/backup/dkr/kdk-dkr-01/pgdump/` |
 | [[identity]] | kdk-dkr-dmz-01 `192.168.191.20` | `authelia-postgres` | `authelia` / `authelia` | `/opt/kdk-lab/identity/postgres` | `identity_default` | `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/` |
 
-**Order (low blast radius first):** `jellystat` → `tandoor` → `identity`. Do one
-stack per window; verify it fully before the next.
+**Order (low blast radius first):** `jellystat` → `tandoor` → `wger` →
+`identity`. Verify each stack fully before the next; several stacks can share
+one attended window, but identity always goes last.
 
 > **Immich is out of scope.** `stacks/immich` runs
 > `ghcr.io/immich-app/postgres:14-vectorchord…` (VectorChord / pgvecto.rs on
@@ -37,342 +40,279 @@ stack per window; verify it fully before the next.
 > Do not touch it here.
 
 **Why logical dump/restore (not `pg_upgrade`).** A dump → restore rebuilds every
-index on the new server, so the glibc/ICU **collation-version** change between
-the 16-alpine and 18-alpine base images cannot silently corrupt text indexes —
-the failure mode of a binary `pg_upgrade` or an OS libc bump. It is also the only
-method that works cleanly across the container recreate that GitOps forces.
+index on the new server, so a glibc/ICU **collation-version** change between
+alpine base images cannot silently corrupt text indexes — the failure mode of a
+binary `pg_upgrade` or an OS libc bump. It is also the only method that works
+cleanly across the container recreate that GitOps forces.
 
 ---
 
 ## 0. One-time facts and prerequisites
 
-- **The pg_dump client is already PG18.** The backup sidecars in
-  `stacks/backup-dkr-01` (`pgdump-jellystat`) and `stacks/backup-dmz`
-  (`pgdump-authelia`, `pgdump-tandoor`) already run `postgres:18.6-alpine`
-  against these 16 servers nightly (a newer client dumping an older server is
-  supported). So the 18 client ↔ 16 server dump path on each host is **proven in
-  production** — you are reusing it, not inventing it. See [[backups]].
-- **PGDATA default changed in PG18 — the critical gotcha.** The official
-  `postgres:18` image moved its default `PGDATA` to `/var/lib/postgresql/18/docker`
-  and its declared `VOLUME` to `/var/lib/postgresql` (16 used
-  `/var/lib/postgresql/data`). Our three stacks all bind-mount the host dir at
-  **`/var/lib/postgresql/data`**. If you bump the tag without pinning PGDATA, PG18
-  initialises a *new empty* cluster at `/var/lib/postgresql/18/docker` **inside an
-  anonymous volume**, the bind mount stays empty, and the app comes up on a blank
-  database — silent data loss, not a crash. **Every 18 tag bump in this runbook
-  also adds `PGDATA: /var/lib/postgresql/data`** to the db service so the existing
-  bind mount stays authoritative.
-  (docker-library/docs#2582, hub.docker.com/_/postgres.)
+- **Read the target major's release notes** ("Migration to Version N") and check
+  each stack's compose for anything they touch: a `command:` that sets a removed
+  or renamed GUC, pg_hba / auth settings, extensions. For 19: MD5 auth now warns
+  (the images use scram-sha-256), RADIUS is gone (unused),
+  `max_locks_per_transaction` default 64 → 128 (nobody sets it), and pre-19
+  dumps taken with `standard_conforming_strings=off` do not load (so dump with
+  the 19 client, below). wger is the only stack with a `command:` (wal_level,
+  memory, `max_connections`).
+- **Dump with the target-major client.** The dump in step 2 is made by the
+  `<NEXT>` `pg_dump` against the running `<CUR>` server (a newer client dumping
+  an older server is supported). PG19 requires this. Use the exact image +
+  digest the PRs pin, so client and new server are the same build.
+- **The nightly backup client is held at the server major** (the backup-*
+  pg_dump sidecars in `stacks/backup-dkr-01` and `stacks/backup-dmz`). It moves
+  to `<NEXT>` in the follow-up PR after all four servers are verified, together
+  with the Renovate rule edits ([Renovate rules](#renovate-rules)).
+- **PGDATA default moved in PG18+ images — the critical gotcha.** The official
+  image defaults `PGDATA` to `/var/lib/postgresql/<major>/docker` and declares
+  `VOLUME /var/lib/postgresql` (16 used `/var/lib/postgresql/data`). All four
+  stacks bind-mount the host dir at **`/var/lib/postgresql/data`** and pin
+  **`PGDATA: /var/lib/postgresql/data`** on the db service. Never drop that pin:
+  without it the server `initdb`s a *new empty* cluster inside an anonymous
+  volume, the bind mount stays empty, and the app comes up on a blank database —
+  silent data loss, not a crash. Re-check the new image's `PGDATA` with
+  `docker buildx imagetools inspect postgres:<tag>` on the laptop (image config `Env`).
 - **These DB roles are superusers.** The official image makes `POSTGRES_USER` a
-  superuser and creates the role + `POSTGRES_DB` from the stack `.env` on first
-  init, so a single-database `pg_dump`/`pg_restore` (no globals) is sufficient —
-  you do not need `pg_dumpall`.
-- **Pick the target tag** from the Dependency Dashboard once the Renovate rule is
-  re-enabled, or set it by hand. Use the current 18 alpine patch
-  (e.g. `postgres:18.6-alpine`, digest-pinned to match the sidecars) so the
-  server and the dump client are the same build.
-- **Keep locale/encoding identical.** None of the three set
-  `POSTGRES_INITDB_ARGS`, so the fresh 18 cluster initialises with the alpine
-  image defaults (UTF-8), same as the 16 cluster. Do **not** add initdb args
-  during the migration.
-- **Secrets never printed.** The stack `.env` (rendered by the Komodo
-  `op inject` pre_deploy) already holds the DB password on the host. The one-off
-  client containers below read it via `--env-file` and reference it as a shell
-  variable inside the container — it never reaches your screen. `op` runs on the
-  laptop only ([rotate-a-secret](rotate-a-secret.md)).
+  superuser and creates the role + `POSTGRES_DB` on first init, so a
+  single-database `pg_dump`/`pg_restore` (no globals) is enough — except wger's
+  PowerSync role, which `setup-powersync-storage` recreates (step 5).
+- **Keep locale/encoding identical.** None of the stacks set
+  `POSTGRES_INITDB_ARGS`; do **not** add initdb args during the migration.
+- **`.env` values are double-quoted.** Every `.env.tpl` writes
+  `KEY="{{ op://… }}"`, and `docker run --env-file` keeps the quotes as part of
+  the value (checked with Docker 29). The one-off client containers below strip
+  them before use: `PGPASSWORD=${<PWVAR>#\"}; PGPASSWORD=${PGPASSWORD%\"}`.
+  The password never reaches your screen. `op` runs on the laptop only
+  ([rotate-a-secret](rotate-a-secret.md)).
 
-**Clone paths** (where `docker compose` on the host sees the stack's rendered
-compose + `.env`; see [[komodo-gitops]]):
+**Clone paths** (Komodo periphery `stack_dir` = `/opt/kdk-lab/stacks` on both
+hosts, + the stack's `run_directory`; see [[komodo-gitops]]):
 
-- kdk-dkr-01 (periphery `stack_dir` = `/opt/kdk-lab/stacks`): jellystat →
-  `/opt/kdk-lab/stacks/jellystat/stacks/jellystat/`
-- kdk-dkr-dmz-01 (periphery `stack_dir` = `/opt/kdk-lab/stacks`, same as
-  kdk-dkr-01 — **not** the older `/etc/komodo/stacks` default; verified live
-  2026-10-30): tandoor → `/opt/kdk-lab/stacks/tandoor/stacks/tandoor/`, identity →
-  `/opt/kdk-lab/stacks/identity/stacks/identity/`
+- kdk-dkr-01: jellystat → `/opt/kdk-lab/stacks/jellystat/stacks/jellystat/`,
+  wger → `/opt/kdk-lab/stacks/wger/stacks/wger/`
+- kdk-dkr-dmz-01: tandoor → `/opt/kdk-lab/stacks/tandoor/stacks/tandoor/`,
+  identity → `/opt/kdk-lab/stacks/identity/stacks/identity/`
 
 Confirm the exact path on the host before you lean on it:
-`ssh kdkadmin@<host> 'sudo -n ls -d /opt/kdk-lab/stacks/<stack>/stacks/<stack> /etc/komodo/stacks/<stack>/stacks/<stack> 2>/dev/null'`.
+`ssh kdkadmin@<host> 'sudo -n ls -d /opt/kdk-lab/stacks/<stack>/stacks/<stack>'`.
 
-**Expected window / data volumes** (gzipped nightly dump sizes on 2026-10-30):
-`jellystat` ≈ 1.1 MB, `tandoor` ≈ 0.1 MB, `authelia` ≈ 0.3 MB. The databases are
-tiny; the dump and restore are seconds. Budget the window for the attended deploy
-+ verify, not the data: **~20–30 min** for jellystat and tandoor each, **~45 min
-(attended, announced)** for identity because SSO is down for the whole lab while
-it runs.
+**Window.** The databases are tiny (nightly gzipped dumps ≈ 0.1–1.1 MB); dump
+and restore take seconds. Budget for the attended deploy + verify: **~20–30
+min** each for jellystat, tandoor and wger, **~45 min (attended, announced)**
+for identity because SSO is down for the whole lab while it runs.
 
 ---
 
 ## The per-stack sequence
 
-The steps are identical for all three; the per-stack table at the bottom fills in
-the names. Placeholders: `<host>`, `<net>` (stack network), `<dbc>` (db
-container), `<db>`, `<user>`, `<datadir>`, `<dumpdir>`, `<clone>` (clone dir),
-`<dbsvc>` (db compose service), `<appsvc>` (app compose service),
-`<PWVAR>` (the `.env` key holding the DB password).
+The steps are identical for all four stacks (wger adds the PowerSync steps
+marked below); the table at the bottom fills in the names. Placeholders:
+`<host>`, `<net>` (stack network), `<dbc>` (db container), `<db>`, `<user>`,
+`<datadir>`, `<dumpdir>`, `<clone>` (clone dir), `<dbsvc>` (db compose service),
+`<appsvc>` (app compose service(s)), `<PWVAR>` (the `.env` key holding the DB
+password), `<IMG>` (the `<NEXT>` image + digest from the PRs), `<CUR>`/`<NEXT>`.
 
 ### 1. Pre-checks (nothing changes yet)
 
 ```bash
-ssh kdkadmin@<host> 'sudo -n docker ps --filter name=<dbc> --format "{{.Names}} {{.Image}} {{.Status}}"'   # 16.x-alpine, healthy
-ssh kdkadmin@<host> 'sudo -n docker exec <dbc> pg_isready -U <user> -d <db>'                               # accepting connections
-# a recent, valid nightly dump exists (belt-and-braces; step 2 takes a fresh one anyway)
-ssh kdkadmin@<host> 'sudo -n ls -t <dumpdir>/<db>-*.sql.gz 2>/dev/null | head -1'
+ssh kdkadmin@<host> 'sudo -n docker ps --filter name=<dbc> --format "{{.Names}} {{.Image}} {{.Status}}"'   # <CUR>.x-alpine
+ssh kdkadmin@<host> 'sudo -n docker exec <dbc> pg_isready -U <user> -d <db>'
+ssh kdkadmin@<host> 'sudo -n ls -t <dumpdir>/<dumpname>-*.sql.gz 2>/dev/null | head -1'   # recent nightly
 ```
 
-Announce the window. For **identity**, tell the household SSO is down; for
-tandoor/jellystat the single service is down.
+Nightly dump names follow the sidecar, not always the db: `jellystat-*`,
+`tandoor-*`, `wger-*`, `authelia-*`. All four db services have a
+healthcheck, so all four should show `(healthy)`.
 
-> **Per-stack step-1 notes (verified live 2026-10-30):**
-> - **jellystat dump glob.** The nightly dump is named after the *stack*, not the
->   db: it is `jellystat-*.sql.gz`, **not** `jfstat-*.sql.gz` — the
->   `pgdump-jellystat` sidecar writes `/dest/jellystat-$(date +%F).sql.gz`. So for
->   jellystat the recent-dump check is
->   `ls -t <dumpdir>/jellystat-*.sql.gz`. tandoor (`tandoor-*`) and identity
->   (`authelia-*`) do match the generic `<db>-*.sql.gz` as written.
-> - **tandoor has no db healthcheck.** `tandoor-db` has **no** container
->   healthcheck (jellystat-db and authelia-postgres both do), so `docker ps` shows
->   it as `Up …` with no `(healthy)` — that is normal. Prove readiness with
->   `pg_isready -U tandoor -d tandoor`, not a health status, in both step 1 and the
->   step-4 post-deploy check.
+Announce the window. For **identity**, tell the household SSO is down.
 
-### 2. Fresh pre-migration dump with the PG18 client
+### 2. Fresh pre-migration dump with the `<NEXT>` client
 
-Taken live against the running 16 server, custom format (`-Fc`) so `pg_restore`
-can run it and so you can list it to prove it is complete. Runs on the stack
-network, as root inside the one-off container, writing to the host pgdump dir.
+Taken live against the running `<CUR>` server, custom format (`-Fc`) so
+`pg_restore --list` proves it is complete before the live DB goes down.
 
 ```bash
-ssh kdkadmin@<host> 'DUMP=<dumpdir>/<db>-pre18-$(date +%F).dump; \
-  sudo -n docker run --rm --network <net> \
-    --env-file <clone>/.env \
-    -v <dumpdir>:/dest \
-    postgres:18.6-alpine \
-    sh -c "PGPASSWORD=\$<PWVAR> pg_dump -h <dbc> -U <user> -Fc -f /dest/$(basename "$DUMP") <db>" && \
-  sudo -n docker run --rm -v <dumpdir>:/dest postgres:18.6-alpine \
-    pg_restore --list /dest/$(basename "$DUMP") | head'
+ssh kdkadmin@<host> 'F=<db>-pre<NEXT>-$(date +%F).dump; \
+  sudo -n docker run --rm --network <net> --env-file <clone>/.env -v <dumpdir>:/dest <IMG> \
+    sh -c "PGPASSWORD=\${<PWVAR>#\\\"}; PGPASSWORD=\${PGPASSWORD%\\\"}; export PGPASSWORD; \
+           pg_dump -h <dbc> -U <user> -Fc -f /dest/$F <db>" && \
+  sudo -n docker run --rm -v <dumpdir>:/dest <IMG> pg_restore --list /dest/$F | head'
 ```
 
-The `--list` output (table/sequence/index entries) proves the dump is readable
-and non-empty **before** you take the live DB down. Note the dump filename.
+**wger:** add `--exclude-schema=powersync` to `pg_dump` (PowerSync's bucket
+storage is derived; the nightly dump excludes it too).
 
-### 3. Stop the stack and move the 16 data dir aside
+### 3. Stop the stack and park the `<CUR>` data dir
 
 **On `<host>` as kdkadmin (`ssh kdkadmin@<host>`)**
 
 ```bash
 cd <clone>
-sudo docker compose stop <appsvc> <dbc-service-or-dbsvc>   # app first, then db; no writers now
-# retire the 16 cluster (NEVER delete it — this is the rollback)
-sudo mv <datadir> <datadir>.pg16-$(date +%F)
+sudo docker compose stop <appsvc> <dbsvc>   # writers first, then db
+# retire the old cluster (NEVER delete it — this is the rollback)
+sudo mv <datadir> <datadir>.pg<CUR>-$(date +%F)
 sudo mkdir <datadir>
-# identity ONLY: the postgres service runs as user "70:70", so the fresh dir must be owned 70
-sudo chown 70:70 <datadir>      # identity only; omit for jellystat/tandoor
+sudo chown 70:70 <datadir>      # tandoor + identity only (db runs user: "70:70")
 ```
+
+The chown is needed where the db service runs `user: "70:70"` (tandoor since
+2026-11-08, identity): a non-root entrypoint cannot chown, so initdb would fail
+and crash-loop. jellystat and wger run the root entrypoint, which chowns the
+fresh dir itself (their parked dirs are uid 70, mode 700, as expected).
 
 ### 4. Merge the per-stack tag-bump PR, then deploy by hand (attended)
 
-Each stack gets its **own small PR** (one `compose.yaml`) that:
+Each stack gets its **own small PR** (one `compose.yaml`) that changes the db
+image to `<IMG>` (digest-pinned; tandoor keeps its `docker.io/` prefix) and
+keeps `PGDATA: /var/lib/postgresql/data`. Merge it, then **do not wait for the
+15-minute loop**: Komodo UI → **Stacks → `<stack>` → Deploy**.
 
-- changes the db image to `postgres:18.6-alpine@sha256:…` (digest-pinned), and
-- adds to the **db service** environment:
-  ```yaml
-  environment:
-    PGDATA: /var/lib/postgresql/data   # PG18 default moved; keep our bind mount authoritative
-  ```
-  (identity already has `POSTGRES_*` under `environment:`; add `PGDATA` there.
-  jellystat's `jellystat-db` and tandoor's `db` set env via `env_file`/literals —
-  add an `environment:` block with `PGDATA`.)
-
-  **Why `PGDATA` is mandatory here (don't drop it).** PG18 moved the image's
-  default `PGDATA` to `/var/lib/postgresql/18/docker` and its declared `VOLUME` to
-  `/var/lib/postgresql`; PG16 used `/var/lib/postgresql/data`, which is exactly
-  where all three stacks bind-mount the host data dir. Pinning `PGDATA` back to
-  `/var/lib/postgresql/data` keeps that host bind mount authoritative. Without the
-  pin, PG18 `initdb`s a fresh empty cluster inside an *anonymous* volume, the bind
-  mount stays empty, and the app comes up on a **blank** database — silent data
-  loss, not a crash (this is the one PG18 failure mode that does *not* announce
-  itself). Also stated in §0; repeated here so the deployer sees it at the exact
-  moment of the change.
-
-Merge it, then **do not wait for the 15-minute loop** — deploy immediately so the
-work is attended. (The attended per-stack helper script runs steps 1–3, then
-**pauses at this step 4** for the manual PR merge + Komodo deploy, and resumes on
-Enter — running steps 5–6 — only once you confirm the 18 server is up.)
-
-- Komodo UI → **Stacks → `<stack>` → Deploy** (or Komodo → Procedures → Execute
-  `gitops-sync`). Komodo pulls HEAD into `<clone>`, re-renders `.env`, and runs
-  `docker compose up -d`.
-
-PG18 runs `initdb` into the now-empty bind mount, creates `<user>` + `<db>` from
-the stack `.env`, and the app starts against a **blank** database. That is
-expected — the restore in step 5 replaces it. Confirm the db is 18 and healthy:
+The new server `initdb`s into the empty bind mount, creates `<user>` + `<db>`
+from the stack `.env`, and the app starts against a **blank** database. That is
+expected; step 5 replaces it.
 
 ```bash
-ssh kdkadmin@<host> 'sudo -n docker exec <dbc> postgres --version'     # 18.x
+ssh kdkadmin@<host> 'sudo -n docker exec <dbc> postgres --version'     # <NEXT>.x
 ssh kdkadmin@<host> 'sudo -n docker exec <dbc> pg_isready -U <user> -d <db>'
 ```
 
-### 5. Restore into the fresh 18 server (app stopped)
-
-Stop only the app so nothing writes, then drop + recreate the database to clear
-anything the app wrote in the seconds it was up, and restore the pre-18 dump.
-Drop/recreate makes the restore clean regardless of what the app touched.
+### 5. Restore into the fresh `<NEXT>` server (writers stopped)
 
 **On `<host>` as kdkadmin (`ssh kdkadmin@<host>`)**
 
 ```bash
 cd <clone>
 sudo docker compose stop <appsvc>
-DUMP=<dumpdir>/<db>-pre18-<date>.dump      # the file from step 2
-sudo docker run --rm --network <net> \
-  --env-file <clone>/.env \
-  -v <dumpdir>:/dest \
-  postgres:18.6-alpine sh -c '
-    PGPASSWORD=$<PWVAR>
-    export PGPASSWORD
-    # connect to the maintenance db to drop/recreate the app db (app is stopped, no sessions)
-    psql -h <dbc> -U <user> -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS <db>;"
-    psql -h <dbc> -U <user> -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE <db> OWNER <user>;"
-    pg_restore -h <dbc> -U <user> --no-owner --no-acl -d <db> /dest/'"$(basename "$DUMP")"'
+F=<db>-pre<NEXT>-<date>.dump      # the file from step 2
+sudo docker run --rm --network <net> --env-file <clone>/.env -v <dumpdir>:/dest <IMG> sh -c '
+    PGPASSWORD=${<PWVAR>#\"}; PGPASSWORD=${PGPASSWORD%\"}; export PGPASSWORD
+    psql -h <dbc> -U <user> -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS <db>;" &&
+    psql -h <dbc> -U <user> -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE <db> OWNER <user>;" &&
+    pg_restore -h <dbc> -U <user> --no-owner --no-acl --exit-on-error -d <db> /dest/'"$F"'
   '
-```
-
-Then bring the app back:
-
-**On `<host>` as kdkadmin (`ssh kdkadmin@<host>`)**
-
-```bash
-cd <clone>
 sudo docker compose up -d <appsvc>
 ```
 
-- **identity:** on start Authelia runs its storage migrations; the restored
-  schema is already at the running Authelia version, so this is a no-op. The
-  Authelia **storage encryption key is unchanged** (same DB contents, same key in
-  1Password) so all TOTP/WebAuthn secrets stay valid — the key↔DB pairing
-  ([[identity]]) is preserved because you restored the same data.
-- **tandoor:** Django runs `migrate` on start; restored schema is current → no-op.
-- **jellystat:** the node backend checks/creates its schema on start → no-op.
+- **wger:** before the `DROP DATABASE`, drop any logical replication slot
+  PowerSync made on the blank DB in step 4, or the drop fails:
+  `psql … -d postgres -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE database = 'wger';"`.
+  After `up -d`, rebuild PowerSync storage and restart it (it re-replicates
+  from scratch; the apps resync):
+  `sudo docker exec wger-web python3 manage.py setup-powersync-storage && sudo docker restart wger-powersync`.
+- **identity:** Authelia's storage migrations are a no-op on the restored
+  schema. The storage encryption key is unchanged (same data), so TOTP/WebAuthn
+  stay valid. Do not rotate it during the window ([[identity]]).
+- **tandoor / wger:** Django `migrate` on start is a no-op on the restored schema.
+- **jellystat:** the node backend checks its schema on start → no-op.
 
 ### 6. Verify
 
 ```bash
+# every stack
+ssh kdkadmin@<host> 'sudo -n docker exec <dbc> postgres --version'   # <NEXT>.x
+ssh kdkadmin@<host> 'sudo -n docker exec <dbc> psql -U <user> -d <db> -c "\dt" | head'
+
 # jellystat
-curl -s -o /dev/null -w '%{http_code}\n' https://jellystat.kmkdp.com/   # 302→sso then 200 after login; dashboard shows history
-ssh kdkadmin@10.1.20.20 'sudo -n docker exec jellystat-db psql -U jellystat -d jfstat -c "\dt" | head'
+curl -s -o /dev/null -w '%{http_code}\n' https://jellystat.kmkdp.com/   # 302→sso; dashboard shows history after login
 
 # tandoor
-curl -s -o /dev/null -w '%{http_code}\n' https://recipes.kmkdp.com/     # 200/302; log in, recipes + meal plan present
+curl -s -o /dev/null -w '%{http_code}\n' https://recipes.kmkdp.com/     # 200/302; recipes + meal plan present
 
-# identity (do this one first and carefully)
+# wger
+ssh kdkadmin@10.1.20.20 'sudo -n docker ps --filter name=wger- --format "{{.Names}} {{.Status}}"'   # all healthy
+ssh kdkadmin@10.1.20.20 'sudo -n docker logs wger-powersync --since 5m 2>&1 | grep -iE "error|replicat" | tail -5'
+curl -s -o /dev/null -w '%{http_code}\n' https://wger.kmkdp.com/        # 302→sso; routines + logs present; app syncs
+
+# identity (carefully)
 curl -s https://sso.kmkdp.com/api/health                                # {"status":"OK"}
 ssh kdkadmin@192.168.191.20 'sudo -n docker exec authelia-postgres pg_isready -U authelia'
-# then log in at sso.kmkdp.com with an existing user + TOTP (TOTP must still work),
-# and load one gated app (e.g. https://radarr.kmkdp.com/) to confirm ForwardAuth.
+# log in at sso.kmkdp.com with an existing user + TOTP, then load one gated app
+# (e.g. https://radarr.kmkdp.com/) to confirm ForwardAuth.
 ```
 
-Confirm Komodo shows the stack **Deployed at HEAD** (step 4's hand deploy already
-recorded it, so the 15-minute loop will leave it alone). If you deployed via
-`gitops-sync`, nothing more is needed.
+Confirm Komodo shows the stack **Deployed at HEAD**.
 
 ### 7. Clean up (after a retention window)
 
-Keep `<datadir>.pg16-<date>` until the service has run clean for a few days, then
-remove it. No `rm -f`:
+Keep `<datadir>.pg<CUR>-<date>` and the `pre<NEXT>` dump until the service has
+run clean for a few days, then remove the old dir. No `rm -f`:
 
 ```bash
-ssh kdkadmin@<host> 'sudo -n du -sh <datadir>.pg16-<date>'   # confirm it is the old one
-ssh kdkadmin@<host> 'sudo rm -r <datadir>.pg16-<date>'
+ssh kdkadmin@<host> 'sudo -n du -sh <datadir>.pg<CUR>-<date>'   # confirm it is the old one
+ssh kdkadmin@<host> 'sudo rm -r <datadir>.pg<CUR>-<date>'
 ```
 
 ---
 
 ## Rollback (any step, before cleanup)
 
-The 16 data dir is untouched at `<datadir>.pg16-<date>`, so rollback is a swap +
-revert:
+The old data dir is untouched at `<datadir>.pg<CUR>-<date>`:
 
 **On `<host>` as kdkadmin (`ssh kdkadmin@<host>`)**
 
 ```bash
 cd <clone>
-sudo docker compose stop <appsvc> <dbc-service-or-dbsvc>
-sudo mv <datadir> <datadir>.pg18-failed-$(date +%F)
-sudo mv <datadir>.pg16-<date> <datadir>
+sudo docker compose stop <appsvc> <dbsvc>
+sudo mv <datadir> <datadir>.pg<NEXT>-failed-$(date +%F)
+sudo mv <datadir>.pg<CUR>-<date> <datadir>
 ```
 
-Then **revert the tag-bump PR** (restore the `postgres:16.15-alpine` image line
-and remove the `PGDATA` env) and Deploy the stack in Komodo. PG16 starts on its
-original cluster; no data was lost because the restore only ever wrote to the
-fresh 18 dir. For identity, the storage key still matches the (original) DB, so
-logins and 2FA are intact.
+Then **revert the tag-bump PR** and Deploy the stack in Komodo. The old server
+starts on its original cluster; the restore only ever wrote to the fresh dir.
+For identity, the storage key still matches the original DB. For wger, the old
+cluster still holds PowerSync's slot + storage.
 
 ---
 
 ## Per-stack placeholder values
 
-| Placeholder | jellystat | tandoor | identity |
-|---|---|---|---|
-| `<host>` | `kdkadmin@10.1.20.20` | `kdkadmin@192.168.191.20` | `kdkadmin@192.168.191.20` |
-| `<net>` | `jellystat_default` | `tandoor_default` | `identity_default` |
-| `<dbc>` | `jellystat-db` | `tandoor-db` | `authelia-postgres` |
-| `<db>` / `<user>` | `jfstat` / `jellystat` | `tandoor` / `tandoor` | `authelia` / `authelia` |
-| `<datadir>` | `/opt/kdk-lab/jellystat/postgres` | `/opt/kdk-lab/tandoor/postgres` | `/opt/kdk-lab/identity/postgres` |
-| `<dumpdir>` | `/mnt/backup/dkr/kdk-dkr-01/pgdump` | `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump` | `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump` |
-| `<clone>` | `/opt/kdk-lab/stacks/jellystat/stacks/jellystat` | `/opt/kdk-lab/stacks/tandoor/stacks/tandoor` | `/opt/kdk-lab/stacks/identity/stacks/identity` |
-| `<appsvc>` | `jellystat` | `web` | `authelia` |
-| db compose service | `jellystat-db` | `db` | `postgres` |
-| `<PWVAR>` (`.env` key) | `POSTGRES_PASSWORD` | `POSTGRES_PASSWORD` | `AUTHELIA_POSTGRES_PASSWORD` |
-| fresh-dir chown | — | — | `chown 70:70` |
-| extra care | internal only | own auth, DMZ | **SSO — lab-wide outage; go last, announce** |
+| Placeholder | jellystat | tandoor | wger | identity |
+|---|---|---|---|---|
+| `<host>` | `kdkadmin@10.1.20.20` | `kdkadmin@192.168.191.20` | `kdkadmin@10.1.20.20` | `kdkadmin@192.168.191.20` |
+| `<net>` | `jellystat_default` | `tandoor_default` | `wger_backend` | `identity_default` |
+| `<dbc>` | `jellystat-db` | `tandoor-db` | `wger-db` | `authelia-postgres` |
+| `<db>` / `<user>` | `jfstat` / `jellystat` | `tandoor` / `tandoor` | `wger` / `wger` | `authelia` / `authelia` |
+| `<datadir>` | `/opt/kdk-lab/jellystat/postgres` | `/opt/kdk-lab/tandoor/postgres` | `/opt/kdk-lab/wger/postgres` | `/opt/kdk-lab/identity/postgres` |
+| `<dumpdir>` | `/mnt/backup/dkr/kdk-dkr-01/pgdump` | `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump` | `/mnt/backup/dkr/kdk-dkr-01/pgdump` | `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump` |
+| `<clone>` | `/opt/kdk-lab/stacks/jellystat/stacks/jellystat` | `/opt/kdk-lab/stacks/tandoor/stacks/tandoor` | `/opt/kdk-lab/stacks/wger/stacks/wger` | `/opt/kdk-lab/stacks/identity/stacks/identity` |
+| `<appsvc>` | `jellystat` | `web` | `web celery_worker celery_beat powersync` | `authelia` |
+| `<dbsvc>` | `jellystat-db` | `db` | `db` | `postgres` |
+| `<PWVAR>` (`.env` key) | `POSTGRES_PASSWORD` | `POSTGRES_PASSWORD` | `WGER_POSTGRES_PASSWORD` | `AUTHELIA_POSTGRES_PASSWORD` |
+| nightly dump name | `jellystat-*` | `tandoor-*` | `wger-*` | `authelia-*` |
+| fresh-dir chown | — (root entrypoint) | `chown 70:70` | — (root entrypoint) | `chown 70:70` |
+| extra care | internal only | own auth, DMZ | PowerSync: exclude schema, drop slot, re-run storage setup | **SSO — lab-wide outage; go last, announce** |
 
 ---
 
-## Re-enable the Renovate rule
+## Renovate rules
 
-`renovate.json` holds a packageRule that disables `postgres` **majors** for
-`stacks/{identity,jellystat,tandoor}/**` with the note "No PR until the plan
-exists". Once all three stacks are on 18 and verified, in a separate PR set that
-rule's `"enabled": false` → `"enabled": true` and update its `description` to
-point at this runbook, e.g.:
-
-```jsonc
-{
-  "description": "postgres DB servers (identity, jellystat, tandoor): a major is a dump/restore — follow docs/runbooks/postgres-major-upgrade.md. Majors still need a Dependency Dashboard tick (global majors rule); minors/patches/digests flow normally.",
-  "matchDatasources": ["docker"],
-  "matchPackageNames": ["postgres", "docker.io/postgres"],
-  "matchFileNames": ["stacks/identity/**", "stacks/jellystat/**", "stacks/tandoor/**"],
-  "matchUpdateTypes": ["major"],
-  "enabled": true
-}
-```
-
-With `enabled: true` these majors fall back under the global majors rule
-(`dependencyDashboardApproval: true`), so the next postgres major (18 → 19) still
-waits for a human to tick the Dependency Dashboard **and** to run this runbook —
-it never auto-PRs onto a live DB server. Do **not** add `postgres` to the
-`backup-*` exception (those are the pg_dump client only). Leave Immich's
-`ghcr.io/immich-app/postgres` rule as-is.
+- The **DB-server rule** (`stacks/{identity,jellystat,tandoor,wger}/**`,
+  `matchUpdateTypes: [major]`, `enabled: true`) leaves postgres majors under the
+  global majors rule (`dependencyDashboardApproval: true`): the next major waits
+  for a Dependency Dashboard tick **and** this runbook. Update its description
+  with the new major after each window.
+- The **backup-* pg_dump client** rule lets client majors through without
+  approval. While the servers are on `<CUR>` and `<NEXT>` is out, hold the
+  client with an `allowedVersions: "<<NEXT>"` rule (as PR #595 did for 19), and
+  lift it in the follow-up PR that moves the client to `<NEXT>`.
+- Leave Immich's `ghcr.io/immich-app/postgres` rule as-is.
 
 ---
 
 ## Gotchas recap
 
-- **PGDATA default moved in PG18** (`/var/lib/postgresql/18/docker`). Pin
-  `PGDATA: /var/lib/postgresql/data` on every migrated db service or the bind
-  mount is bypassed and the app comes up on an empty DB.
-- **Crash-loop on a 16 dir.** Never let an 18 image start on the 16 cluster —
-  always move the dir aside and let 18 `initdb` fresh, then restore. A bare tag
-  bump that GitOps deploys in 15 min is exactly this failure.
-- **Collation/ICU.** Logical restore rebuilds indexes, so the libc/ICU collation
-  change across base images is harmless here — but it is the reason to use
-  dump/restore and *not* a binary `pg_upgrade`.
-- **Authelia key↔DB pairing.** You restore the same data, so the storage
-  encryption key still matches; do not rotate it during the migration or all 2FA
-  dies ([[identity]]).
-- **Tandoor env.** `POSTGRES_DB`/`POSTGRES_USER` are literals (`tandoor`) in
-  `.env.tpl`; the password is `op://kdk-cluster/authelia-app-secrets/tandoor_postgres_password`.
-  The fresh 18 init uses these, so the restore targets the same db/user.
-- **One PR per stack.** Three separate tag-bump PRs merged one window at a time,
-  not one combined PR — so a problem on jellystat never blocks tandoor/identity.
+- **PGDATA pin** on every db service, every major (PG18+ images default to
+  `/var/lib/postgresql/<major>/docker`).
+- **Never start a new major on the old dir.** Park it, let the new server
+  `initdb` fresh, then restore.
+- **Dump with the target-major client** (mandatory for 19+).
+- **Quoted `.env` values** with `docker run --env-file`: strip the quotes.
+- **`user: "70:70"` db services need the fresh dir chowned 70:70** (tandoor,
+  identity).
+- **wger / PowerSync:** exclude schema `powersync`, drop its slot before
+  `DROP DATABASE`, then `setup-powersync-storage` + restart.
+- **Authelia key↔DB pairing.** Do not rotate the storage key in the window.
+- **One PR per stack**, merged one at a time mid-window; the backup-client +
+  Renovate + docs follow-up merges after all four are verified.
