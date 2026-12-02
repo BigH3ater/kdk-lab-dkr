@@ -77,12 +77,21 @@ method that works cleanly across the container recreate that GitOps forces.
   data dir.
 - **Komodo API key reachable on kdk-dkr-01.** Identity's Authelia is stopped
   during its window and `komodo.kmkdp.com`'s UI sits behind Authelia, so all
-  deploys go through the API on dkr-01 (step 3). Rehearse it once with a
-  read-only `GetStack` call before the first stack.
+  deploys go through the API on dkr-01 (step 3). Rehearse it once with the
+  read-only `GetStack` variant before the first stack (expect `HTTP 200`). The
+  rehearsal also **pre-pulls `curlimages/curl:8.10.1`**: identity's window must
+  not depend on Docker Hub.
 - **Get the script onto each host** (laptop → host):
   `scp scripts/pg-major-migrate.sh kdkadmin@<host>:` (both hosts).
+- **A recent nightly dump exists** for each stack (independent fallback if the
+  window's own dump goes wrong). Names follow the sidecar: `jellystat-*`,
+  `tandoor-*`, `wger-*`, `authelia-*`.
+  ```bash
+  ssh kdkadmin@<host> 'sudo -n ls -lt <dumpdir>/<name>-*.sql.gz | head -1'   # today's or last night's, not tiny
+  ```
 - **Rehearse read-only (phase T)** on each stack while everything is up: the new
-  client connects with the de-quoted password and counts rows per table.
+  client connects with the de-quoted password and counts rows per table (written
+  to `/root/pg<NEXT>-<stack>/test-<date>.txt`).
   ```bash
   ssh kdkadmin@<host> 'sudo -n sh pg-major-migrate.sh <stack> T <YYYY-MM-DD> <image@digest>'   # PART-T-OK
   ```
@@ -109,7 +118,8 @@ ssh kdkadmin@<host> 'sudo -n sh pg-major-migrate.sh <stack> A <YYYY-MM-DD> <imag
 
 What it does, in order:
 
-1. Reads the running major (`<CUR>`) and refuses if the parked dir already exists.
+1. Reads the running major (`<CUR>`). Refuses with **exit 3, nothing touched**,
+   if the server is already on `<NEXT>` or the parked dir already exists.
 2. **Stops the app services first** (the db stays up), so nothing is written
    after the snapshot.
 3. **Row-count snapshot**: an exact `count(*)` per base table (via
@@ -124,7 +134,16 @@ What it does, in order:
    tandoor and identity (their db runs `user: "70:70"`; jellystat and wger run the
    root entrypoint, which chowns the fresh dir itself).
 
-Ends with `PART-A-OK <stack>`. The stack is down; for identity, SSO is down.
+Ends with `PART-A-OK <stack>` and writes the marker
+`/root/pg<NEXT>-<stack>/phase-a-done` (the date), which phase B requires.
+The stack is down; for identity, SSO is down.
+
+**If A exits non-zero after stopping the apps** it prints `PHASE A ABORTED`:
+- exit 4 (dump check failed): it already restarted the apps; nothing is parked.
+- any other failure **before** `== stop db + park` was printed: nothing is
+  parked, the db is up, the apps are stopped. Restart them:
+  `cd <clone> && sudo docker compose up -d <apps>`, then investigate.
+- a failure **after** `== stop db + park`: use [Rollback](#rollback), before the merge.
 
 ### 2. Owner merges the stack PR
 
@@ -144,18 +163,23 @@ line or the screen.
 
 ```bash
 S=<stack>; SVC=<db compose service>     # jellystat-db | db (tandoor) | db (wger) | postgres (identity)
-sudo sh -c '. /etc/komodo/op.env &&
-  printf "X-Api-Key: %s\nX-Api-Secret: %s\n" \
-    "$(op read op://kdk-ops/komodo-api-rw/key)" "$(op read op://kdk-ops/komodo-api-rw/secret)" |
-  sudo -n docker run --rm -i --network container:komodo-core-1 curlimages/curl:8.10.1 -s -H @- \
-    -H "Content-Type: application/json" http://127.0.0.1:9120/execute \
-    -d "{\"type\":\"DeployStack\",\"params\":{\"stack\":\"'"$S"'\",\"services\":[\"'"$SVC"'\"]}}"'
+EP=execute; BODY='{"type":"DeployStack","params":{"stack":"'"$S"'","services":["'"$SVC"'"]}}'
+# full-stack deploy (rollback, or the final HEAD deploy):
+#   EP=execute; BODY='{"type":"DeployStack","params":{"stack":"'"$S"'"}}'
+# read-only rehearsal (§0):
+#   EP=read;    BODY='{"type":"GetStack","params":{"stack":"'"$S"'"}}'
+sudo env EP="$EP" BODY="$BODY" sh -c '. /etc/komodo/op.env &&
+  K=$(op read op://kdk-ops/komodo-api-rw/key) && X=$(op read op://kdk-ops/komodo-api-rw/secret) &&
+  [ -n "$K" ] && [ -n "$X" ] || { echo "op read failed: no Komodo API key; STOP"; exit 1; }
+  printf "X-Api-Key: %s\nX-Api-Secret: %s\n" "$K" "$X" |
+  docker run --rm -i --network container:komodo-core-1 curlimages/curl:8.10.1 -sS -o /dev/null -w "HTTP %{http_code}\n" -H @- -H "Content-Type: application/json" "http://127.0.0.1:9120/$EP" -d "$BODY"'   # no-sudo-ok: runs as root inside sudo sh -c
 ```
 
-Komodo pulls HEAD into the clone, re-renders `.env`, and runs the deploy for the
-db service only. The `<NEXT>` server `initdb`s into the empty dir; **the app never
-starts on the empty DB**. (Read-only rehearsal: the same call with
-`/read` and `{"type":"GetStack","params":{"stack":"<stack>"}}`.)
+Expect **`HTTP 200`**. Anything else (401: key; 500: Komodo) means nothing was
+deployed: fix and rerun before phase B. The response body is discarded (a
+`GetStack` body carries the stack config). Komodo pulls HEAD into the clone,
+re-renders `.env`, and deploys the db service only. The `<NEXT>` server
+`initdb`s into the empty dir; **the app never starts on the empty DB**.
 
 ### 4. Phase B — restore, recount, start (on the stack's host)
 
@@ -163,7 +187,14 @@ starts on the empty DB**. (Read-only rehearsal: the same call with
 ssh kdkadmin@<host> 'sudo -n sh pg-major-migrate.sh <stack> B <YYYY-MM-DD> <image@digest>'
 ```
 
-1. Keeps the apps stopped and waits (up to ~2 min) for a `<NEXT>.x` server.
+0. **Guard, before any docker call:** refuses (exit 3) unless phase A's marker
+   holds the same date, the `pre<NEXT>-<date>` dump exists, and the parked
+   `<datadir>.pg<CUR>-<date>` exists. B DROPs the database, so a stray or
+   repeated B must stop here; the marker is renamed to `phase-b-done-<date>` when
+   B finishes. Tested offline by `scripts/tests/test_pg_major_migrate.sh`.
+1. Keeps the apps stopped and waits (up to ~2 min) for a `<NEXT>.x` server, then
+   refuses (exit 3, nothing dropped) if `<db>` already has tables — a fresh
+   initdb has none.
 2. **wger:** drops every replication slot on db `wger` in the fresh cluster
    (else `DROP DATABASE` fails).
 3. `DROP DATABASE … WITH (FORCE)` + `CREATE DATABASE … OWNER <user>`, then
@@ -172,7 +203,10 @@ ssh kdkadmin@<host> 'sudo -n sh pg-major-migrate.sh <stack> B <YYYY-MM-DD> <imag
    difference it exits 6 **with the apps still stopped** → roll back.
 5. Starts the apps. **wger:** then `manage.py setup-powersync-storage` (recreates
    the `powersync_storage` role + schema) and restarts `wger-powersync`, which
-   re-replicates from scratch; the apps resync.
+   re-replicates from scratch; the apps resync. If that step fails (e.g.
+   `wger-web` not up yet) B exits 7 **after** the data is restored and the apps
+   started; when `wger-web` is healthy, run by hand on 10.1.20.20:
+   `sudo docker exec wger-web python3 manage.py setup-powersync-storage && sudo docker restart wger-powersync`.
 
 Ends with `COUNTS MATCH (<n> tables)` and `PART-B-OK <stack>`.
 
@@ -195,8 +229,9 @@ curl -s https://sso.kmkdp.com/api/health                                # {"stat
 # (e.g. https://radarr.kmkdp.com/) to confirm ForwardAuth.
 ```
 
-Then run a normal full-stack **Deploy** (UI or `gitops-sync`) so Komodo records
-the stack at HEAD; it is a no-op for the already-running services.
+Then run a full-stack **Deploy** (UI, or the step-3 call with the full-stack
+`BODY` while SSO is down) so Komodo records the stack at HEAD; it is a no-op for
+the already-running services.
 
 ### 6. Clean up (after a retention window)
 
@@ -215,6 +250,9 @@ ssh kdkadmin@<host> 'sudo rm -r <datadir>.pg<CUR>-<date>'
 ## Rollback
 
 The old cluster is untouched at `<datadir>.pg<CUR>-<date>` until cleanup.
+
+**Phase A failed before parking** (no `== stop db + park` line): only the apps
+are stopped. `cd /opt/kdk-lab/stacks/<stack>/stacks/<stack> && sudo docker compose up -d <apps>`.
 
 **Before the stack PR is merged** (phase A done, or A failed after parking):
 
@@ -239,8 +277,10 @@ sudo mv <datadir>.pg<CUR>-<date> <datadir>
 ```
 
 Then the owner merges a revert of the stack PR, and you deploy the **whole
-stack** with the step-3 API call minus `"services"` (identity included — SSO is
-still down). Until the revert deploys, a `<NEXT>` server pointed at the old dir
+stack** with the step-3 call and
+`EP=execute; BODY='{"type":"DeployStack","params":{"stack":"'"$S"'"}}'`
+(identity included — SSO is still down). Before a later retry, remove
+`/root/pg<NEXT>-<stack>/phase-a-done` so a stale B can't run. Until the revert deploys, a `<NEXT>` server pointed at the old dir
 refuses to start ("incompatible"), so nothing is damaged. For identity, the
 storage key still matches the original DB; for wger, the old cluster still holds
 PowerSync's slot + storage.
