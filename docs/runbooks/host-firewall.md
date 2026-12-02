@@ -110,7 +110,7 @@ sudo /usr/local/sbin/kdk-docker-user.sh --dry-run        # read it
 sudo install -m 644 _common/systemd/kdk-docker-user.service _common/systemd/kdk-docker-user.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now kdk-docker-user.service kdk-docker-user.timer
-journalctl -u kdk-docker-user -n 5 --no-pager            # "policy applied: MODE=..."
+sudo journalctl -u kdk-docker-user -n 5 --no-pager       # "policy applied: MODE=..."
 ```
 
 On **dkr-01**, while the `docker-forward` sidecar is still running it keeps checking for
