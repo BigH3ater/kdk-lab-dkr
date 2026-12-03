@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [immich-postgres, authelia-app-secrets, immich-household, immich-household-api-key, immich-library-scan-api-key]
-updated: 2026-11-23
+updated: 2026-12-03
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -181,7 +181,7 @@ fallback has no such fd. The per-asset log line names the path taken:
 ## Insta360 library
 
 Finished Insta360 stills live on the NAS dataset `tankz3/insta360-flat`, one folder per
-trip (`2025-01-trip/*.jpg`). Immich indexes them **in place** as a read-only external
+trip (`<YYYY-MM-place>/*.jpg`). Immich indexes them **in place** as a read-only external
 library; it never copies, moves or deletes a source file.
 
 | Piece | Value |

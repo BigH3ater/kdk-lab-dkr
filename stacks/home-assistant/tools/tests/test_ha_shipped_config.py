@@ -21,14 +21,14 @@ RETIRED = re.compile(
 
 
 def test_no_backup_files_in_shipped_config():
-    """The repo is the backup: no *.bak / *.orig copies in the dirs pre_deploy ships."""
-    stray = [p.name for d in (DASH, PKG) for p in d.iterdir() if not p.name.endswith(".yaml")]
+    """The repo is the backup: no *.bak / *.orig copies in the dirs pre_deploy ships (subfolders included)."""
+    stray = [str(p.relative_to(d)) for d in (DASH, PKG) for p in d.rglob("*") if p.is_file() and p.suffix != ".yaml"]
     assert stray == []
 
 
 def test_no_retired_entities_anywhere():
     """Nothing in the shipped HA config may still point at a retired helper or dashboard."""
-    hits = [p.name for d in (DASH, PKG) for p in d.glob("*.yaml") if RETIRED.search(p.read_text(encoding="utf-8"))]
+    hits = [p.name for d in (DASH, PKG) for p in d.rglob("*.yaml") if RETIRED.search(p.read_text(encoding="utf-8"))]
     assert hits == []
     assert not list(PKG.glob("workout_strength*.yaml"))
     assert not list(PKG.glob("treadmill*.yaml"))

@@ -5,7 +5,7 @@ stack: jellystat
 tier: internal
 status: live
 secrets: [jellystat]
-updated: 2026-11-23
+updated: 2026-12-02
 tags: [homelab/service, tier/internal, status/live, media, stats]
 ---
 
@@ -17,7 +17,7 @@ ForwardAuth** (`forwardauth@file`) — admin/stats tooling, so it sits behind SS
 arr apps, not on the DMZ tunnel. Resolves only on the LAN/tailnet (lab DNS).
 
 - Stack: `stacks/jellystat/compose.yaml` — image `cyfershepard/jellystat` (pinned `1.1.12`).
-- Own **PostgreSQL 18** (`postgres:18.7-alpine`, migrated from 16 by dump/restore, 2026-10), db `jfstat`, user `jellystat` — data at
+- Own **PostgreSQL 19** (`postgres:19.0-alpine`, migrated from 18 by dump/restore, 2026-12-02), db `jfstat`, user `jellystat` — data at
   `/opt/kdk-lab/jellystat/postgres` (excluded from the raw rsync; pg_dumped by
   `backup-dkr-01`, see [[backups]]).
 - In-app backup dir `/opt/kdk-lab/jellystat/backup-data` — plain files, swept by the
@@ -68,7 +68,7 @@ ssh kdkadmin@10.1.20.20 'ls -t /mnt/backup/dkr/kdk-dkr-01/pgdump | head'   # jel
 |---|---|---|
 | Needs | [[traefik]] (internal Traefik, `proxy` network) | no ingress / TLS |
 | Needs | [[identity]] (Authelia, `sso.kmkdp.com`) | no auth → no access |
-| Needs | `jellystat-db` (own Postgres 18) | app cannot start |
+| Needs | `jellystat-db` (own Postgres 19) | app cannot start |
 | Needs | [[jellyfin]] (`jellyfin.kmkdp.com`) + an API key | no data to report on |
 | Feeds | [[backups]] (`backup-dkr-01` pg_dump + rsync) | no Postgres restore point |
 
@@ -79,7 +79,7 @@ No dedicated dashboard. Container health via Komodo / `docker ps`; logs ship to 
 
 ## Architecture
 
-Two containers from `stacks/jellystat/compose.yaml`: `jellystat-db` (`postgres:18.7-alpine`, `PGDATA` pinned to `/var/lib/postgresql/data`,
+Two containers from `stacks/jellystat/compose.yaml`: `jellystat-db` (`postgres:19.0-alpine`, `PGDATA` pinned to `/var/lib/postgresql/data`,
 db `jfstat`) on the stack default network only, and `jellystat` on both `default` and the
 external `proxy` network. `jellystat` depends on `jellystat-db` being healthy
 (`pg_isready`). Jellystat signs session tokens with `JWT_SECRET`; both the DB password

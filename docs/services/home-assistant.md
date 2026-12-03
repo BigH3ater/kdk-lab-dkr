@@ -38,7 +38,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | Host | [[kdk-dkr-02]] (10.1.30.21, VLAN 30), HA + Node-RED, HomeKit bridge |
 | Login | **Authelia OIDC** (`hass-oidc-auth` custom component, client `homeassistant`, Authelia policy `ha_access` = LLDAP group **`ha-users`** with 2FA; `ha-admins` → HA admin role); local login kept as fallback (usernames `jmack`/`rach`) |
 | Theme | **Kodiak** (INK GROUND dark, `config/themes/kodiak.yaml`), a dark-only `modes:` theme set as backend default on start; carries the MD3 / `ha-color-*` tokens the 2026.4+ frontend uses (see [Theme tokens after 2026.4](#theme-tokens-after-20264)) |
-| Dashboards | **Home** (iOS-Home-style rooms, sections+tile; second view **3D Printer**), **Roborock**, **Homelab** — YAML-mode, registered in `configuration.yaml` |
+| Dashboards | **Home** (iOS-Home-style rooms, sections+tile; second view **3D Printer**), **Roborock**, **Homelab**, **Dashboard Demo** (admin) — YAML-mode, registered in `config/packages/lovelace.yaml` (since the dash-demo PR; before that in the host `configuration.yaml`). Storage dashboards (Bambu, Map) and resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS) |
 | 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, printer wired 2026-11-30 (plugs, smoke alarm, Panda not yet) — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
 | Home controls | per-room sections: blinds (Zigbee covers), theater lights (+group), T9 thermostat, ceiling fan, outlets, Bosch dishwasher, HomePods/Apple TVs |
 | Homelab telemetry | REST sensors pulling [[observability]] Prometheus (`10.1.20.30:9090`): iDRAC fans/temps/power + per-host CPU/mem/uptime, plus the [[nut]] UPS |
@@ -66,6 +66,20 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
   See [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29).
 - **Homelab** (`/homelab-hw`) — iDRAC gauges for [[kdk-hyp-01]] and
   [[kdk-nas-01]], the [[nut]] UPS, and CPU/memory/uptime for all monitored hosts.
+- **Bambu** (`/printer-bambu`, `config/dashboards/bambu.yaml`, since 2026-11-30)
+  — P1S status/camera, current print, AMS 1 + AMS HT, watchdog tiles (plug and
+  watchdog tiles open more-info, no one-tap toggles; status card in the minimal style, which has no print controls; do not switch it to `simple`) and a
+  link to the 3D Printer page. The ha-bambulab cards load from the storage-mode
+  resource `/bambu_lab/ha-bambulab-cards.js`; YAML dashboards use it too because
+  the main `lovelace` mode is `storage`. Registered in `config/packages/lovelace.yaml`
+  as `printer-bambu` (not `dashboard-bambu`: that was the old storage dashboard).
+- **Dashboard Demo** (`/dash-demo`, admin only) — redesign step 1: the same
+  rooms in three styles (A native, B Mushroom + Bubble Card, C button-card) plus
+  Patterns / Floors / Kiosk views and a room subview, all on the **Bernese**
+  theme (`config/themes/bernese.yaml`, per view; Kodiak stays the default).
+  Split files under `config/dashboards/dash-demo/` (pre_deploy copies the whole
+  `config/dashboards/` tree). B and C need Mushroom, Bubble Card and
+  button-card from Settings → Marketplace. Throwaway once Home is rebuilt.
 - **Treadmill** — retired 2026-11-08 with the whole treadmill integration (see
   below). Exercise, walks included, is logged in [[wger]].
 

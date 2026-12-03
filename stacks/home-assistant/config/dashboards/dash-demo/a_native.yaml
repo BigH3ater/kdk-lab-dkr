@@ -1,0 +1,310 @@
+# View A · Native — built-in cards only (sections view + tile/heading/badges).
+# Layout standard under test: one section per room; heading = name + sensor badges;
+# order lights -> shades -> climate/fan -> media -> vacuum; control tiles half width
+# (columns 6) x 1 row, sliders full width (columns 12); every room section is
+# column_span 1 so all frames have the same width and line up.
+title: A · Native
+path: native
+icon: mdi:home-variant-outline
+type: sections
+theme: Bernese
+# phone = 1 column, tablet = 2, laptop = up to 4 (overview + 3 rooms in one row)
+max_columns: 4
+header:
+  layout: responsive
+  badges_position: bottom
+  badges_wrap: wrap
+  card:
+    type: markdown
+    text_only: true
+    content: |
+      ## A · Native
+      Built-in cards only: nothing to install, nothing to break on an HA upgrade,
+      and the visual editor still works. Trade-offs: limited styling (theme colours
+      and radius only), no pop-ups, and room navigation means a subview or a
+      separate view.
+# Alert strip: alert badges that only appear while something is wrong.
+badges:
+- type: entity
+  entity: sensor.t9_thermostat_current_temperature
+  name: Inside
+- type: entity
+  entity: weather.forecast_home
+  name: Outside
+  state_content: [state, temperature]
+- type: alert
+  entity: binary_sensor.mr_slave_water_shortage_2
+  name: Vacuum water empty
+  icon: mdi:water-off
+  alert_color: amber
+  visibility:
+  - condition: state
+    entity: binary_sensor.mr_slave_water_shortage_2
+    state: "on"
+- type: alert
+  entity: binary_sensor.p1s_smoke
+  name: Printer smoke
+  icon: mdi:smoke-detector-variant-alert
+  alert_color: red
+  pulse: true
+  visibility:
+  - condition: state
+    entity: binary_sensor.p1s_smoke
+    state: "on"
+- type: alert
+  entity: input_boolean.p1s_panda_tripped
+  name: Panda trip latched
+  icon: mdi:shield-alert
+  alert_color: red
+  visibility:
+  - condition: state
+    entity: input_boolean.p1s_panda_tripped
+    state: "on"
+sections:
+
+# --- Overview: weather, summaries, one compact area card per room grouped by floor ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Home
+    icon: mdi:home
+  - type: weather-forecast
+    entity: weather.forecast_home
+    forecast_type: daily
+    show_current: true
+    show_forecast: true
+    grid_options: {columns: 12}
+  - type: home-summary
+    summary: climate
+    grid_options: {columns: 6}
+  - type: home-summary
+    summary: light
+    grid_options: {columns: 6}
+  - type: home-summary
+    summary: media_players
+    grid_options: {columns: 6}
+  - type: home-summary
+    summary: alerts
+    alert_entities:
+    - entity: binary_sensor.mr_slave_water_shortage_2
+    - entity: binary_sensor.p1s_smoke
+    - entity: binary_sensor.p1s_hms_serious
+    - entity: input_boolean.p1s_panda_tripped
+    grid_options: {columns: 6}
+  # "summary per floor": HA has no floors yet (step 3 adds Main/Basement), so the
+  # floor split is two subtitle headings over compact area cards.
+  - type: heading
+    heading: Main floor
+    heading_style: subtitle
+    icon: mdi:home-floor-1
+  - type: area
+    area: living_room
+    display_type: compact
+    sensor_classes: [temperature, humidity]
+    grid_options: {columns: 6}
+    tap_action:
+      action: navigate
+      navigation_path: /dash-demo/living-room
+  - type: area
+    area: kitchen
+    display_type: compact
+    sensor_classes: [temperature, humidity]
+    grid_options: {columns: 6}
+  - type: heading
+    heading: Basement
+    heading_style: subtitle
+    icon: mdi:home-floor-b
+  - type: area
+    area: theater
+    display_type: compact
+    sensor_classes: [temperature, humidity]
+    grid_options: {columns: 6}
+  - type: area
+    area: basement
+    display_type: compact
+    sensor_classes: [temperature, humidity]
+    alert_classes: [motion]
+    grid_options: {columns: 6}
+
+# --- Living Room ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Living Room
+    icon: mdi:sofa
+    tap_action:                      # chevron on the heading -> room subview
+      action: navigate
+      navigation_path: /dash-demo/living-room
+    badges:
+    - type: entity
+      entity: sensor.t9_thermostat_current_temperature
+    - type: entity
+      entity: sensor.t9_thermostat_current_humidity
+  # lights (no light entities here yet: the outlet drives the lamp)
+  - type: tile
+    entity: switch.living_room_outlet
+    name: Outlet
+    icon: mdi:lamp
+    grid_options: {columns: 6, rows: 1}
+  # shades
+  - type: tile
+    entity: cover.0xbc026efffe57b2fc
+    name: Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+  # climate
+  - type: tile
+    entity: climate.t9_thermostat
+    name: Thermostat
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: target-temperature
+  # media
+  - type: tile
+    entity: media_player.living_room
+    name: HomePod
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: media-player-volume-slider
+  # vacuum
+  - type: tile
+    entity: input_button.rr_clean_living_room
+    name: Vacuum room
+    icon: mdi:robot-vacuum
+    hide_state: true
+    grid_options: {columns: 6, rows: 1}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
+
+# --- Kitchen ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Kitchen
+    icon: mdi:silverware-fork-knife
+    badges:
+    - type: entity
+      entity: sensor.bosch_dishwasher_operation_state
+      icon: mdi:dishwasher
+    - type: entity
+      entity: sensor.bosch_dishwasher_remaining_program_time
+      visibility:
+      - condition: state
+        entity: sensor.bosch_dishwasher_operation_state
+        state: Run                   # enum option, case-sensitive
+  - type: tile
+    entity: switch.kitchen_outlet
+    name: Outlet
+    icon: mdi:power-socket-us
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: cover.0xbc026efffe579f1b
+    name: North Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+  - type: tile
+    entity: cover.0x3425b4fffe32a918
+    name: South Blind
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: cover-position
+  - type: tile
+    entity: media_player.kitchen
+    name: HomePod
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: media-player-volume-slider
+  - type: tile
+    entity: input_button.rr_clean_kitchen
+    name: Vacuum room
+    icon: mdi:robot-vacuum
+    hide_state: true
+    grid_options: {columns: 6, rows: 1}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_kitchen}
+      confirmation:
+        text: "Vacuum Kitchen now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_kitchen}
+      confirmation:
+        text: "Vacuum Kitchen now?"
+
+# --- Theater (basement) ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Theater
+    icon: mdi:theater
+    badges:
+    # no sensor in the theater yet: the basement air sensor stands in
+    - type: entity
+      entity: sensor.living_room_air_sensor_01_temperature_sensor
+    - type: entity
+      entity: sensor.living_room_air_sensor_01_humidity_sensor
+  # lights: the group is a full-width slider, the pairs are half-width toggles
+  - type: tile
+    entity: light.theater_lights
+    name: All lights
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: light-brightness
+  - type: tile
+    entity: light.theater_1_2
+    name: Lights 1 & 2
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: light.theater_3_4
+    name: Lights 3 & 4
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: light.theater_5_6
+    name: Lights 5 & 6
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: light.theater_7_8
+    name: Lights 7 & 8
+    grid_options: {columns: 6, rows: 1}
+  # media
+  - type: tile
+    entity: media_player.theater_2
+    name: Apple TV
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: media-player-playback
+  - type: tile
+    entity: media_player.theater_theater_homepod
+    name: HomePod
+    grid_options: {columns: 12}
+    features_position: inline
+    features:
+    - type: media-player-volume-slider

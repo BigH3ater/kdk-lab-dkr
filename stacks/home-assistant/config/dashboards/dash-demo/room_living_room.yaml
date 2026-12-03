@@ -1,0 +1,96 @@
+# Room subview — the native "tap into a room" page. `subview: true` hides it from the
+# view tabs and shows a back arrow; back_path pins where the arrow goes (else it is
+# browser-back). Opened from the Living Room heading/area card in view A, the room
+# tile in view C, and the comparison buttons in Patterns.
+title: Living Room
+path: living-room
+icon: mdi:sofa
+type: sections
+theme: Bernese
+subview: true
+back_path: /dash-demo/native
+max_columns: 2
+header:
+  card:
+    type: markdown
+    text_only: true
+    content: |
+      ## Living Room (subview)
+      A whole page per room: room for a graph and the less-used controls.
+      Trade-off: a page change each way; compare with the Bubble pop-up
+      (`/dash-demo/bubble#living-room`).
+badges:
+- type: entity
+  entity: sensor.t9_thermostat_current_temperature
+  name: Temperature
+- type: entity
+  entity: sensor.t9_thermostat_current_humidity
+  name: Humidity
+sections:
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Controls
+    icon: mdi:tune-variant
+  - type: tile
+    entity: switch.living_room_outlet
+    name: Outlet
+    icon: mdi:lamp
+    grid_options: {columns: 6, rows: 1}
+  - type: tile
+    entity: input_button.rr_clean_living_room
+    name: Vacuum room
+    icon: mdi:robot-vacuum
+    hide_state: true
+    grid_options: {columns: 6, rows: 1}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
+    # icon tap on an input_button tile presses it by default: same guard
+    icon_tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target: {entity_id: input_button.rr_clean_living_room}
+      confirmation:
+        text: "Vacuum Living Room now?"
+  - type: tile
+    entity: cover.0xbc026efffe57b2fc
+    name: Blind
+    grid_options: {columns: 12, rows: 2}
+    features:
+    - type: cover-open-close
+    - type: cover-position
+  - type: tile
+    entity: media_player.living_room
+    name: HomePod
+    grid_options: {columns: 12, rows: 2}
+    features:
+    - type: media-player-playback
+    - type: media-player-volume-slider
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Climate
+    icon: mdi:thermostat
+  - type: thermostat
+    entity: climate.t9_thermostat
+    grid_options: {columns: 12}
+    features:
+    - type: climate-hvac-modes
+      hvac_modes: [heat, cool, heat_cool, "off"]
+  - type: history-graph
+    title: Last 24 hours
+    hours_to_show: 24
+    grid_options: {columns: 12}
+    entities:
+    - entity: sensor.t9_thermostat_current_temperature
+      name: Temperature
+    - entity: sensor.t9_thermostat_current_humidity
+      name: Humidity

@@ -22,7 +22,7 @@ illustrative.
 - [Rotate a secret](rotate-a-secret.md) — 1Password on the laptop, values over ssh stdin, hashes inside the container, verify without printing.
 - [Komodo leak scan (count-only)](komodo-leak-scan.md) — repeat the 2026-10-31 Compose Config leak check against the Komodo DB; counts per collection, never values.
 - [Handle Renovate PRs](handle-renovate-prs.md) — dashboard, merge order, what recreates, NUT and Pi pull rules, known-gaps refresh.
-- [PostgreSQL major upgrade (16 → 18)](postgres-major-upgrade.md) — per-stack logical dump/restore for identity, jellystat and tandoor; the PG18 PGDATA gotcha; order, rollback, re-enabling the Renovate rule.
+- [PostgreSQL major upgrade (current major → next)](postgres-major-upgrade.md) — per-stack logical dump/restore for jellystat, tandoor, wger and identity (last: 18 → 19, 2026-12-02); PGDATA pin, dump with the target client, PowerSync steps, order, rollback, Renovate rules.
 - [Post-merge validation](post-merge-validation.md) — the reviewer's read-only checks and the table posted on every PR.
 - [linux-tools share](linux-tools-share.md) — `vmpool/linux-tools` NFS share on kdk-dkr-04 for portable build kits (thud): NAS create steps, mount, seed, verify, rollback.
 - [CAD library (laptop → NAS → offsite)](cad-library.md) — laptop `~/cad` → SMB `3d-prints` every 15 min, NAS snapshots, read-only NFS to kdk-dkr-04, nightly `3d-prints-*.tar.zst` offsite: hand steps, verify, restore, rollback.
