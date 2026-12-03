@@ -52,9 +52,11 @@ uv run --with pytest==8.4.2 python -m pytest scripts/tests/test_docs_checks.py s
 ```
 
 Image drift: write images in a service page's `Image`/`Images` row as backticked
-`repo:tag`; the tag must equal the one pinned in the page's stack (compose `image:` or
-Dockerfile `FROM`). A Renovate PR that bumps a documented image fails this check until
-the row is bumped in the same PR. On PRs (not Renovate's) a warning, never a failure,
+`repo:tag`, with the repo spelled exactly as the stack does (`docker.io/wger/server`, not
+`wger/server`); the tag must equal the one pinned in the page's stack (compose `image:`
+or Dockerfile `FROM`). Renovate bumps these rows itself (the `customManagers` entry in
+`renovate.json`) in the same branch as the compose bump, so its PRs stay green; a
+file-scoped `packageRules` entry that names a stack must also name its service page. On PRs (not Renovate's) a warning, never a failure,
 names any service page whose stack changed while its `updated:` did not
 (`scripts/docs-stack-updated-check.py BASE HEAD`).
 

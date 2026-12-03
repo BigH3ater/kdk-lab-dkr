@@ -23,7 +23,7 @@ Shared household recipe manager + weekly meal plan + pantry-aware shopping list 
 | Purpose | Recipes, meal plan, pantry-aware shopping list |
 | Host | [[kdk-dkr-dmz-01]] |
 | Endpoint | `https://recipes.kmkdp.com` (DMZ Traefik; router on `websecure,tunnel`, but public only once the owner adds the tunnel public hostname, see Publish to the internet below) |
-| Image | `ghcr.io/tandoorrecipes/recipes:2.7.8` (all-in-one: internal nginx :80 → gunicorn) + `postgres:19.0-alpine` (`tandoor-db`), both pinned in `stacks/tandoor/compose.yaml` |
+| Image | `ghcr.io/tandoorrecipes/recipes:2.7.8` (all-in-one: internal nginx :80 → gunicorn) + `docker.io/postgres:19.0-alpine` (`tandoor-db`), both pinned in `stacks/tandoor/compose.yaml` |
 | Deploy | Komodo stack `tandoor` (git-linked) |
 | Storage | Postgres `tandoor` in `/opt/kdk-lab/tandoor/postgres`; `staticfiles` + `mediafiles` local on disk |
 | Backup | Postgres is `pg_dump`ed nightly by `backup-dmz` (`tandoor-YYYY-MM-DD.sql.gz`, keeps 15, in `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/`); the live `tandoor/postgres` cluster dir is excluded from the rsync. `mediafiles` (uploaded images) rides the rsync offsite; `staticfiles` is excluded (regenerable). See [[backups]] |

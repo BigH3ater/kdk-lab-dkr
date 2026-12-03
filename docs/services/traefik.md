@@ -14,7 +14,7 @@ tags: [homelab/stack, tier/infra, status/live]
 
 Terminates TLS and host-routes every internal `*.kmkdp.com` service on kdk-dkr-01, gating most behind Authelia ForwardAuth.
 
-This is one of **three** Traefiks: this one (internal apps, `traefik:v3.8.0`), the DMZ one (`traefik:v3.8.0`) with the Cloudflare tunnel entrypoint and `strip-cf` ([[dmz-proxy]]), and the file-provider-only one on the Home Assistant Pi ([[kdk-dkr-02]], `stacks/home-assistant`, `traefik:v3.8.0`).
+This is one of **three** Traefiks: this one (internal apps), the DMZ one with the Cloudflare tunnel entrypoint and `strip-cf` ([[dmz-proxy]]), and the file-provider-only one on the Home Assistant Pi ([[kdk-dkr-02]], `stacks/home-assistant`); each pins its own tag (see the Image rows).
 
 **Related:** [[kdk-dkr-01]] · [[identity]] · [[dmz-proxy]]
 

@@ -10,8 +10,11 @@ Rules:
     so write images as `repo:tag` to have them checked. A row with no backticked
     image (searxng's "Images" row lists search engines) checks nothing.
   - Pinned tags: every `image:` line in stacks/<s>/compose*.y*ml plus every `FROM`
-    in stacks/<s>/**/Dockerfile* (so local builds' base images count). Repos are
-    normalised: `docker.io/`, `index.docker.io/` and `library/` are dropped.
+    in stacks/<s>/**/Dockerfile* (so local builds' base images count). The repo must
+    be spelled exactly as the compose file/Dockerfile does (`docker.io/wger/server`,
+    not `wger/server`): Renovate's custom manager for these rows (renovate.json)
+    puts a doc row in the same branch as the pin only when the depName is identical.
+    Another spelling of an image the page's stack pins is an error.
   - Stacks of a page: its `stack:` frontmatter (a comma list is the union of all
     listed stacks); with no `stack:` the page stem (stacks/<stem>/) if that exists.
     A page with neither has no stack: its tokens are compared with all stacks.
@@ -38,12 +41,15 @@ FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s]+)", re.I)
 
 
 def norm(repo: str) -> str:
-    for p in ("docker.io/", "index.docker.io/"):
+    return repo.lower()
+
+
+def loose(repo: str) -> str:
+    """Docker Hub spellings of one image compare equal: drop docker.io/ and library/."""
+    for p in ("docker.io/", "index.docker.io/", "library/"):
         if repo.startswith(p):
             repo = repo[len(p):]
-    if repo.startswith("library/"):
-        repo = repo[len("library/"):]
-    return repo.lower()
+    return repo
 
 
 def split_ref(ref: str):
@@ -131,6 +137,10 @@ def check(root: Path):
                 local[repo] |= tags
         rel = page.relative_to(root).as_posix()
         for n, repo, tag, tok in doc_refs(page):
+            other = [r for r in local if r != repo and loose(r) == loose(repo)]
+            if repo not in local and other:
+                problems.append(f"{rel}:{n}: `{tok}`: spell the repo as the stack does, `{other[0]}`")
+                continue
             pinned = local.get(repo) or everywhere.get(repo)
             if not pinned:
                 problems.append(f"{rel}:{n}: `{tok}` is not pinned in any stack")

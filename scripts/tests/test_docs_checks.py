@@ -40,11 +40,24 @@ def test_match_and_mismatch(tmp_path):
     write(tmp_path, {
         "stacks/proxy/compose.yaml": "services:\n  t:\n    image: traefik:v3.8.0@sha256:abc\n",
         "docs/services/ok.md": page("proxy", "| Image | `traefik:v3.8.0` (digest-pinned) |"),
-        "docs/services/old.md": page("proxy", "| Images | `docker.io/library/traefik:v3.7.19` |"),
+        "docs/services/old.md": page("proxy", "| Images | `traefik:v3.7.19` |"),
     })
     probs = drift.check(tmp_path)
     assert len(probs) == 1
     assert "old.md:9" in probs[0] and "traefik:v3.8.0" in probs[0]
+
+
+def test_spelling_must_match_stack(tmp_path):
+    # Renovate groups a doc row with the pin only when the depName is identical.
+    write(tmp_path, {
+        "stacks/tandoor/compose.yaml": "services:\n  db:\n    image: docker.io/postgres:19.0-alpine\n",
+        "stacks/wger/compose.yaml": "services:\n  db:\n    image: postgres:19.0-alpine\n",
+        "docs/services/tandoor.md": page("tandoor", "| Image | `postgres:19.0-alpine` |"),
+        "docs/services/wger.md": page("wger", "| Image | `postgres:19.0-alpine` |"),
+    })
+    probs = drift.check(tmp_path)
+    assert len(probs) == 1
+    assert "tandoor.md" in probs[0] and "`docker.io/postgres`" in probs[0]
 
 
 def test_multi_stack_union_and_dockerfile(tmp_path):
