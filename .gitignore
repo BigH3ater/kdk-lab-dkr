@@ -28,3 +28,7 @@ stacks/immich-albums/pushover.env
 stacks/insta360-flat/pushover.env
 # Immich config rendered by stacks/immich/render-config.sh (holds the OIDC client secret; host clone only)
 stacks/immich/config/
+# Personal trip data (docs/index.md, "Public repo: no personal data"): a trip's
+# places.tsv lives only on the NAS next to the raws. privacy-guard CI blocks it too.
+places.tsv
+*-places.tsv
