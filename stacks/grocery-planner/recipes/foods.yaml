@@ -39,7 +39,7 @@
 # recipe unit with no key stays listed as-is. See docs/runbooks/grocery-planner.md.
 rules:
   # ---- New Pi: weekly perishables ----
-  # Chicken breast and pork chops: the O'Connell farm freezer stock (owner
+  # Chicken breast and pork chops: O'Connell farm freezer stock (owner
   # 2026-11-01). 2 breasts / about 1.1 lb a pack; boneless chops 2 / about 1 lb a
   # pack. each_lb converts recipe counts ("3 chicken breasts") to pounds.
   - {match: chicken breast,     category: "OConnell/monthly: Freezer", pack_lb: 1.1, each_lb: 0.55}

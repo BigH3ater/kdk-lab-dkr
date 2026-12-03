@@ -1024,17 +1024,37 @@ def tasks_complete():
 
 
 
-# ---- Weather: Hometown 7-day strip (Open-Meteo, keyless) ------------------
-WX_URL = ("https://api.open-meteo.com/v1/forecast?latitude=0.0&longitude=0.0"
-          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-          ",precipitation_sum,wind_speed_10m_max,sunrise,sunset"
-          "&hourly=temperature_2m,precipitation_probability,weather_code"
-          "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch"
-          "&timezone=America%2FChicago&forecast_days=7")      # 7 days = 168 hourly rows
+# ---- Weather: home 7-day strip (Open-Meteo, keyless) ------------------------
+# The forecast point stays out of this public repo: WX_LATITUDE / WX_LONGITUDE
+# come from the op-injected .env (.env.tpl). Unset -> the feed fails closed and
+# the pages show "Forecast unavailable"; nothing else depends on it.
+WX_LATITUDE = os.environ.get("WX_LATITUDE", "").strip()
+WX_LONGITUDE = os.environ.get("WX_LONGITUDE", "").strip()
+WX_PARAMS = ("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+             ",precipitation_sum,wind_speed_10m_max,sunrise,sunset"
+             "&hourly=temperature_2m,precipitation_probability,weather_code"
+             "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch"
+             "&timezone=America%2FChicago&forecast_days=7")      # 7 days = 168 hourly rows
+
+
+def wx_url(lat: str = WX_LATITUDE, lon: str = WX_LONGITUDE) -> str | None:
+    """The Open-Meteo URL for the configured point, or None when unset/invalid."""
+    try:
+        la, lo = float(lat), float(lon)
+    except ValueError:
+        return None
+    if not (-90 <= la <= 90 and -180 <= lo <= 180):
+        return None
+    return f"https://api.open-meteo.com/v1/forecast?latitude={la}&longitude={lo}" + WX_PARAMS
+
+
+WX_URL = wx_url()
 
 
 def _wx_fetch() -> dict:
     """The full Open-Meteo forecast: {"daily": {...}, "hourly": {...}}."""
+    if not WX_URL:
+        raise RuntimeError("weather: WX_LATITUDE/WX_LONGITUDE unset")
     full = requests.get(WX_URL, timeout=15).json()
     if "daily" not in full:
         raise RuntimeError("open-meteo: no daily block")

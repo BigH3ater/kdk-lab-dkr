@@ -75,7 +75,7 @@ available: upstream removed the engine on 2026-07-30 because Reddit now requires
 authentication. Use `site:reddit.com` in a normal search.
 
 Shortcuts: start a query with `!` + the engine shortcut to ask only that engine,
-e.g. `!gh komodo`, `!wp hometown`, `!osm Nearby Town`, `!yt sourdough`.
+e.g. `!gh komodo`, `!wp sourdough starter`, `!osm public library`, `!yt sourdough`.
 
 ## Add or remove an engine
 
