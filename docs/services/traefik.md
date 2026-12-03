@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [cloudflare-dns-acme-hosts]
-updated: 2026-11-23
+updated: 2026-12-03
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -62,14 +62,14 @@ No dashboard. `blackbox-http-app` on [[kdk-mon-01]] probes routed hosts; alerts 
 
 ## Architecture
 
-Docker provider (label discovery on the `proxy` network, `exposedbydefault=false`) through a **read-only socket proxy**: Traefik reads the Docker API at `tcp://socket-proxy:2375` on the internal `sockproxy` network (no egress); the socket proxy (`traefik-socket-proxy`) is the stack's only `docker.sock` mount and allows GET/HEAD on containers, events, version and ping only (`POST=0`). Plus the file provider (`./dynamic`, watched). `web:80` redirects to `websecure:443`; `websecure` carries the `cf` resolver wildcard. `forwardauth@file` (in `dynamic/middlewares.yml`) forwards auth to `https://sso.kmkdp.com/api/authz/forward-auth` with `maxResponseBodySize` 1 MiB. Access log is JSON to stdout (headers dropped except `User-Agent`), shipped by Alloy to Loki (`{container="traefik"} | json`). **Access log policy:** query strings are dropped (`--accesslog.fields.queryparameters.defaultmode=drop`), so `RequestPath` is the path only; callers such as Seerr and Libreseerr pass API keys as `?apikey=`, and Traefik v3.7 cannot drop single parameters. Do not re-enable query parameters; a rule that needs a query value must read the app's own log instead.
+Docker provider (label discovery on the `proxy` network, `exposedbydefault=false`) through a **read-only socket proxy**: Traefik reads the Docker API at `tcp://socket-proxy:2375` on the internal `sockproxy` network (no egress); the socket proxy (`traefik-socket-proxy`) is the stack's only `docker.sock` mount and allows GET/HEAD on containers, events, version and ping only (`POST=0`). Plus the file provider (`./dynamic`, watched). `web:80` redirects to `websecure:443`; `websecure` carries the `cf` resolver wildcard. `forwardauth@file` (in `dynamic/middlewares.yml`) forwards auth to `https://sso.kmkdp.com/api/authz/forward-auth` with `maxResponseBodySize` 1 MiB. `admin-sources@file` (same file) is an `ipAllowList` of the admin source set (10.1.30.0/24, 100.64.0.0/10, 192.168.2.0/24, see [[security-alerts]]); it sets no `ipStrategy`, so it matches the TCP peer address, and `websecure` trusts no forwarded headers. Put it before `forwardauth@file` on a router. Access log is JSON to stdout (headers dropped except `User-Agent`), shipped by Alloy to Loki (`{container="traefik"} | json`). **Access log policy:** query strings are dropped (`--accesslog.fields.queryparameters.defaultmode=drop`), so `RequestPath` is the path only; callers such as Seerr and Libreseerr pass API keys as `?apikey=`, and Traefik v3.7 cannot drop single parameters. Do not re-enable query parameters; a rule that needs a query value must read the app's own log instead.
 
 ## Configuration
 
 | Path / setting | What it is |
 |---|---|
 | `stacks/proxy/compose.yaml` | Entrypoints, ACME resolver, provider config |
-| `stacks/proxy/dynamic/middlewares.yml` | `forwardauth@file` → Authelia |
+| `stacks/proxy/dynamic/middlewares.yml` | `forwardauth@file` → Authelia; `admin-sources@file` → admin source IP allowlist (Traefik 403 for anything else) |
 | `stacks/proxy/dynamic/grafana.yml` | `grafana.kmkdp.com` → `http://10.1.20.30:3000` (no ForwardAuth here: Grafana does its own Authelia OIDC login) |
 | `stacks/proxy/dynamic/alertmanager.yml` | `alertmanager.kmkdp.com` → `http://10.1.20.30:9093` behind `forwardauth` (2026-10-28, PR #85; DNS from `EXTRA` in dns-reconcile) |
 | Per-service labels | `traefik.http.routers.<name>.rule` + `.middlewares` |

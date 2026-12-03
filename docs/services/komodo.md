@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [komodo-db, komodo-passkey, komodo-jwt-secret, komodo-webhook-secret, komodo-admin, komodo-github-pat]
-updated: 2026-10-30
+updated: 2026-12-03
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -107,7 +107,7 @@ Core and periphery must track the same release line; pin both to `2.3.4`.
 | `komodo-passkey` | Core↔periphery auth | 🔴 never on live alone | must update every periphery host's passkey in the same change |
 | `komodo-webhook-secret` | GitHub webhook HMAC | 🟢 self-service | yes — update the GitHub webhook too |
 | `komodo-admin` | Local admin login | 🟢 self-service | yes |
-| `komodo-github-pat` | Komodo git account `BigH3ater` (clones the private `network-sre-learning` repo) | 🟡 external party | yes — new fine-grained PAT in GitHub → 1Password + Komodo git account, PullStack, then revoke the old one (rotated 2026-10-28; target: Contents **read-only** on the named repos, with an expiry) |
+| `komodo-github-pat` | Komodo git account `BigH3ater` (clones the private `network-sre-learning` and `obsidian-study-quest` repos; each must be in the fine-grained PAT's repo list) | 🟡 external party | yes — new fine-grained PAT in GitHub → 1Password + Komodo git account, PullStack, then revoke the old one (rotated 2026-10-28; target: Contents **read-only** on the named repos, with an expiry) |
 
 Rotate in 1P (`op item edit <item> --vault kdk-cluster ...`), then redeploy the stack so `op inject` re-renders `.env`.
 
