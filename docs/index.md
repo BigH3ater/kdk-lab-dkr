@@ -11,8 +11,12 @@ Security posture reports are kept in the Obsidian vault (`10.Homelab/Security/`)
 ## Public repo: no personal data
 
 Personal data (trip place names, `places.tsv` place/time lists, GPS tracks, photos with GPS
-EXIF, financial figures) stays in the vault or on the NAS, never in a commit, a PR or an
-issue. Use neutral placeholders in docs (`<YYYY-MM-place>`, "the first trip run").
+EXIF, financial figures, and anything that locates the household: town/city/state names,
+delivery routes, home coordinates, the public WAN address) stays in the vault or on the NAS,
+never in a commit, a PR or an issue. Use neutral placeholders in docs (`<YYYY-MM-place>`,
+"the first trip run", "home town", example coordinates `0.0, 0.0`). Code that needs a
+location reads it from the host: HA `!secret` keys in `/config/secrets.yaml`, or an
+op-injected `.env` variable (the kitchen forecast: `kdk-cluster/dashboard-forecast-point`).
 
 The `privacy-guard` workflow (`scripts/privacy-guard.py`) enforces it on every PR and push
 to `main`: private terms from the `PRIVATE_TERMS` Actions secret (whole word, any case, in

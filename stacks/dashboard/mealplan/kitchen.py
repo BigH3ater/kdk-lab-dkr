@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextvars
 import datetime
+import os
 import re
 
 from markupsafe import escape
@@ -331,6 +332,8 @@ def thaw_hint(rows: list[dict], tomorrow: datetime.date, today: datetime.date) -
 
 
 # ---- weather -------------------------------------------------------------------
+# Forecast page eyebrow; the place name comes from the op-injected .env (public repo).
+WX_LABEL = os.environ.get("WX_LABEL", "").strip() or "Home"
 _ICON = {
     "sun": '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/>',
     # a FILLED crescent plus a small star: the outline-only arc read as a
@@ -791,7 +794,7 @@ def forecast_page(fc: dict | None, now: datetime.datetime, asset_ver: str, back:
     return (head("Forecast", asset_ver, kiosk=True)
             + f"<body data-page='weather' data-home='{escape(back)}' class='kiosk sub'><div class='shell'>"
             f"<header class='subhdr'>{_back(back)}<div class='subtitle'>"
-            "<div class='eyebrow tan'>Tiffin · 7 days</div><h1>Forecast</h1></div></header>"
+            f"<div class='eyebrow tan'>{escape(WX_LABEL)} · 7 days</div><h1>Forecast</h1></div></header>"
             f"<div class='fc-scroll'>{body}</div></div></body></html>")
 
 
