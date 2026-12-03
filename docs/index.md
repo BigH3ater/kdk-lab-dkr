@@ -36,6 +36,32 @@ op item create --category 'Secure Note' --vault kdk-cluster --title privacy-guar
 op read 'op://kdk-cluster/privacy-guard-terms/notesPlain' | gh secret set PRIVATE_TERMS -R BigH3ater/kdk-lab-dkr
 ```
 
+## Docs checks
+
+The `docs-checks` workflow runs on every PR and push to `main`. Each check is a stdlib
+Python script; run the same commands from the repo root before pushing:
+
+```sh
+python3 scripts/mermaid-lint.py docs            # Mermaid labels that blank a diagram
+python3 scripts/docs-index-check.py docs        # every page listed by its index
+python3 scripts/docs-sudo-check.py docs         # host docker commands written with sudo
+python3 scripts/docs-wikilink-check.py docs     # no dead [[wikilinks]]
+python3 scripts/docs-frontmatter-check.py docs  # title:, updated: on services/hosts, status tag
+python3 scripts/docs-image-drift-check.py .     # Image rows match the stacks/ pins
+uv run --with pytest==8.4.2 python -m pytest scripts/tests/test_docs_checks.py scripts/tests/test_vault_lint.py
+```
+
+Image drift: write images in a service page's `Image`/`Images` row as backticked
+`repo:tag`; the tag must equal the one pinned in the page's stack (compose `image:` or
+Dockerfile `FROM`). A Renovate PR that bumps a documented image fails this check until
+the row is bumped in the same PR. On PRs (not Renovate's) a warning, never a failure,
+names any service page whose stack changed while its `updated:` did not
+(`scripts/docs-stack-updated-check.py BASE HEAD`).
+
+`scripts/vault-lint.py <vault>` lints the vault's homelab notes and prints counts only
+(`--json` for Loki). Its `--list` option prints note names: local terminal only, never
+in CI or logs.
+
 - [Network & addresses](network.md)
 - [Runbooks](runbooks/index.md) — deploy a hardened service, add an alert or a Loki rule, rotate a secret, Renovate PRs, post-merge validation, security alerts, DEE VM, Tdarr
 - Processes: [Komodo GitOps](komodo-gitops.md) · [Backups](backups.md)

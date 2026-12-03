@@ -12,7 +12,7 @@ vmid: none
 console: physical (Raspberry Pi 5); keyboard + HDMI
 standards: drifted
 secrets: []
-updated: 2026-10-30
+updated: 2026-12-03
 tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
@@ -90,7 +90,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://homeassistant.kmkdp.com/     # 
 
 ## Architecture
 
-Runs its own `traefik:v3.7.17` on `80/443` for the home-automation names, plus `homeassistant 2026.10.4`, `zigbee2mqtt 2.14.3` (frontend auth token), `node-red 5.0.9` (adminAuth, encrypted credentials), `mosquitto 2.0.22` (five containers; Dockge removed 2026-09-20). Periphery on `8120`. These names resolve to `10.1.30.21` (see [[network]]).
+Runs its own `traefik:v3.8.0` on `80/443` for the home-automation names, plus `home-assistant:2026.11.3`, `zigbee2mqtt:2.14.3` (frontend auth token), `node-red:5.0.10` (adminAuth, encrypted credentials), `eclipse-mosquitto:2.0.23` (five containers; Dockge removed 2026-09-20). Periphery on `8120`. These names resolve to `10.1.30.21` (see [[network]]).
 
 ### Storage map
 

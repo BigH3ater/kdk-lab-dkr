@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [komodo-db, komodo-passkey, komodo-jwt-secret, komodo-webhook-secret, komodo-admin, komodo-github-pat]
-updated: 2026-10-30
+updated: 2026-12-03
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -24,7 +24,7 @@ Deployment control plane and the lab's single pane of glass; every other stack i
 | Status | 🟢 Live — UI behind Authelia SSO, all servers green |
 | Host | [[kdk-dkr-01]] (10.1.20.20) |
 | Endpoint | `https://komodo.kmkdp.com` — Authelia SSO (`internal-users`, 2FA), then local login `kdkadmin` (1P `komodo-admin`); self-registration closed |
-| Images | core `2.3.4`, ferretdb `2.7.0`, postgres-documentdb `17-0.107.0-ferretdb-2.7.0` (pinned 2026-10-28; `deploy = false`, so a bump applies on the next manual Deploy) |
+| Images | `ghcr.io/moghtech/komodo-core:2.3.4`, `ghcr.io/ferretdb/ferretdb:2.7.0`, `ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0` (pinned 2026-10-28; `deploy = false`, so a bump applies on the next manual Deploy) |
 | Deploy | Komodo stack `komodo` (git-linked); Resource Sync reads `komodo/resources.toml` from main |
 | Storage | `/opt/kdk-lab/komodo/{postgres,ferretdb,syncs,backups}` on the VM disk |
 | Blast radius | No new deploys, redeploys, or drift-repair; running containers keep running |
