@@ -133,3 +133,42 @@ def test_raw_exif_block_fallback():
     data = b"\x00junk-container\x00" + jpeg(True)[2:]
     assert pg.has_gps(data)
     assert not pg.has_gps(b"\x00junk-container\x00" + jpeg(False)[2:])
+
+
+def test_term_in_path_is_masked_in_every_check(tmp_path, capsys, monkeypatch):
+    repo = make_repo(tmp_path, {
+        f"docs/{TERM}-places.tsv": f"20250101\t0900\t0915\t{TERM.lower()}-harbor\n",
+        f"img/{TERM.lower()}.jpg": jpeg(True),
+        f"stacks/x/insta360-upload/{TERM}/a.txt": "x\n",
+    })
+    monkeypatch.setenv("PRIVATE_TERMS", TERM)
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "private terms: FAIL" in out
+    assert "paths: FAIL 2" in out
+    assert "image GPS: FAIL 1" in out
+    assert ": forbidden file type" in out and ": raw trip upload path" in out
+    assert TERM.lower() not in out.lower()
+
+
+def test_crash_prints_type_only(tmp_path, capsys, monkeypatch):
+    repo = make_repo(tmp_path, {"ok.md": "fine\n"})
+
+    def boom(*_a):
+        raise ValueError(f"/secret/{TERM}/path")
+
+    monkeypatch.setattr(pg, "check_paths", boom)
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "paths: crashed (ValueError)" in out
+    assert "image GPS: ok" in out
+    assert TERM.lower() not in out.lower()
+
+
+def test_term_in_binary_file(tmp_path, capsys, monkeypatch):
+    repo = make_repo(tmp_path, {"blob.bin": b"x\0" + TERM.encode() + b"\0y", "ok.md": "fine\n"})
+    monkeypatch.setenv("PRIVATE_TERMS", TERM)
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "blob.bin (binary): private term #1" in out
+    assert TERM.lower() not in out.lower()

@@ -96,7 +96,7 @@ reference; the maths and the ffmpeg/PhotoCraft arguments are unchanged):
    (anything else, `.insv`/`.lrv` video included, is ignored; files not named
    `IMG_<date>_<time>_<nn>_<seq>` are logged and skipped).
 2. **Output folder** = `<YYYY-MM of the earliest capture>-<trip lowercased, runs of
-   non-alphanumerics → '-'>` (`Trip` → `2025-08-trip`).
+   non-alphanumerics → '-'>` (`Trip` → `2025-01-trip`).
 3. **Bursts**: 3 or more captures sharing `IMG_<date>_<time>` (same second) keep only the
    lowest sequence number; a pair in the same second is two shots and both are kept.
    **Fresh raws** (ctime under 15 min: SMB copies keep the camera mtime, so ctime is the

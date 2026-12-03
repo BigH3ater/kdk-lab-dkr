@@ -19,11 +19,11 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 SRC=$T/src; DATA=$T/data; DEST=$T/remote; MI=$T/mountinfo
 mkdir -p "$SRC/immich/library/jmack/2026/2026-11-16" "$SRC/immich/upload" \
-  "$SRC/immich/profile" "$SRC/insta360-flat/2025-08-trip" "$DATA" "$DEST"
+  "$SRC/immich/profile" "$SRC/insta360-flat/2025-01-trip" "$DATA" "$DEST"
 echo immich > "$SRC/immich/library/.immich"
 for i in 1 2 3 4 5 6 7 8 9 10; do
   echo "photo $i" > "$SRC/immich/library/jmack/2026/2026-11-16/IMG_$i.jpg"
-  echo "trip $i" > "$SRC/insta360-flat/2025-08-trip/I360_$i.jpg"
+  echo "trip $i" > "$SRC/insta360-flat/2025-01-trip/I360_$i.jpg"
 done
 echo marker > "$SRC/immich/upload/.immich"; echo marker > "$SRC/immich/profile/.immich"
 
@@ -56,16 +56,16 @@ seed=$(st seed_start)
 
 # 1b. insta360-flat worker mid-write: its .<name>.jpg.part is never shipped; the
 #     finished file (renamed into place) goes on the next run.
-P="$SRC/insta360-flat/2025-08-trip/.I360_11.jpg.part"; echo half > "$P"; run env
-[ ! -e "$DEST/insta360-flat/2025-08-trip/.I360_11.jpg.part" ] && [ "$(cnt insta360-flat)" = 10 ] || fail "part: .part file shipped"
-mv "$P" "$SRC/insta360-flat/2025-08-trip/I360_11.jpg"; run env
-[ -f "$DEST/insta360-flat/2025-08-trip/I360_11.jpg" ] && [ "$(st rc)" = 0 ] || fail "part: renamed file not shipped"
-rm "$SRC/insta360-flat/2025-08-trip/I360_11.jpg"; run env
+P="$SRC/insta360-flat/2025-01-trip/.I360_11.jpg.part"; echo half > "$P"; run env
+[ ! -e "$DEST/insta360-flat/2025-01-trip/.I360_11.jpg.part" ] && [ "$(cnt insta360-flat)" = 10 ] || fail "part: .part file shipped"
+mv "$P" "$SRC/insta360-flat/2025-01-trip/I360_11.jpg"; run env
+[ -f "$DEST/insta360-flat/2025-01-trip/I360_11.jpg" ] && [ "$(st rc)" = 0 ] || fail "part: renamed file not shipped"
+rm "$SRC/insta360-flat/2025-01-trip/I360_11.jpg"; run env
 [ "$(cnt insta360-flat)" = 10 ] || fail "part: cleanup"
 ok "worker .part file skipped; the renamed still uploads on the next run"
 
 # 2. a real delete propagates (1 of 10, under --max-delete).
-rm "$SRC/insta360-flat/2025-08-trip/I360_10.jpg"; run env
+rm "$SRC/insta360-flat/2025-01-trip/I360_10.jpg"; run env
 [ "$(cnt insta360-flat)" = 9 ] && [ "$(st rc)" = 0 ] || fail "delete: insta=$(cnt insta360-flat) rc=$(st rc)"
 [ "$(st seed_start)" = "$seed" ] || fail "seed_start not carried"
 ok "single delete propagates, seed_start carried forward"
@@ -98,7 +98,7 @@ ok "PHOTOS_ALLOW_SHRINK=1: accepted, the deletes propagate"
 mv "$T/lib-away/"* "$SRC/immich/library/"; run env   # back to 13
 
 # 7. --max-delete: 4 deletes with a cap of 2 -> rclone exit 7, at most 2 deleted.
-for i in 1 2 3 4; do rm "$SRC/insta360-flat/2025-08-trip/I360_$i.jpg"; done
+for i in 1 2 3 4; do rm "$SRC/insta360-flat/2025-01-trip/I360_$i.jpg"; done
 run env PHOTOS_MAX_DELETE=2 PHOTOS_MAX_PASSES=3
 [ "$(st rc)" = 7 ] && [ "$(st passes)" = 1 ] || fail "max-delete: rc=$(st rc) passes=$(st passes)"
 [ "$(cnt insta360-flat)" -ge 7 ] || fail "max-delete: deleted more than 2 ($(cnt insta360-flat) left)"
@@ -146,23 +146,23 @@ EOF
 chmod +x "$T/bin/rclone"
 fake() { rm -f "$T/calls"; plan=$1; shift; run env PATH="$T/bin:$PATH" FAKE_PLAN="$plan" "$@"; }
 mi nfs4 nfs4; run env; lo=$(st last_ok)   # back in sync
-rm "$SRC/insta360-flat/2025-08-trip/I360_9.jpg"   # one pending delete
+rm "$SRC/insta360-flat/2025-01-trip/I360_9.jpg"   # one pending delete
 
 # 10. a pass crashes -> the next pass runs and finishes the sync; rc=0.
 sleep 1; fake panic,real PHOTOS_MAX_PASSES=3
 [ "$(st rc)" = 0 ] && [ "$(st passes)" = 2 ] && [ "$(st crashes)" = 1 ] || fail "panic then ok: rc=$(st rc) passes=$(st passes) crashes=$(st crashes)"
 grep -q '^photos pass 1: remote=proton rclone exit=91 secs=[0-9]* raw_exit=2 crash=panic$' "$T/out" || fail "panic: pass line"
 grep -q '^panic: runtime error' "$T/out" || fail "panic: rclone output not streamed to the log"
-[ ! -e "$DEST/insta360-flat/2025-08-trip/I360_9.jpg" ] && [ "$(st last_ok)" -gt "$lo" ] || fail "panic then ok: pass 2 did not sync"
+[ ! -e "$DEST/insta360-flat/2025-01-trip/I360_9.jpg" ] && [ "$(st last_ok)" -gt "$lo" ] || fail "panic then ok: pass 2 did not sync"
 ok "pass 1 crashed (panic, exit 2): logged as exit=91 crash=panic, pass 2 resumed and synced, rc=0"
-lo=$(st last_ok); echo "trip 9" > "$SRC/insta360-flat/2025-08-trip/I360_9.jpg"
+lo=$(st last_ok); echo "trip 9" > "$SRC/insta360-flat/2025-01-trip/I360_9.jpg"
 
 # 11. every pass crashes -> rc=91 (verify: seeding / not-synced path), last_ok kept,
 #     nothing shipped.
 fake panic,panic PHOTOS_MAX_PASSES=2
 [ "$(st rc)" = 91 ] && [ "$(st passes)" = 2 ] && [ "$(st crashes)" = 2 ] || fail "all panic: rc=$(st rc) passes=$(st passes) crashes=$(st crashes)"
 [ "$(st last_ok)" = "$lo" ] || fail "all panic: last_ok moved"
-[ ! -e "$DEST/insta360-flat/2025-08-trip/I360_9.jpg" ] || fail "all panic: fake rclone shipped a file"
+[ ! -e "$DEST/insta360-flat/2025-01-trip/I360_9.jpg" ] || fail "all panic: fake rclone shipped a file"
 grep -q '^photos rclone exit=91 remote=proton passes=2 .* crashes=2$' "$T/out" || fail "all panic: final line"
 ok "every pass crashed: rc=91 passes=2 crashes=2, last_ok unchanged"
 
@@ -195,7 +195,7 @@ dec() {
   RCLONE_CONFIG_R_PASSWORD2=$(printf %s "$TSALT" | rclone obscure -) rclone --config "" "$@"
 }
 dcnt() { dec lsf -R --files-only "r:photos/$1" 2>/dev/null | wc -l | tr -d ' '; }
-INSTA=$SRC/insta360-flat/2025-08-trip
+INSTA=$SRC/insta360-flat/2025-01-trip
 
 # 13. both remotes: Proton as before, B2 gets the photos + the Immich dumps only,
 #     encrypted names, and a restore from password + salt matches byte for byte.
@@ -207,7 +207,7 @@ mi nfs4 nfs4; run2 env
 [ "$(dec lsf r:immich-db | tr '\n' ' ')" = "immich-2026-11-17.sql.gz immich-2026-11-18.sql.gz " ] || fail "b2 db: $(dec lsf r:immich-db | tr '\n' ' ')"
 [ -z "$(find "$B2U" \( -name '*.jpg' -o -name '*.gz' -o -name 'photos' -o -name 'immich*' -o -name 'insta360*' \) -print)" ] || fail "b2: plaintext names in the bucket"
 f=$(find "$INSTA" -type f -name '*.jpg' | head -1); g=$SRC/immich/library/jmack/2026/2026-11-16/IMG_3.jpg
-[ "$(dec cat "r:photos/insta360-flat/2025-08-trip/${f##*/}" | sha256sum)" = "$(sha256sum < "$f")" ] \
+[ "$(dec cat "r:photos/insta360-flat/2025-01-trip/${f##*/}" | sha256sum)" = "$(sha256sum < "$f")" ] \
   && [ "$(dec cat r:photos/immich/library/jmack/2026/2026-11-16/IMG_3.jpg | sha256sum)" = "$(sha256sum < "$g")" ] \
   && [ "$(dec cat r:immich-db/immich-2026-11-18.sql.gz | sha256sum)" = "$(sha256sum < "$DB/immich-2026-11-18.sql.gz")" ] || fail "b2 restore: sha256 differs"
 grep -q '^photos db: remote=b2 rclone exit=0 files=2 secs=[0-9]* guard=ok$' "$T/out" || fail "b2: db log line"
@@ -241,8 +241,8 @@ ok "b2-rclone.sh restores the same bytes from b2.env and from 1Password (--op); 
 echo "trip 12" > "$INSTA/I360_12.jpg"
 fake2 usage,real,real
 [ "$(st rc)" = 2 ] && [ "$(st2 rc)" = 0 ] && [ "$(st2 db_rc)" = 0 ] || fail "proton fails: proton rc=$(st rc) b2 rc=$(st2 rc) db_rc=$(st2 db_rc)"
-dec lsf r:photos/insta360-flat/2025-08-trip/I360_12.jpg | grep -q . || fail "proton fails: b2 did not get the new still"
-[ ! -e "$DEST/insta360-flat/2025-08-trip/I360_12.jpg" ] || fail "proton fails: proton got it anyway?"
+dec lsf r:photos/insta360-flat/2025-01-trip/I360_12.jpg | grep -q . || fail "proton fails: b2 did not get the new still"
+[ ! -e "$DEST/insta360-flat/2025-01-trip/I360_12.jpg" ] || fail "proton fails: proton got it anyway?"
 grep -q "^call=1 dest=$DEST cfg=\[$T/no-such-rclone.conf\] b2env=0$" "$T/calls.log" || fail "proton call env: $(cat "$T/calls.log")"
 grep -q '^call=2 dest=b2photoscrypt:immich-db cfg=\[\] b2env=1[0-9]$' "$T/calls.log" && grep -q '^call=3 dest=b2photoscrypt:photos cfg=\[\] b2env=1[0-9]$' "$T/calls.log" \
   || fail "b2 call env: $(cat "$T/calls.log")"
@@ -259,14 +259,14 @@ ok "Proton usage error (rc=2): B2 still synced (DB + photos, rc=0); Proton's rcl
 
 # 15. B2 fails (every call crashes), Proton is unaffected and in sync.
 lo2=$(st2 last_ok); fake2 real,panic,panic
-[ "$(st rc)" = 0 ] && [ -e "$DEST/insta360-flat/2025-08-trip/I360_12.jpg" ] || fail "b2 fails: proton rc=$(st rc)"
+[ "$(st rc)" = 0 ] && [ -e "$DEST/insta360-flat/2025-01-trip/I360_12.jpg" ] || fail "b2 fails: proton rc=$(st rc)"
 [ "$(st2 rc)" = 91 ] && [ "$(st2 crashes)" = 1 ] && [ "$(st2 db_rc)" = 91 ] && [ "$(st2 last_ok)" = "$lo2" ] || fail "b2 fails: rc=$(st2 rc) crashes=$(st2 crashes) db_rc=$(st2 db_rc)"
 ok "B2 crashes (DB + photos rc=91): Proton synced (rc=0), B2 last_ok unchanged"
 
 # 16. Order does not matter: B2 first and broken, Proton after it still syncs.
 echo "trip 13" > "$INSTA/I360_13.jpg"
 fake2 usage,usage,real PHOTOS_REMOTES="b2 proton"
-[ "$(st2 rc)" = 2 ] && [ "$(st2 db_rc)" = 2 ] && [ "$(st rc)" = 0 ] && [ -e "$DEST/insta360-flat/2025-08-trip/I360_13.jpg" ] \
+[ "$(st2 rc)" = 2 ] && [ "$(st2 db_rc)" = 2 ] && [ "$(st rc)" = 0 ] && [ -e "$DEST/insta360-flat/2025-01-trip/I360_13.jpg" ] \
   || fail "b2 first: b2 rc=$(st2 rc) db_rc=$(st2 db_rc) proton rc=$(st rc)"
 ok "B2 first with usage errors (rc=2): Proton after it still synced"
 run2 env; [ "$(st2 rc)" = 0 ] || fail "b2 recover: rc=$(st2 rc)"
@@ -274,9 +274,9 @@ run2 env; [ "$(st2 rc)" = 0 ] || fail "b2 recover: rc=$(st2 rc)"
 # 17. not configured: no b2.env, then an empty field -> rc=92, Proton untouched.
 rm "$INSTA/I360_13.jpg"; run2 env PHOTOS_B2_ENV="$T/no-such-b2.env"
 [ "$(st2 rc)" = 92 ] && [ "$(st2 db_guard)" = not-configured ] && [ "$(st2 passes)" = 0 ] || fail "no env: b2 rc=$(st2 rc) db_guard=$(st2 db_guard)"
-[ "$(st rc)" = 0 ] && [ ! -e "$DEST/insta360-flat/2025-08-trip/I360_13.jpg" ] || fail "no env: proton rc=$(st rc)"
+[ "$(st rc)" = 0 ] && [ ! -e "$DEST/insta360-flat/2025-01-trip/I360_13.jpg" ] || fail "no env: proton rc=$(st rc)"
 grep -q '^photos: b2 not configured (no-env-file), skipped' "$T/out" || fail "no env: log line"
-dec lsf r:photos/insta360-flat/2025-08-trip/I360_13.jpg | grep -q . || fail "no env: b2 copy changed"
+dec lsf r:photos/insta360-flat/2025-01-trip/I360_13.jpg | grep -q . || fail "no env: b2 copy changed"
 grep -v '^PHOTOS_B2_CRYPT_SALT=' "$T/b2.env" > "$T/b2-nosalt.env"; run2 env PHOTOS_B2_ENV="$T/b2-nosalt.env"
 [ "$(st2 rc)" = 92 ] && grep -q 'b2 not configured (empty-PHOTOS_B2_CRYPT_SALT)' "$T/out" || fail "no salt: b2 rc=$(st2 rc)"
 ok "b2.env missing or a field empty: b2 rc=92 (not configured), nothing touched on B2, Proton rc=0"
@@ -304,6 +304,6 @@ ok "dump rotation: B2 immich-db follows the 15-kept folder (old dump hidden on r
 cp "$DATA/.photos-status-b2" "$T/st2.before"; cp "$DATA/.photos-status-proton" "$T/st.before"
 echo "trip 14" > "$INSTA/I360_14.jpg"; run2 env PHOTOS_DRY_RUN=1
 cmp -s "$DATA/.photos-status-b2" "$T/st2.before" && cmp -s "$DATA/.photos-status-proton" "$T/st.before" || fail "b2 dry run wrote a status"
-! dec lsf r:photos/insta360-flat/2025-08-trip/I360_14.jpg 2>/dev/null | grep -q . || fail "b2 dry run uploaded"
+! dec lsf r:photos/insta360-flat/2025-01-trip/I360_14.jpg 2>/dev/null | grep -q . || fail "b2 dry run uploaded"
 ok "dry run with both remotes: no status written, nothing uploaded to B2"
 echo "all guard tests passed"

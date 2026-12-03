@@ -7,7 +7,8 @@ Three checks over the tracked tree (git ls-files):
    secret; the list is never committed). Case-insensitive whole-word match over every
    tracked text file and path, plus commit messages (git log BASE_SHA..HEAD_SHA) and the
    PR title/body (env PR_TITLE / PR_BODY). A hit prints only "<where>:<line>: private
-   term #<n>" -- never the term or the line, because CI logs are public.
+   term #<n>" -- never the term or the line, because CI logs are public. A file whose
+   path holds a term is named "tracked path #<n>" (git ls-files order) in every message.
    PRIVATE_TERMS empty/unset -> warning, check skipped, not a failure.
 2. Paths: no places.tsv, *-places.tsv, *.gpx, *.kml, *.kmz, and nothing under a path
    containing insta360-upload/ outside docs/.
@@ -87,38 +88,55 @@ def commit_messages(root: Path) -> list[tuple[str, str]]:
     return msgs
 
 
-def check_terms(root: Path, files: list[str]) -> list[str]:
+def label(n: int, rel: str, masked: set[int]) -> str:
+    """A tracked file's name for the log: its position when the path holds a term."""
+    return f"tracked path #{n}" if n in masked else rel
+
+
+def check_terms(root: Path, files: list[str]) -> tuple[list[str], set[int]]:
+    """Return (findings, positions of files whose path holds a term)."""
     terms = load_terms(os.environ.get("PRIVATE_TERMS"))
     if not terms:
         print("::warning::privacy-guard: PRIVATE_TERMS is empty or unset; term check skipped")
-        return []
+        return [], set()
     pats = term_patterns(terms)
-    hits = []
+    hits: list[str] = []
+    masked: set[int] = set()
     for n, rel in enumerate(files, 1):
-        # The path itself holds the term: name it by position, never by text.
-        hits += [h.replace(":1:", "", 1) for h in scan_text(f"tracked path #{n} (git ls-files order)", rel, pats)]
+        for idx, pat in enumerate(pats, 1):
+            if pat.search(rel):
+                masked.add(n)
+                hits.append(f"tracked path #{n}: private term #{idx}")
+    for n, rel in enumerate(files, 1):
         p = root / rel
         if p.is_symlink() or not p.is_file():
             continue
         data = p.read_bytes()
         if b"\0" in data[:8192]:
-            continue  # binary
-        hits += scan_text(rel, data.decode("utf-8", "replace"), pats)
+            # Binary (PDF text, XMP/EXIF strings in images): no line numbers.
+            text = data.decode("latin-1")
+            hits += [
+                f"{label(n, rel, masked)} (binary): private term #{idx}"
+                for idx, pat in enumerate(pats, 1)
+                if pat.search(text)
+            ]
+            continue
+        hits += scan_text(label(n, rel, masked), data.decode("utf-8", "replace"), pats)
     for where, body in commit_messages(root):
         hits += scan_text(where, body, pats)
     for env, where in (("PR_TITLE", "PR title"), ("PR_BODY", "PR body")):
         hits += scan_text(where, os.environ.get(env, ""), pats)
-    return hits
+    return hits, masked
 
 
-def check_paths(files: list[str]) -> list[str]:
+def check_paths(files: list[str], masked: set[int]) -> list[str]:
     bad = []
-    for rel in files:
+    for n, rel in enumerate(files, 1):
         name = rel.rsplit("/", 1)[-1].lower()
         if any(fnmatch.fnmatchcase(name, pat) for pat in FORBIDDEN_NAMES):
-            bad.append(f"{rel}: forbidden file type (trip places / GPS track)")
+            bad.append(f"{label(n, rel, masked)}: forbidden file type (trip places / GPS track)")
         elif "insta360-upload/" in rel and not rel.startswith("docs/"):
-            bad.append(f"{rel}: raw trip upload path")
+            bad.append(f"{label(n, rel, masked)}: raw trip upload path")
     return bad
 
 
@@ -150,35 +168,63 @@ def has_gps(data: bytes) -> bool:
         return True
 
 
-def check_images(root: Path, files: list[str]) -> list[str]:
+def check_images(root: Path, files: list[str], masked: set[int]) -> list[str]:
     bad = []
-    for rel in files:
+    for n, rel in enumerate(files, 1):
         if Path(rel).suffix.lower() not in IMAGE_EXT:
             continue
         p = root / rel
         if p.is_file() and has_gps(p.read_bytes()):
-            bad.append(f"{rel}: image carries GPS EXIF (strip it: exiftool -gps:all= <file>)")
+            bad.append(
+                f"{label(n, rel, masked)}: image carries GPS EXIF (strip it: exiftool -gps:all= <file>)"
+            )
     return bad
+
+
+def report(name: str, findings: list[str]) -> bool:
+    for f in findings:
+        print(f"::error::{f}", flush=True)
+    print(f"privacy-guard {name}: {'FAIL ' + str(len(findings)) if findings else 'ok'}", flush=True)
+    return bool(findings)
+
+
+def crashed(name: str, exc: Exception) -> bool:
+    # Exception type only: a message or traceback can carry a path or a matched line.
+    print(f"::error::privacy-guard {name}: crashed ({type(exc).__name__})", flush=True)
+    return True
+
+
+def run(root: Path) -> int:
+    files = tracked_files(root)
+    failed = False
+    masked: set[int] = set()
+    try:
+        hits, masked = check_terms(root, files)
+        failed |= report("private terms", hits)
+    except Exception as exc:  # noqa: BLE001 -- never let a traceback reach the log
+        failed |= crashed("private terms", exc)
+        # Unknown which paths hold a term: mask every path in later messages.
+        masked = set(range(1, len(files) + 1))
+    for name, check in (
+        ("paths", lambda: check_paths(files, masked)),
+        ("image GPS", lambda: check_images(root, files, masked)),
+    ):
+        try:
+            failed |= report(name, check())
+        except Exception as exc:  # noqa: BLE001
+            failed |= crashed(name, exc)
+    return 1 if failed else 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=".", help="git checkout to scan (default: .)")
     args = ap.parse_args(argv)
-    root = Path(args.root).resolve()
-    files = tracked_files(root)
-
-    failed = False
-    for name, findings in (
-        ("private terms", check_terms(root, files)),
-        ("paths", check_paths(files)),
-        ("image GPS", check_images(root, files)),
-    ):
-        for f in findings:
-            print(f"::error::{f}")
-        print(f"privacy-guard {name}: {'FAIL ' + str(len(findings)) if findings else 'ok'}")
-        failed |= bool(findings)
-    return 1 if failed else 0
+    try:
+        return run(Path(args.root).resolve())
+    except Exception as exc:  # noqa: BLE001
+        crashed("setup", exc)
+        return 1
 
 
 if __name__ == "__main__":
