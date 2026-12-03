@@ -1,6 +1,6 @@
 ---
 title: Test the printer heater watchdog (P1S, Panda Breath, EIBOS)
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Test the printer heater watchdog
@@ -20,7 +20,8 @@ only costs print time. A heater left on is not acceptable.
 
 All of these must be true:
 
-1. ha-bambulab is installed (LAN mode). Both Zigbee plugs are paired with
+1. ha-bambulab is installed (HA Marketplace; cloud login + direct local MQTT,
+   wired 2026-11-30). Both Zigbee plugs are paired with
    `power_on_behavior: off` and zigbee2mqtt **availability** on, so a plug that
    stops answering goes `unavailable`. The smoke alarm is paired.
 2. The adapter edit is deployed (every `# SET AFTER PAIRING:` line in
@@ -28,7 +29,9 @@ All of these must be true:
    first deploy of the package.
 3. On the **3D Printer** page (`/home-controls/printer`), *Sources without data*
    reads **0**. Before PR 2 it reads **3**: the Panda chamber temp, the sensor
-   fault and drying have no data yet. Then skip the tests marked *(PR 2)*.
+   fault and drying have no data yet. Then skip the tests marked *(PR 2)*. With
+   only the printer wired (no plugs or smoke alarm yet) it reads **8** (9 if Total Usage is still unavailable): do
+   not start the tests then.
 4. Settings → Automations: every `P1S …` automation is enabled.
 5. Before PR 2 only: for every test that needs the Panda on, turn on **Panda without
    telemetry (attended)** on the page and stay with the printer.
@@ -142,20 +145,16 @@ longer than a device's report interval.
 
 ## R6: EIBOS independent watchdog
 
-1. **Printer lost:** turn the EIBOS plug on by hand, so it draws more than 30 W
-   (ha-bambulab may switch it off again if the AMS is dry: then set its humidity
-   threshold below the current AMS humidity for the test). Set
+1. **Printer lost:** turn the EIBOS plug on by hand and start a drying cycle on the
+   EIBOS, so it draws more than 30 W. Set
    `p1s_data_lost_minutes` to **1**. Block the P1S in UniFi. About 1 min after the
    printer shows offline: R6, EIBOS off. Unblock the P1S.
 2. **Plug not reporting:** as in R4 step 4, with the EIBOS plug: R6 "EIBOS plug not reporting".
 3. **12 h cap:** EIBOS plug on, then set `input_datetime.p1s_eibos_off_since` to 14
    hours ago and `input_datetime.p1s_eibos_on_since` to 13 hours ago (as in R5 step 2). Within 1 min: R6 "cap 12 h", EIBOS off and *EIBOS trip
-   latched* on. Turn the EIBOS on by hand (or let ha-bambulab do it): it goes off
-   again, with one "switched off again" page (not one per round). While the EIBOS is
-   latched, switch ha-bambulab's External AMS heater control off. Reset trips, then
-   switch it back on.
-4. Set `p1s_data_lost_minutes` back to 5. Put the ha-bambulab External AMS heater
-   settings back: humidity thresholds, **55 °C** temperature cutoff, max runtime.
+   latched* on. Turn the EIBOS plug on by hand: it goes off again, with one
+   "switched off again" page (not one per round). Reset trips.
+4. Set `p1s_data_lost_minutes` back to 5.
 
 ## R7: smoke alarm
 
@@ -198,22 +197,25 @@ longer than a device's report interval.
 3. Tap **Enable watchdog**. R5 "on for 15.x h (cap 14 h)" trips at once, which shows
    that the clock survived the restart.
 
-## Counters, maintenance and desiccant
+## Counters and maintenance
 
 1. During any short real print, *Print hours* rises (about 0.02 h per minute).
    While the Panda draws power, *Panda heater hours* rises too.
 2. Tap a maintenance task (e.g. *Firmware + notes*) and confirm. It shows OK, and
    its summary reads "0.0 / 30 d". For an hour-based task, `hours_at_service` now
    equals the counter.
-3. Desiccant: set `input_number.p1s_ams_humidity_minutes` to **1** and
-   `p1s_ams_humidity_limit` below the current *AMS humidity*. Within about 1 min
-   *AMS desiccant* is due, and a passive "AMS desiccant" note arrives.
+3. Desiccant (time-based, 60 days): first set
+   `input_datetime.p1s_ams_desiccant_last_done` to two days ago (so the step works
+   even if the task was marked done in the last 24 h), then set
+   `input_number.p1s_ams_desiccant_every_d` to **1** (0 means no limit). *AMS
+   desiccant* turns due at once. Tap it and confirm: it shows OK with "0.0 / 1 d".
+   No phone note is sent for maintenance.
 
 ## Finish
 
 1. **Restart HA** (Settings → System → Restart). Every `p1s_*` limit returns to the
    repo value. Spot-check `p1s_panda_max_temp` 65, `p1s_idle_minutes` 20,
-   `p1s_data_lost_minutes` 5, `p1s_overrun_minutes` 60 and `p1s_ams_humidity_minutes` 360.
+   `p1s_data_lost_minutes` 5, `p1s_overrun_minutes` 60 and `p1s_ams_desiccant_every_d` 60.
 2. Check that **Watchdog enabled** is still on after the restart (it is restored),
    that both *trip latched* tiles are off (Reset trips if not), and that *Panda
    without telemetry* is off.

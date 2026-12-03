@@ -5,7 +5,7 @@ stack: home-assistant
 tier: apps
 status: live
 storage: yes
-secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals, bambu-p1s-access-code]
+secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals]
 updated: 2026-12-03
 tags: [homelab/stack, tier/apps, status/live]
 ---
@@ -40,7 +40,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | Login | **Authelia OIDC** (`hass-oidc-auth` custom component, client `homeassistant`, Authelia policy `ha_access` = LLDAP group **`ha-users`** with 2FA; `ha-admins` → HA admin role); local login kept as fallback (usernames `jmack`/`rach`) |
 | Theme | **Kodiak** (INK GROUND dark, `config/themes/kodiak.yaml`), a dark-only `modes:` theme set as backend default on start; carries the MD3 / `ha-color-*` tokens the 2026.4+ frontend uses (see [Theme tokens after 2026.4](#theme-tokens-after-20264)) |
 | Dashboards | **Home** (iOS-Home-style rooms, sections+tile; second view **3D Printer**), **Roborock**, **Homelab**, **Dashboard Demo** (admin) — YAML-mode, registered in `config/packages/lovelace.yaml` (since the dash-demo PR; before that in the host `configuration.yaml`). Storage dashboards (Bambu, Map) and resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS) |
-| 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, not wired yet — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
+| 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, printer wired 2026-11-30 (plugs, smoke alarm, Panda not yet) — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
 | Home controls | per-room sections: blinds (Zigbee covers), theater lights (+group), T9 thermostat, ceiling fan, outlets, Bosch dishwasher, HomePods/Apple TVs |
 | Homelab telemetry | REST sensors pulling [[observability]] Prometheus (`10.1.20.30:9090`): iDRAC fans/temps/power + per-host CPU/mem/uptime, plus the [[nut]] UPS |
 | Roborock | fully local vacuum — live map (tap-to-clean), per-room buttons, routines, per-room last-cleaned stamps, next-run; automation in Node-RED |
@@ -57,7 +57,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
   Garage, Vacuum), tile cards with features, emulating the iOS Home app.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
 - **Roborock** (`/roborock-vac`) — sections *Current status*, *Rooms*, *Mop run*,
-  *Alerts*, *Maintenance*, plus the **Map** tab (HACS
+  *Alerts*, *Maintenance*, plus the **Map** tab (Marketplace
   `lovelace-xiaomi-vacuum-map-card`, manual calibration — do not re-derive;
   rooms numbered by segment id with a Key card below). See
   [Roborock dashboard](#roborock-dashboard-2026-11-04).
@@ -523,9 +523,28 @@ Series X** AMS dryer, each on a Zigbee power-metering plug (zigbee2mqtt,
 path does not depend on the heater it protects. A Panda that stops reporting
 still gets switched off.
 
-**State on 2026-11-29 (PR 1):** the package is in git, but nothing is paired. Every
-source is a placeholder, so every adapter reads `unknown`, the watchdog is off, and
-no rule sensor can turn on.
+**State on 2026-11-30:** ha-bambulab is installed (HA Marketplace) and the P1S is
+added; the four printer adapters (print status, online, HMS errors, total usage)
+point at its real entities. The plugs, the smoke alarm and the Panda (PR 2) are
+still placeholders, so the watchdog stays off.
+
+**ha-bambulab connection.** The printer was added with the **Bambu cloud login**
+plus **"connect directly to printer MQTT"** (`local_mqtt: true`), not LAN-only
+mode: telemetry and commands use the printer's local MQTT, the cloud login only
+supplies the account details. Device prefix `p1s_01p09c470401525`.
+
+- Stay on **stable** ha-bambulab releases. The v3 betas move the model and timelapse
+  caches to `/media`; do not install a beta without a PR that plans for it.
+- The access code is **not** in 1Password (owner decision 2026-11-30). ha-bambulab
+  keeps it in its config entry (host `.storage`). If the printer shows a new code,
+  ha-bambulab → **Reconfigure** with the code from the printer screen.
+- **Total Usage** reads 0 (2026-11-30) until it is seeded once in ha-bambulab with
+  the usage hours shown on the printer screen. Until then it is no cross-check.
+  When ha-bambulab has no value for it, `total_usage` shows **unavailable** (not 0);
+  `sensor.p1s_unwired_count` then reads 9 instead of 8. That is not a wiring fault.
+- The ha-bambulab **External AMS heater** option is **not used**. The AMS has an
+  aftermarket EIBOS heater lid, so the AMS humidity and temperature readings are not
+  usable and the package does not read them.
 
 ### Adapters: the one edit after pairing
 
@@ -536,11 +555,10 @@ page only use the `p1s_*` adapters. Wiring = replace each placeholder
 
 | Adapter | Source | Arrives |
 |---|---|---|
-| `sensor.p1s_print_state` | ha-bambulab print status (`idle`, `prepare`, `running`, `pause`, `finish`, `failed`, `offline` …) | ha-bambulab |
-| `binary_sensor.p1s_online` | ha-bambulab online | ha-bambulab |
-| `binary_sensor.p1s_hms_serious` | ha-bambulab HMS errors. If the source has `…severity` attributes, only fatal/serious count; without them every active HMS error counts | ha-bambulab |
-| `sensor.p1s_ams_humidity` | ha-bambulab AMS 1 humidity, in **percent** (not the 1–5 index) | ha-bambulab |
-| `sensor.p1s_total_usage_hours` | ha-bambulab Total Usage Hours (an estimate, cross-check only) | ha-bambulab |
+| `sensor.p1s_print_state` | `sensor.p1s_01p09c470401525_print_status`: print status (`idle`, `prepare`, `running`, `pause`, `finish`, `failed`, `offline` …) | wired 2026-11-30 |
+| `binary_sensor.p1s_online` | `binary_sensor.p1s_01p09c470401525_online` | wired 2026-11-30 |
+| `binary_sensor.p1s_hms_serious` | `binary_sensor.p1s_01p09c470401525_hms_errors`. If the source has `…severity` attributes, only fatal/serious count; without them every active HMS error counts | wired 2026-11-30 |
+| `sensor.p1s_total_usage_hours` | `sensor.p1s_01p09c470401525_total_usage`: Total Usage hours (an estimate, cross-check only; seed it from the printer screen) | wired 2026-11-30 |
 | `switch.p1s_panda_plug`, `sensor.p1s_panda_plug_power` | Panda plug switch + power | Zigbee plug |
 | `switch.p1s_eibos_plug`, `sensor.p1s_eibos_plug_power` | EIBOS plug switch + power | Zigbee plug |
 | `sensor.p1s_panda_chamber_temp`, `binary_sensor.p1s_panda_sensor_fault` (PTC + chamber status, two `src` lines), `binary_sensor.p1s_panda_drying` | Panda native MQTT | **PR 2** |
@@ -565,13 +583,16 @@ Adapter notes:
   names an entity e.g. `binary_sensor.p1s_online`. HA then calls the later one
   `…_2`; point `src` at the ha-bambulab entity, not the adapter.
 - `sensor.p1s_unwired_count` counts adapters without data; its `missing` attribute
-  lists them. After the adapter edit it should read 3 (the Panda telemetry) before
-  PR 2, and 0 after it. It reads 13 before pairing.
+  lists them. It reads 12 before pairing and **8** (9 if Total Usage is still unavailable)
+  with only the printer wired (the
+  four plug adapters, the smoke alarm and the three Panda telemetry adapters). With
+  the plugs and the smoke alarm wired it reads 3 (the Panda telemetry) until PR 2,
+  and 0 after it.
 - The two plugs need zigbee2mqtt **availability** on (per device or globally).
   Without it a plug that stops answering keeps its last power reading, and R4/R6
   never see it go `unavailable`.
-- ha-bambulab's **External AMS heater** option drives the **real** EIBOS plug, not
-  the `switch.p1s_eibos_plug` wrapper. The wrapper is for the watchdog only.
+- Nothing in HA switches the EIBOS on: it runs on its own dryer settings, and the
+  `switch.p1s_eibos_plug` wrapper is for the watchdog and the page only.
 - `switch.p1s_panda_plug` refuses `turn_on`:
   - while the Panda trip is latched;
   - while the Panda has **no chamber temperature** (before PR 2, or when its MQTT is
@@ -580,9 +601,9 @@ Adapter notes:
   That override is for attended use only. It has `initial: false`, so every HA
   restart turns it off again. `switch.p1s_eibos_plug` refuses `turn_on` while the
   EIBOS trip is latched.
-- **Entity id clash:** ha-bambulab entity ids start with the device name (e.g.
-  `sensor.p1s_<serial>_…`). If any of them would equal a `p1s_*` id here, HA appends
-  `_2` to the later one. Check after adding the printer.
+- **Entity id clash:** ha-bambulab entity ids start with the device name
+  (`sensor.p1s_01p09c470401525_…`). None equals a `p1s_*` id here (checked in the
+  entity registry 2026-11-30). If one ever did, HA would append `_2` to the later one.
 
 ### Watchdog (R1–R7)
 
@@ -638,7 +659,7 @@ R1 and R7 are critical alerts; the others are time-sensitive.
 | R3 | `rule_r3_failed` | print `failed` or a serious HMS error, Panda on or drawing, not drying, for `p1s_failed_grace_minutes` (5) | Panda off | yes |
 | R4 | `rule_r4_data_lost`, `rule_r4_plug_lost` | Panda drawing while the printer or the Panda is lost, for `p1s_data_lost_minutes` (5); or the Panda power reading is `unavailable` 5 min | Panda off (attempt + page: the plug may not hear it) | yes |
 | R5 | `rule_r5_on_too_long` | Panda plug on `p1s_overrun_minutes` (60) after the print ended (or after it came on with no print), no job active, not drying; or on for `p1s_panda_max_hours` (14 h) | Panda off | yes |
-| R6 | `rule_r6_data_lost`, `rule_r6_plug_lost`, `rule_r6_cap` | EIBOS drawing while the printer is lost, 5 min; EIBOS power `unavailable` 5 min; EIBOS on for `p1s_eibos_max_hours` (12 h) in one on-cycle | EIBOS off; the cap also **latches the EIBOS** (ha-bambulab would turn it back on) | yes |
+| R6 | `rule_r6_data_lost`, `rule_r6_plug_lost`, `rule_r6_cap` | EIBOS drawing while the printer is lost, 5 min; EIBOS power `unavailable` 5 min; EIBOS on for `p1s_eibos_max_hours` (12 h) in one on-cycle | EIBOS off; the cap also **latches the EIBOS** (so the plug button or z2m cannot start a new cycle) | yes |
 | R7 | `rule_r7_smoke` | smoke alarm on | Panda + EIBOS off, **both latched** | no |
 
 **Alerts (page, no shutoff):**
@@ -653,13 +674,11 @@ R1 and R7 are critical alerts; the others are time-sensitive.
 
 **Latches.** `input_boolean.p1s_panda_tripped` (R1, R7) and `p1s_eibos_tripped`
 (R6 cap, R7) are restored across restarts. While one is on, its plug is switched off
-again whenever it comes on, by any route (z2m UI, plug button, ha-bambulab) and at
+again whenever it comes on, by any route (z2m UI, plug button) and at
 HA start. This is not gated by the master switch. The phone gets **one** page per
 latch (`input_boolean.p1s_<plug>_reoff_paged`), and none in the first 30 s after
 the trip, because the trip has already paged and its own plug-off may still be on
-its way. The logbook records every round.
-**While the EIBOS is latched, switch ha-bambulab's External AMS heater control off**,
-or ha-bambulab and the latch keep switching the plug on and off. **Reset trips** on the page
+its way. The logbook records every round. **Reset trips** on the page
 (`input_button.p1s_reset_trip`, with a confirmation) clears both; the plugs stay off
 until someone turns them on.
 
@@ -677,9 +696,10 @@ Further notes:
   - R5 and R6-cap re-render every minute from the clocks.
 - **R5 timing.** "Print time left + 60 min" is measured as 60 min after the print
   ends. While a job is active the heater may run, up to the 14 h cap.
-- **R6 is only the independent layer.** ha-bambulab owns the EIBOS humidity on/off,
-  the AMS temperature cutoff (set it to **55 °C**, not the 60 °C default) and its own
-  max runtime. Do not copy that logic here.
+- **R6 is the independent layer.** The EIBOS is controlled only by its own dryer
+  settings (temperature, timer) and its plug; ha-bambulab does not drive it. R6
+  (printer lost, plug lost, 12 h cap, latch) is the backstop. Do not add humidity
+  logic here: the heater lid makes the AMS readings unusable.
 - **Before PR 2** there is no chamber temperature, so R1 cannot see an over-temp.
   - The Panda wrapper refuses to turn on without the attended override.
   - With the override on, the Panda must not run unattended.
@@ -697,8 +717,6 @@ The watchdog thresholds and maintenance intervals are `input_number`s with
 - A real change is a PR.
 
 Also `p1s_pause_max_minutes` (30): how long a paused print still counts as a job.
-Desiccant alert: `p1s_ams_humidity_limit` (30 %) held for `p1s_ams_humidity_minutes`
-(360).
 
 ### Run time and maintenance
 
@@ -728,8 +746,9 @@ start at 0, so every task counts from the first deploy until it is marked done.
 `sensor.p1s_maintenance_due` counts the due tasks; its `tasks` attribute lists
 them.
 
-`ams_desiccant` is the humidity alert, with one passive phone note. Marking it done
-only logs the date; the alert clears when the AMS humidity drops.
+`ams_desiccant` is time-based like the others (`p1s_ams_desiccant_every_d`, 60 days
+since 2026-11-30; it used to be an AMS humidity alert, dropped because of the EIBOS
+heater lid).
 
 **Counter restart.** If a counter falls below a task's `hours_at_service` (the
 integration sensor was recreated or reset to 0), that task's `hours_since` attribute
@@ -752,7 +771,7 @@ Start intervals (plan):
 | AMS PTFE + feeders | — | 180 |
 | EIBOS check | 500 dryer h | 180 |
 | Firmware + notes | — | 30 |
-| AMS desiccant | on alert | — |
+| AMS desiccant | — | 60 |
 
 **Mark done:** tap the task on the page (`input_button.p1s_<task>_done`), or call
 `script.p1s_maintenance_done` with `{task: <id>}`. Both set last-done to now and
@@ -768,7 +787,7 @@ set, and a note says the hours were not reset.
   Node-RED bridge. The bridge moves a chore's due date to now when
   `binary_sensor.p1s_<task>_due` turns on, and calls `script.p1s_maintenance_done`
   when the chore is completed. Vikunja stays the single source of truth, so this
-  package sends no maintenance notes except the desiccant alert.
+  package sends no maintenance notes.
 
 ## Verify
 
@@ -777,7 +796,7 @@ set, and a note says the hours were not reset.
 curl -s -H "Authorization: Bearer $(KDK_OP_MODE=sa op read op://kdk-cluster/home-assistant-nodered-token/credential)" \
   https://homeassistant.kmkdp.com/api/states/sensor.kdk_hyp_01_cpu_temp
 
-# printer package loaded: state = adapters without data (13 before pairing, 0 when wired)
+# printer package loaded: state = adapters without data (8 with only the printer wired, 0 when all wired)
 curl -s -H "Authorization: Bearer $(KDK_OP_MODE=sa op read op://kdk-cluster/home-assistant-nodered-token/credential)" \
   https://homeassistant.kmkdp.com/api/states/sensor.p1s_unwired_count
 
@@ -848,9 +867,13 @@ curl -s --http1.1 -m 3 -N -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
 - Host-side: `configuration.yaml` (only the includes, `default_config`,
   `lovelace` dashboard registrations and the `packages:` include), `secrets.yaml`,
   `/config/.vikunja_token`, `custom_components/`, `.storage/`.
-- Custom components (host-side `custom_components/`, installed through HACS):
+- Custom components (host-side `custom_components/`, installed through the HA
+  **Marketplace**, Settings > Marketplace; HACS was migrated into it automatically
+  in 2026.11):
   - `auth_oidc` — Authelia OIDC login (YAML, `config/packages/auth_oidc.yaml`).
   - `homeconnect_ws` — the Bosch dishwasher, local websocket (UI config entry).
+  - `bambu_lab` (ha-bambulab) — the P1S, cloud login + direct local MQTT (UI config
+    entry); stable releases only. See [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29).
   - Removed 2026-11-07: `blueair` and `scrypted` (`koush/ha_scrypted`). Neither had a
     config entry or YAML (unused), and blueair's upstream repo was removed from the
     HACS marketplace, so it would get no more updates.
@@ -884,10 +907,9 @@ client), `homeassistant-oidc-client` (Authelia client secret; digest in the
 DMZ `/secrets/authelia-app-secrets/homeassistant_client_secret`, plaintext in
 HA `secrets.yaml`), `vikunja-api-ro` (chore sensor + Node-RED bridge),
 `scrypted-admin` (the Scrypted server's own login; HA has no Scrypted integration since 2026-11-07).
-`bambu-p1s-access-code` (API Credential, field `credential`): the P1S LAN access
-code, shown on the printer screen. ha-bambulab keeps its copy in its config entry
-(host `.storage`). If the printer shows a new code: `op item edit`, then
-ha-bambulab → **Reconfigure** with the value from `op read`.
+The P1S access code is not stored in 1Password (owner decision 2026-11-30):
+ha-bambulab keeps it in its config entry; if it changes, ha-bambulab →
+**Reconfigure** with the code from the printer screen.
 `home-assistant-roborock-map-token` (roborock-map → HA, read-only use: the
 image proxy): create a new long-lived token on the HA profile page, `op item
 edit`, write `HA_TOKEN=` into `roborock-map.env`, recreate `roborock-map`,

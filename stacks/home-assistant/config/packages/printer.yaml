@@ -59,20 +59,9 @@ template:
         unique_id: p1s_print_state
         icon: mdi:printer-3d
         variables:
-          src: sensor.set_after_pairing_p1s_print_status   # SET AFTER PAIRING: ha-bambulab print status sensor
+          src: sensor.p1s_01p09c470401525_print_status   # ha-bambulab Print Status (wired 2026-11-30)
         availability: &avail "{{ src != this.entity_id and states(src) != 'unavailable' }}"
         state: "{{ states(src) | lower if has_value(src) else none }}"
-
-      # ha-bambulab AMS 1 humidity (%).
-      - name: p1s_ams_humidity
-        unique_id: p1s_ams_humidity
-        unit_of_measurement: "%"
-        device_class: humidity
-        state_class: measurement
-        variables:
-          src: sensor.set_after_pairing_p1s_ams_1_humidity   # SET AFTER PAIRING: ha-bambulab AMS 1 humidity (percent, not the 1-5 index)
-        availability: *avail
-        state: &number "{{ states(src) | float if is_number(states(src)) else none }}"
 
       # ha-bambulab "Total Usage Hours" — an estimate, kept as a cross-check
       # against our own sensor.p1s_print_hours and the printer screen.
@@ -81,9 +70,9 @@ template:
         unit_of_measurement: h
         icon: mdi:timer-cog-outline
         variables:
-          src: sensor.set_after_pairing_p1s_total_usage   # SET AFTER PAIRING: ha-bambulab total usage hours
+          src: sensor.p1s_01p09c470401525_total_usage   # ha-bambulab Total Usage (wired 2026-11-30; seed it from the printer screen)
         availability: *avail
-        state: *number
+        state: &number "{{ states(src) | float if is_number(states(src)) else none }}"
 
       # Panda Breath plug power (W), zigbee2mqtt.
       - name: p1s_panda_plug_power
@@ -148,7 +137,6 @@ template:
             - sensor.p1s_print_state
             - binary_sensor.p1s_online
             - binary_sensor.p1s_hms_serious
-            - sensor.p1s_ams_humidity
             - sensor.p1s_total_usage_hours
             - switch.p1s_panda_plug
             - sensor.p1s_panda_plug_power
@@ -174,7 +162,7 @@ template:
         unique_id: p1s_online
         device_class: connectivity
         variables:
-          src: binary_sensor.set_after_pairing_p1s_online   # SET AFTER PAIRING: ha-bambulab online binary sensor
+          src: binary_sensor.p1s_01p09c470401525_online   # ha-bambulab Online (wired 2026-11-30)
         availability: *avail
         state: &onoff "{{ is_state(src, 'on') if states(src) in ['on', 'off'] else none }}"
 
@@ -185,7 +173,7 @@ template:
         unique_id: p1s_hms_serious
         device_class: problem
         variables:
-          src: binary_sensor.set_after_pairing_p1s_hms_errors   # SET AFTER PAIRING: ha-bambulab HMS errors binary sensor
+          src: binary_sensor.p1s_01p09c470401525_hms_errors   # ha-bambulab HMS errors (wired 2026-11-30)
         availability: *avail
         state: >-
           {% if states(src) not in ['on', 'off'] %}{{ none }}
@@ -279,22 +267,6 @@ template:
         variables: { power: sensor.p1s_eibos_plug_power, plug: switch.p1s_eibos_plug }
         state: *drawing
 
-      # AMS desiccant (maintenance "on alert"): humidity above the limit for
-      # p1s_ams_humidity_minutes (6 h) while the EIBOS plug is available (so the
-      # dryer should have dried it). Clears when the humidity drops.
-      - name: p1s_ams_desiccant_due
-        unique_id: p1s_ams_desiccant_due
-        device_class: problem
-        icon: mdi:water-percent-alert
-        delay_on: >-
-          {% set m = states('input_number.p1s_ams_humidity_minutes') | int(360) %}
-          {{ '%02d:%02d:00' % (m // 60, m % 60) }}
-        state: >-
-          {{ states('sensor.p1s_ams_humidity') | float(0) > states('input_number.p1s_ams_humidity_limit') | float(30)
-             and states('switch.p1s_eibos_plug') in ['on', 'off'] }}
-        attributes:
-          summary: "AMS {{ states('sensor.p1s_ams_humidity') }} % (limit {{ states('input_number.p1s_ams_humidity_limit') | int(30) }} % for {{ (states('input_number.p1s_ams_humidity_minutes') | int(360) / 60) | round(1) }} h)"
-
   - switch:
       # The two plugs. The watchdog only ever switches these wrappers.
       # Panda turn_on is refused while its trip is latched, and while the Panda
@@ -332,9 +304,9 @@ template:
         turn_off:
           - action: switch.turn_off
             target: { entity_id: "{{ src }}" }
-      # ha-bambulab's External AMS heater option drives the REAL EIBOS plug
-      # (humidity on/off, temperature cutoff, max runtime). This wrapper is for
-      # the independent watchdog (R6/R7) and the dashboard.
+      # The EIBOS runs on its own dryer settings; nothing else switches it
+      # (ha-bambulab's External AMS heater option is NOT used). This wrapper is
+      # for the independent watchdog (R6/R7) and the dashboard.
       - name: p1s_eibos_plug
         unique_id: p1s_eibos_plug
         icon: mdi:tumble-dryer
@@ -514,9 +486,9 @@ template:
           latch: "{{ [] }}"
           gated: "{{ true }}"
           level: time-sensitive
-      # 12 h cap per on-cycle, LATCHED: ha-bambulab would otherwise switch the
-      # plug back on and start a new cycle. Reset by hand. A stale clock (not
-      # newer than the last off) counts as now, as in R5.
+      # 12 h cap per on-cycle, LATCHED: the plug button or zigbee2mqtt would
+      # otherwise switch it back on and start a new cycle. Reset by hand. A
+      # stale clock (not newer than the last off) counts as now, as in R5.
       - name: p1s_rule_r6_cap
         unique_id: p1s_rule_r6_cap
         device_class: problem
@@ -724,7 +696,7 @@ template:
       - { name: p1s_ams_ptfe_due, unique_id: p1s_ams_ptfe_due, device_class: problem, icon: mdi:pipe, variables: { task: ams_ptfe }, state: *due, attributes: *due_attrs }
       - { name: p1s_eibos_due, unique_id: p1s_eibos_due, device_class: problem, icon: mdi:tumble-dryer-alert, variables: { task: eibos }, state: *due, attributes: *due_attrs }
       - { name: p1s_firmware_due, unique_id: p1s_firmware_due, device_class: problem, icon: mdi:update, variables: { task: firmware }, state: *due, attributes: *due_attrs }
-      # p1s_ams_desiccant_due is the humidity alert defined in section 1.
+      - { name: p1s_ams_desiccant_due, unique_id: p1s_ams_desiccant_due, device_class: problem, icon: mdi:water-percent-alert, variables: { task: ams_desiccant }, state: *due, attributes: *due_attrs }
 
 # ---------------------------------------------------------------------------
 # 4. COUNTERS — cumulative hours, restored across restarts. Unitless (the 0/1
@@ -770,9 +742,7 @@ input_number:
   p1s_overrun_minutes:     { name: "P1S R5 Panda on after print end", min: 1, max: 240, step: 1, initial: 60, unit_of_measurement: min, mode: box }
   p1s_panda_max_hours:     { name: "P1S R5 Panda max on time", min: 1, max: 48, step: 0.5, initial: 14, unit_of_measurement: h, mode: box }
   p1s_eibos_max_hours:     { name: "P1S R6 EIBOS max on time", min: 1, max: 48, step: 0.5, initial: 12, unit_of_measurement: h, mode: box }
-  p1s_ams_humidity_limit:  { name: "P1S AMS desiccant humidity limit", min: 5, max: 90, step: 1, initial: 30, unit_of_measurement: "%", mode: box }
   p1s_pause_max_minutes:    { name: "P1S pause counts as a job for", min: 1, max: 240, step: 1, initial: 30, unit_of_measurement: min, mode: box }
-  p1s_ams_humidity_minutes: { name: "P1S AMS desiccant humid for", min: 1, max: 1440, step: 1, initial: 360, unit_of_measurement: min, mode: box }
 
   # --- maintenance intervals (plan start values; 0 = no limit of that kind) ---
   p1s_carbon_filter_every_h: { name: "P1S Bento carbon every (print h)", min: 0, max: 5000, step: 10, initial: 600, unit_of_measurement: h, mode: box }
@@ -794,6 +764,8 @@ input_number:
   p1s_eibos_every_h:         { name: "P1S EIBOS check every (dryer h)", min: 0, max: 5000, step: 10, initial: 500, unit_of_measurement: h, mode: box }
   p1s_eibos_every_d:         { name: "P1S EIBOS check every (days)", min: 0, max: 730, step: 1, initial: 180, unit_of_measurement: d, mode: box }
   p1s_firmware_every_d:      { name: "P1S firmware check every (days)", min: 0, max: 730, step: 1, initial: 30, unit_of_measurement: d, mode: box }
+  # time-based: the EIBOS heater lid makes the AMS humidity reading unusable
+  p1s_ams_desiccant_every_d: { name: "P1S AMS desiccant every (days)", min: 0, max: 730, step: 1, initial: 60, unit_of_measurement: d, mode: box }
 
   # --- counter reading at the last service (no `initial`: restored; written by
   # script.p1s_maintenance_done) ---
@@ -1095,7 +1067,7 @@ automation:
 
   # Latch enforcement: while a plug's latch is on, the plug is switched off again
   # whenever it comes on (wrapper refused, but someone used zigbee2mqtt, the plug
-  # button, or ha-bambulab turned the EIBOS back on). Not gated.
+  # button, or a stuck plug). Not gated.
   - id: p1s_latch_enforce
     alias: "P1S latch keeps tripped plugs off"
     mode: queued
@@ -1123,10 +1095,8 @@ automation:
                     name: "P1S watchdog"
                     message: "Latch: the {{ repeat.item }} plug came on while tripped, switched off again"
                     entity_id: "switch.p1s_{{ repeat.item }}_plug"
-                # Page once per latch: ha-bambulab can keep turning the EIBOS
-                # back on, and each round would page again. The logbook keeps
-                # every round. (Switch ha-bambulab's External AMS heater off while
-                # the EIBOS is latched.)
+                # Page once per latch: a plug that keeps coming back on would
+                # page every round. The logbook keeps every round.
                 # Not in the first 30 s of a latch: the trip's own plug-off may not
                 # have reached the wrapper yet, and the trip has already paged.
                 - if: >-
@@ -1140,7 +1110,7 @@ automation:
                       continue_on_error: true
                       data:
                         title: "{{ 'Panda Breath' if repeat.item == 'panda' else 'EIBOS' }} switched off again"
-                        message: "It came on while the watchdog trip is latched ({{ states('input_text.p1s_latched_trip') }}). It is switched off again each time; this is the only page until the trip is reset.{{ ' Turn off ha-bambulab External AMS heater control until then.' if repeat.item == 'eibos' else '' }}"
+                        message: "It came on while the watchdog trip is latched ({{ states('input_text.p1s_latched_trip') }}). It is switched off again each time; this is the only page until the trip is reset."
                         tag: p1s_latch
 
   - id: p1s_reset_trip
@@ -1346,22 +1316,6 @@ automation:
       - action: input_datetime.set_datetime
         target: { entity_id: input_datetime.p1s_print_ended }
         data: { timestamp: "{{ now().timestamp() }}" }
-
-  # AMS desiccant alert (maintenance, not a shutoff): one passive note.
-  - id: p1s_ams_desiccant_alert
-    alias: "P1S AMS desiccant alert"
-    triggers:
-      - trigger: state
-        entity_id: binary_sensor.p1s_ams_desiccant_due
-        from: "off"
-        to: "on"
-    actions:
-      - action: script.p1s_notify
-        data:
-          title: "AMS desiccant"
-          message: "{{ state_attr('binary_sensor.p1s_ams_desiccant_due', 'summary') }}. Change or dry the desiccant; the alert clears when the humidity drops."
-          tag: p1s_desiccant
-          level: passive
 
   # A counter below its stored reading (the integration sensor restarted from
   # 0): re-base hours_at_service to the counter so hours-since counts again.
