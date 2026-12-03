@@ -1027,7 +1027,7 @@ def tasks_complete():
 # ---- Weather: home 7-day strip (Open-Meteo, keyless) ------------------------
 # The forecast point stays out of this public repo: WX_LATITUDE / WX_LONGITUDE
 # come from the op-injected .env (.env.tpl). Unset -> the feed fails closed and
-# the pages show "Forecast unavailable"; nothing else depends on it.
+# every weather card shows its "unavailable" state; nothing else depends on it.
 WX_LATITUDE = os.environ.get("WX_LATITUDE", "").strip()
 WX_LONGITUDE = os.environ.get("WX_LONGITUDE", "").strip()
 WX_PARAMS = ("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"

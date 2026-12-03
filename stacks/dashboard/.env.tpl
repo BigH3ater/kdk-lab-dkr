@@ -65,7 +65,7 @@ KOMODO_API_SECRET={{ op://kdk-cluster/komodo-api-ro/secret }}
 # kdk-cluster, fields `latitude`, `longitude` (decimal degrees, 2-3 decimals is
 # plenty for a forecast) and `label` (the forecast page eyebrow, e.g. the town name).
 # Must exist BEFORE this deploys or op inject fails and the stack won't deploy.
-# Unset/invalid values only blank the forecast ("Forecast unavailable").
+# Unset/invalid values only blank the weather cards (each shows "unavailable").
 WX_LATITUDE={{ op://kdk-cluster/dashboard-forecast-point/latitude }}
 WX_LONGITUDE={{ op://kdk-cluster/dashboard-forecast-point/longitude }}
 WX_LABEL={{ op://kdk-cluster/dashboard-forecast-point/label }}
