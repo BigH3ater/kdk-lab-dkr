@@ -72,7 +72,7 @@ def test_term_hit_is_masked(tmp_path, capsys, monkeypatch):
     repo = make_repo(tmp_path, {
         "docs/a.md": "line one\nthe zorblax run\n",
         "docs/b.md": "romzorblaxine is a different word\n",
-        f"docs/2025-08-{TERM.lower()}.md": "x\n",
+        f"docs/2025-01-{TERM.lower()}.md": "x\n",
     })
     monkeypatch.setenv("PRIVATE_TERMS", f"# comment\nother-term\n{TERM}\n")
     monkeypatch.setenv("PR_TITLE", f"Photos from {TERM.upper()}")
