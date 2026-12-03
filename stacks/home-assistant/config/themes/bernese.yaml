@@ -1,0 +1,163 @@
+# Bernese — Home Assistant theme for the dashboard redesign (matches the kitchen board).
+# Palette: ground #100D0B, surface #1D1714, rust #D0703A (accent), tan #E2A86B,
+# cream #F5EEE6 (text). Derived tones: hover #2A221E, hairline #3A302A,
+# muted cream #B5A898 (secondary text), icon taupe #8F8275, disabled #6E625A,
+# deep rust #9C4F25 (large fills / slider tracks only).
+# Contrast (WCAG): cream 15.4:1 on surface; rust 5.1:1 on surface, 5.6:1 on ground;
+# tan 8.5:1 on surface; muted cream 7.6:1 on surface; icon taupe 4.7:1 on surface.
+# Cream on rust is only 3.0:1, so text ON a rust fill uses ground (5.6:1), and the
+# selected-item fill is a rust tint, not solid rust.
+# Token coverage mirrors themes/kodiak.yaml (incl. the MD3 / 2026.x tokens). Colors +
+# shape only: HA cannot load web fonts from a theme, and we do not use card-mod.
+# Left out on purpose: kodiak's map-card-* tokens (the Roborock Map view pins
+# `theme: Kodiak`; add them here when the Roborock rebuild moves to Bernese).
+# NOT the backend default: Kodiak stays default (packages/home.yaml); dashboards opt
+# in per view with `theme: Bernese` (dashboards/dash-demo).
+# Dark-only MODES theme: a theme with modes.dark and no modes.light is always applied
+# in dark mode, so HA lays its own DARK defaults under every token we do not set.
+Bernese:
+  modes:
+    dark:
+      # ground
+      primary-background-color: "#100D0B"          # ground
+      secondary-background-color: "#100D0B"
+      markdown-code-background-color: "#2A221E"    # hover tone
+      # text
+      primary-text-color: "#F5EEE6"                # cream
+      secondary-text-color: "#B5A898"              # muted cream
+      text-primary-color: "#100D0B"                # text ON rust fills (5.6:1)
+      disabled-text-color: "#6E625A"
+      divider-color: "#3A302A"                     # hairline
+      # accent
+      primary-color: "#D0703A"                     # rust
+      accent-color: "#D0703A"
+      light-primary-color: "#E2A86B"               # tan
+      dark-primary-color: "#9C4F25"                # deep rust (large fills only)
+      state-icon-color: "#8F8275"
+      # cards — surface + hairline, radius 16, no shadow
+      card-background-color: "#1D1714"             # surface
+      ha-card-background: "#1D1714"
+      ha-card-border-radius: "16px"
+      ha-card-border-color: "#3A302A"
+      ha-card-border-width: "1px"
+      ha-card-box-shadow: "none"
+      ha-dialog-border-radius: "16px"
+      # sidebar / header on the ground
+      sidebar-background-color: "#100D0B"
+      sidebar-menu-button-background-color: "#100D0B"
+      sidebar-text-color: "#B5A898"
+      sidebar-icon-color: "#8F8275"
+      sidebar-selected-text-color: "#E2A86B"       # tan reads better than rust on the dark tint
+      sidebar-selected-icon-color: "#E2A86B"
+      sidebar-selected-background-color: "#1D1714"
+      sidebar-menu-button-text-color: "#B5A898"
+      app-header-background-color: "#100D0B"
+      app-header-text-color: "#F5EEE6"
+      app-header-edit-background-color: "#1D1714"
+      app-header-selection-bar-color: "#D0703A"
+      # controls
+      switch-checked-color: "#D0703A"
+      switch-checked-button-color: "#D0703A"
+      switch-checked-track-color: "#9C4F25"
+      switch-unchecked-button-color: "#8F8275"
+      switch-unchecked-track-color: "#3A302A"
+      slider-color: "#D0703A"
+      slider-secondary-color: "#9C4F25"
+      slider-track-color: "#3A302A"
+      slider-bar-color: "#D0703A"
+      paper-slider-knob-color: "#D0703A"
+      paper-slider-active-color: "#D0703A"
+      mdc-theme-primary: "#D0703A"
+      mdc-checkbox-checked-color: "#D0703A"
+      input-fill-color: "#1D1714"
+      input-ink-color: "#F5EEE6"
+      input-label-ink-color: "#B5A898"
+      input-idle-line-color: "#3A302A"
+      input-hover-line-color: "#D0703A"
+      input-dropdown-icon-color: "#8F8275"
+      # status
+      success-color: "#7FA36A"                     # 6.2:1 on surface
+      warning-color: "#E0B04F"                     # 8.9:1
+      error-color: "#E37A62"                       # 6.1:1
+      info-color: "#8FB6C4"                        # 8.2:1
+      state-icon-error-color: "#E37A62"
+      # entity state colours (tiles/icons): warm actives instead of stock yellow/blue
+      state-active-color: "#D0703A"
+      state-inactive-color: "#8F8275"
+      state-binary_sensor-active-color: "#D0703A"
+      state-light-active-color: "#E2A86B"          # tan = "light is on"
+      state-switch-active-color: "#D0703A"
+      state-fan-active-color: "#D0703A"
+      state-cover-active-color: "#D0703A"
+      state-cover-open-color: "#D0703A"
+      state-climate-heat-color: "#D0703A"
+      state-climate-cool-color: "#8FB6C4"
+      state-climate-heat_cool-color: "#E2A86B"
+      state-climate-auto-color: "#7FA36A"
+      state-climate-off-color: "#8F8275"
+      state-vacuum-active-color: "#D0703A"
+      state-media_player-active-color: "#D0703A"
+      state-input_boolean-active-color: "#D0703A"
+      # tables / misc
+      table-row-background-color: "#100D0B"
+      table-row-alternative-background-color: "#1D1714"
+      scrollbar-thumb-color: "#3A302A"
+      codemirror-property: "#D0703A"
+      # --- inputs / dropdowns / menus: dark fill + light ink (else MDC falls back to
+      #     a white fill under cream text — see themes/kodiak.yaml) ---
+      mdc-text-field-fill-color: "#1D1714"
+      mdc-text-field-ink-color: "#F5EEE6"
+      mdc-text-field-label-ink-color: "#B5A898"
+      mdc-text-field-disabled-ink-color: "#6E625A"
+      mdc-text-field-idle-line-color: "#3A302A"
+      mdc-text-field-hover-line-color: "#8F8275"
+      mdc-select-fill-color: "#1D1714"
+      mdc-select-ink-color: "#F5EEE6"
+      mdc-select-label-ink-color: "#B5A898"
+      mdc-select-idle-line-color: "#3A302A"
+      mdc-select-dropdown-icon-color: "#8F8275"
+      mdc-menu-surface-fill-color: "#1D1714"
+      paper-input-container-input-color: "#F5EEE6"
+      paper-input-container-color: "#B5A898"
+      paper-listbox-background-color: "#1D1714"
+      paper-listbox-color: "#F5EEE6"
+      # --- MD3 / 2026.x tokens (same names as kodiak.yaml, checked there against the
+      #     frontend bundle; HA may rename them again after a frontend upgrade) ---
+      ha-color-form-background: "#1D1714"
+      ha-color-form-background-hover: "#2A221E"
+      ha-color-form-background-disabled: "#100D0B"
+      md-sys-color-on-surface: "#F5EEE6"
+      md-sys-color-on-surface-variant: "#B5A898"
+      md-sys-color-outline: "#3A302A"
+      md-sys-color-primary: "#D0703A"
+      md-sys-color-secondary: "#D0703A"
+      md-list-container-color: "#1D1714"
+      md-list-item-label-text-color: "#F5EEE6"
+      md-list-item-supporting-text-color: "#B5A898"
+      md-list-item-trailing-supporting-text-color: "#B5A898"
+      md-list-item-leading-icon-color: "#8F8275"
+      md-list-item-trailing-icon-color: "#8F8275"
+      md-list-item-hover-state-layer-color: "#F5EEE6"
+      md-list-item-pressed-state-layer-color: "#F5EEE6"
+      md-ripple-hover-color: "#F5EEE6"
+      md-ripple-pressed-color: "#F5EEE6"
+      wa-color-neutral-fill-normal: "#2A221E"
+      ha-color-fill-neutral-normal-hover: "#2A221E"
+      ha-color-fill-primary-quiet-resting: "rgba(208, 112, 58, 0.18)"  # rust tint
+      ha-color-fill-primary-quiet-hover: "rgba(208, 112, 58, 0.26)"
+      ha-color-fill-primary-quiet-active: "rgba(208, 112, 58, 0.18)"
+      ha-color-on-primary-quiet: "#F5EEE6"         # cream on the rust tint
+      ha-color-text-link: "#E2A86B"                # tan links (8.5:1 on surface)
+      ha-color-focus: "#D0703A"
+      ha-dialog-surface-background: "#1D1714"
+      ha-tooltip-background-color: "#2A221E"
+      ha-tooltip-text-color: "#F5EEE6"
+      # --- community cards (demo dashboard): CSS variables the cards document,
+      #     set here so no card-mod is needed ---
+      # Bubble Card v3.4.x global variables
+      bubble-main-background-color: "#1D1714"
+      bubble-secondary-background-color: "#2A221E"
+      bubble-accent-color: "#D0703A"
+      bubble-icon-background-color: "#2A221E"
+      bubble-pop-up-background-color: "#100D0B"
+      bubble-border-radius: "16px"

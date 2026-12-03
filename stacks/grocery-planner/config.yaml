@@ -397,8 +397,8 @@ stores:
   bulk_stores: [Costco]        # kept for the shoplist "bulk" cadence; no scheduled run
   # Freezer stock: bought in bulk ahead of time and kept frozen, so it is marked
   # on hand and never appears on a weekly list. Amana = the eighth beef share;
-  # OConnell = the O'Connell farm chicken breast + boneless pork chops
-  # (owner 2026-11-01), delivered frozen by the farm van on the Nearby City route
+  # OConnell = the chicken-and-pork farm (chicken breast + boneless pork chops)
+  # (owner 2026-11-01), delivered frozen by the farm van on its regional route
   # (3rd Monday monthly) or FedEx. `grocery.run --freezer` sizes the orders.
   # Penzeys = spices (owner 2026-11-01): pantry stock, restocked online.
   stock_stores: [Amana, OConnell, Penzeys]

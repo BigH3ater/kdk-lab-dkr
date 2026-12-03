@@ -1,0 +1,115 @@
+# button-card (v7.1.1) configuration templates for view C. Loaded at the dashboard
+# top level as `button_card_templates:` (dash-demo.yaml). A card picks one with
+# `template: <name>` (or a list) and overrides anything locally.
+# Keys checked against the button-card docs at v7.1.1 (config/main, config-templates,
+# custom-fields, js-templates, section-views). `styles:` is button-card's own
+# styling option, not card-mod. Colours come from the theme (Bernese) via CSS vars.
+
+# Base for every tile: sections-view sizing + the Bernese card shape.
+bernese_base:
+  section_mode: true               # size from grid_options like a native card
+  color_type: icon
+  show_state: false
+  styles:
+    card:
+      - border-radius: var(--ha-card-border-radius, 16px)
+      - padding: 12px
+    name:
+      - justify-self: start
+      - font-weight: 500
+    state:
+      - justify-self: start
+      - color: var(--secondary-text-color)
+
+# Half-width control: icon left, name + state right, tap toggles, icon goes rust when on.
+control_tile:
+  template: bernese_base
+  show_state: true
+  layout: icon_name_state2nd
+  tap_action:
+    action: toggle
+  hold_action:
+    action: more-info
+  styles:
+    icon:
+      - width: 28px
+  state:
+    - value: "on"
+      color: var(--state-active-color)
+    - value: "open"
+      color: var(--state-cover-active-color)
+
+# Vacuum one room: entity = the room's input_button, tap presses it after a
+# confirmation (a press starts a real clean). Instance passes variables.room.
+vacuum_room:
+  template: control_tile
+  icon: mdi:robot-vacuum
+  show_state: false
+  layout: icon_name
+  variables:
+    room: this room
+  tap_action:
+    action: perform-action
+    perform_action: input_button.press
+    data:
+      entity_id: entity            # button-card keyword: this card's entity
+    confirmation:
+      text: "[[[ return `Vacuum ${variables.room} now?` ]]]"
+  hold_action:
+    action: none
+
+# THE DRY room tile: one template, three rooms. Each instance passes only
+#   entity      the room's "something is on" entity (light/outlet) -> icon colour
+#   name, icon
+#   variables.temp / variables.humidity  sensor ids (optional)
+#   variables.path                      where a tap goes
+room_tile:
+  template: bernese_base
+  variables:
+    temp: ""
+    humidity: ""
+    path: ""
+  layout: icon_name
+  tap_action:
+    action: navigate
+    navigation_path: "[[[ return variables.path ]]]"
+  hold_action:
+    action: more-info
+  custom_fields:
+    climate: |
+      [[[
+        const t = variables.temp && states[variables.temp];
+        const h = variables.humidity && states[variables.humidity];
+        const parts = [];
+        if (t) parts.push(`${t.state}${t.attributes.unit_of_measurement || ''}`);
+        if (h) parts.push(`${h.state}%`);
+        return parts.join(' · ') || ' ';
+      ]]]
+    status: |
+      [[[ return entity && entity.state === 'on' ? 'On' : 'Off'; ]]]
+  styles:
+    grid:
+      - grid-template-areas: '"i n status" "i climate climate"'
+      - grid-template-columns: 44px 1fr auto
+      - grid-template-rows: auto auto
+      - column-gap: 12px
+    icon:
+      - width: 32px
+    name:
+      - font-size: 1.1em
+    custom_fields:
+      climate:
+        - justify-self: start
+        - color: var(--secondary-text-color)
+        - font-size: 0.9em
+      status:
+        - justify-self: end
+        - font-size: 0.8em
+        - color: var(--secondary-text-color)
+  state:
+    - value: "on"
+      color: var(--state-active-color)
+      styles:
+        custom_fields:
+          status:
+            - color: var(--primary-color)

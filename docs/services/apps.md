@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [kdk-dns-adguard-home-admin]
-updated: 2026-11-23
+updated: 2026-11-30
 tags: [homelab/stack, tier/internal, status/live]
 ---
 
@@ -35,7 +35,11 @@ Small internal utilities on kdk-dkr-01: time, AdGuard replication, a Proton SMTP
 ```bash
 sudo docker ps --filter name=ntp --filter name=adguardhome-sync --format '{{.Names}} {{.Status}}'
 sudo docker logs adguardhome-sync 2>&1 | tail -3          # last sync ok to dns-02/03
+sudo docker exec ntp chronyc -n tracking | head -3        # Stratum 2-4, a public Reference ID
+sudo docker exec ntp chronyc -n clients | head            # LAN clients polling it
 ```
+
+From any LAN host: `sntp ntp.kmkdp.com` or `ntpdate -q ntp.kmkdp.com` (or, with chrony installed, `chronyd -Q 'server ntp.kmkdp.com iburst'`) answers with stratum 2-4. Remote `chronyc -h` does not work: `cmdport 0` turns off UDP 323.
 
 ## Troubleshooting
 
@@ -81,10 +85,21 @@ No dashboard. `ntp` (123/udp) and `proton-bridge` (25) are host-port; alerting �
 
 | Service | Image | Port |
 |---|---|---|
-| ntp | `cturra/ntp` | `123/udp` |
+| ntp | `simonrupf/chronyd:0.9.2` (chrony 4.8) | `10.1.20.20:123/udp` → container `1123/udp` |
 | adguardhome-sync | `bakito/adguardhome-sync:v0.10.1` | none (cron `*/15`) |
 | proton-bridge | `shenxn/protonmail-bridge:3.19.0-1` | `10.1.20.20:25` |
 | roborock | `python-roborock/local_roborock_server:1.2.1` | `555`, `8881` |
+
+`ntp` is the LAN time server (`ntp.kmkdp.com` → `10.1.20.20:123/udp`). Since 2026-11-30 it runs
+`simonrupf/chronyd` (it replaced `cturra/ntp`, which stopped being maintained and carried unfixed
+criticals). It only serves time: chronyd runs with `-x`, so it never sets the host clock and has no
+capabilities at all (`cap_drop: ALL`, no `cap_add`). The image runs as the non-root `chrony` user,
+so chrony listens on `1123` inside the container (`NTP_DIRECTIVES: port 1123`) and Docker publishes
+it on host port 123; `cmdport 0` turns off the UDP command port and `chronyc` uses the unix socket.
+Root filesystem is read-only; config, run and drift directories are tmpfs (the drift file is
+rebuilt after each recreate). Upstreams: `time.cloudflare.com`, `0/1.pool.ntp.org`. Clients seen
+on 2026-11-30: `10.1.1.100`, `10.1.1.102`, `10.1.20.5`, `10.1.20.30`, `10.1.30.21/.22/.163`
+and one Tailscale address; the lab VMs still use timesyncd's public pools (see the host pages).
 
 `proton-bridge` is an in-lab Proton SMTP relay on `10.1.20.20:25`. **Authelia's notifier sends through it** (`smtp://10.1.20.20:25`, STARTTLS with `skip_verify`, sender `no-reply@kmkdp.com`; `stacks/identity/authelia/configuration.yml`, 2026-10-29) — this replaced the old direct `submission://smtp.protonmail.ch:587`, and Authelia's `disable_startup_check` is now `false`, so it checks the relay at boot and fails loudly if it is down. Alertmanager still notifies through Pushover, not mail. The relay needs a Proton account logged in; if its session log shows `Loading users count=0`, log one in with `sudo docker exec -it proton-bridge protonmail-bridge --cli` → `login`. Its self-updates land on a `tmpfs` (PR #143): the image's own bridge binary runs at every start, and newer bridge builds come only through Renovate.
 

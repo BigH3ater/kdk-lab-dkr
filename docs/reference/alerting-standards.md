@@ -172,15 +172,15 @@ phone within seconds *and* still lands in the e-mail digest.
 
 ## 8. Testing a rule before it ships
 
-Validate locally with the pinned engine images (same digests the hosts run) so
-"it parses here" means "it parses there".
+Validate locally with the pinned engine images (same versions the hosts run;
+bump these with the compose pin) so "it parses here" means "it parses there".
 
 **Metric rules — syntax:**
 
 **Laptop, repo root**
 
 ```sh
-docker run --rm -v "$PWD/stacks/monitoring/prometheus/rules:/r:ro" prom/prometheus:v3.15.1 promtool check rules /r/*.yml   # no-sudo-ok (laptop)
+docker run --rm -v "$PWD:/w:ro" -w /w --entrypoint promtool prom/prometheus:v3.16.0 check rules stacks/monitoring/prometheus/rules/*.yml   # no-sudo-ok (laptop)
 ```
 
 **Metric rules — behaviour (unit tests):** test files live in
@@ -190,7 +190,7 @@ globs as `rules/*.yml` and would try to load as rules.
 **Laptop, repo root**
 
 ```sh
-docker run --rm -v "$PWD/stacks/monitoring/prometheus:/p:ro" prom/prometheus:v3.15.1 promtool test rules /p/tests/*_test.yml   # no-sudo-ok (laptop)
+docker run --rm -v "$PWD:/w:ro" -w /w --entrypoint promtool prom/prometheus:v3.16.0 test rules stacks/monitoring/prometheus/tests/*_test.yml   # no-sudo-ok (laptop)
 ```
 
 **Alertmanager config:**

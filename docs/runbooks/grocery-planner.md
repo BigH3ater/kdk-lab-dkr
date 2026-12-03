@@ -620,7 +620,7 @@ should be on hand. If the week is already planned it says so; the real run skips
 ## Stock stores: Amana beef, O'Connell chicken + pork, Penzeys spices
 
 Chicken breast and boneless pork chops come from the O'Connell farm (frozen;
-farm van on the Nearby City route, 3rd Monday monthly, or FedEx) and beef from the
+farm van on its regional route, 3rd Monday monthly, or FedEx) and beef from the
 Amana eighth share. Both stores are `stores.freezer_stock_stores`: their foods are
 marked on hand and never appear on a weekly list. Size an order from the menu:
 

@@ -7,7 +7,7 @@
 # in Jellystat's OWN first-run UI (not here), so this stack only needs its JWT secret
 # and Postgres credentials. See docs/services/jellystat.md.
 #
-# Its own PostgreSQL 16 (db `jfstat`, the name Jellystat's backend defaults to) stays
+# Its own PostgreSQL (db `jfstat`, the name Jellystat's backend defaults to) stays
 # on the stack default network; only `jellystat` joins the external `proxy` network.
 # Postgres data at /opt/kdk-lab/jellystat/postgres is EXCLUDED from the raw nightly
 # rsync -- it is captured by a pg_dump sidecar in stacks/backup-dkr-01 (house
@@ -17,7 +17,7 @@ name: jellystat
 
 services:
   jellystat-db:
-    image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71   # PG16->18 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
+    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f   # PG18->19 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
     container_name: jellystat-db
     restart: unless-stopped
     env_file: [.env]
@@ -25,9 +25,9 @@ services:
       POSTGRES_DB: jfstat
       POSTGRES_USER: jellystat
       # POSTGRES_PASSWORD comes from .env (op-injected; see .env.tpl)
-      # PG18 moved the image default PGDATA to /var/lib/postgresql/18/docker and its
-      # declared VOLUME to /var/lib/postgresql; pin PGDATA back to the 16 path so our
-      # host bind mount at /var/lib/postgresql/data stays authoritative (else PG18
+      # PG18+ images default PGDATA to /var/lib/postgresql/<major>/docker and declare
+      # VOLUME /var/lib/postgresql; pin PGDATA to the classic path so our host bind
+      # mount at /var/lib/postgresql/data stays authoritative (else the server
       # initdb's a fresh empty cluster in an anonymous volume -- silent data loss).
       PGDATA: /var/lib/postgresql/data
     volumes:
