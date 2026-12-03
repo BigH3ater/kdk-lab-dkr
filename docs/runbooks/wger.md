@@ -1,6 +1,6 @@
 ---
 title: wger — first deploy and onboarding
-updated: 2026-11-15
+updated: 2026-11-30
 ---
 
 # wger: first deploy and onboarding
@@ -34,7 +34,7 @@ H=kdkadmin@10.1.20.20
 ssh $H 'for n in $(sudo docker network ls -q); do sudo docker network inspect $n --format "{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}"; done' | grep '10\.208\.200\.'
 # Traefik's proxy network must equal the geo line in nginx.conf (10.208.15.0/24)
 ssh $H 'sudo docker network inspect proxy --format "{{range .IPAM.Config}}{{.Subnet}}{{end}}"'
-# memory headroom: the stack's limits add up to about 3.9 GiB (typical use is far lower)
+# memory headroom: the stack's limits add up to about 4.1 GiB, 4224 MiB (typical use is far lower)
 ssh $H 'free -h | head -2; df -h /opt/kdk-lab | tail -1'
 ```
 
