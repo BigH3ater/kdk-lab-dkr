@@ -73,7 +73,7 @@ services:
     # version 5, and 2.6.2 accepts at most 4 -- it crash-loops with
     # "unsupported version 5, expected one of undefined,2,3,4". Pinning below
     # the version that wrote the config is a downgrade, not a pin.
-    image: ghcr.io/koenkk/zigbee2mqtt:2.14.3@sha256:fb4a6b0f6868ad1cd6a9996479802b2420e599c3463b62bbff8c8cd9a908f43a
+    image: ghcr.io/koenkk/zigbee2mqtt:2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a
     container_name: zigbee2mqtt
     restart: unless-stopped
     # Bridge: it talks to a serial device and one broker. Nothing discovers it.
