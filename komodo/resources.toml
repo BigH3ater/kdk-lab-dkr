@@ -1956,9 +1956,10 @@ webhook_enabled = true
 # forwardauth@file (Authelia two_factor, user:jmack). Clones with the same
 # `BigH3ater` git account; the PAT's repo list must include this repo. Builds its
 # image on kdk-dkr-01 from compose.komodo.yaml (on the repo's main). Same
-# deploy/auto_pull/webhook settings as network-sre-learning: auto_pull=false
-# (the image is built locally, nothing to pull), webhook accepted like every
-# other stack (HMAC-checked listener).
+# deploy/auto_pull/webhook settings as the learn.kmkdp.com stack above (the
+# same private-repo, locally built pattern): auto_pull=false (the image is
+# built locally, nothing to pull), webhook accepted like every other stack
+# (HMAC-checked listener).
 [[stack]]
 tags = ["kdk-lab"]
 name = "study-quest"
