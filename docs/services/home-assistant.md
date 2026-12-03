@@ -6,7 +6,7 @@ tier: apps
 status: live
 storage: yes
 secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals, bambu-p1s-access-code]
-updated: 2026-11-30
+updated: 2026-12-03
 tags: [homelab/stack, tier/apps, status/live]
 ---
 
@@ -36,6 +36,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | Field | Value |
 |---|---|
 | Host | [[kdk-dkr-02]] (10.1.30.21, VLAN 30), HA + Node-RED, HomeKit bridge |
+| Images | `ghcr.io/home-assistant/home-assistant:2026.11.3`, `eclipse-mosquitto:2.0.23`, `ghcr.io/koenkk/zigbee2mqtt:2.14.4`, `nodered/node-red:5.0.10`, `traefik:v3.8.0`, `kdk/roborock-map:local` (built on the host); registry images digest-pinned in `stacks/home-assistant/compose.yaml`, Renovate proposes updates |
 | Login | **Authelia OIDC** (`hass-oidc-auth` custom component, client `homeassistant`, Authelia policy `ha_access` = LLDAP group **`ha-users`** with 2FA; `ha-admins` → HA admin role); local login kept as fallback (usernames `jmack`/`rach`) |
 | Theme | **Kodiak** (INK GROUND dark, `config/themes/kodiak.yaml`), a dark-only `modes:` theme set as backend default on start; carries the MD3 / `ha-color-*` tokens the 2026.4+ frontend uses (see [Theme tokens after 2026.4](#theme-tokens-after-20264)) |
 | Dashboards | **Home** (iOS-Home-style rooms, sections+tile; second view **3D Printer**), **Roborock**, **Homelab**, **Dashboard Demo** (admin) — YAML-mode, registered in `config/packages/lovelace.yaml` (since the dash-demo PR; before that in the host `configuration.yaml`). Storage dashboards (Bambu, Map) and resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS) |

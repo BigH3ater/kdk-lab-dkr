@@ -1,7 +1,7 @@
 ---
 title: Komodo GitOps (Resource Sync)
 tags: [homelab/process, komodo, gitops]
-updated: 2026-11-11
+updated: 2026-12-03
 ---
 
 # Komodo GitOps — Resource Sync
@@ -270,7 +270,7 @@ accounts = [{ username = "<gh-user>", token = "ghp_..." }]
 …then set the sync's `git_account` to that user and enable Managed Mode.
 **Managed Mode is not enabled.** A git provider *does* exist in Core — the
 `BigH3ater` account backed by `komodo-github-pat`, used to clone the private
-`network-sre-learning` repo — so `git_providers` is **not** empty. But that PAT
+`network-sre-learning` and `obsidian-study-quest` repos — so `git_providers` is **not** empty. But that PAT
 is scoped to Contents **read-only**, so there is no write token for commit-back.
 Tracked in [[backlog]]. Until a write-scoped token is added, the repo is
 authored here and Komodo syncs it read-only.

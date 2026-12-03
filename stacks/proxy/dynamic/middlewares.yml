@@ -12,3 +12,17 @@ http:
           - Remote-Groups
           - Remote-Email
           - Remote-Name
+    # Admin source set (docs/runbooks/security-alerts.md): VLAN 30, tailnet,
+    # WireGuard break-glass. Anything else gets Traefik's 403 before forward-auth.
+    # No ipStrategy, so Traefik matches the TCP peer address and ignores
+    # X-Forwarded-For; this entrypoint trusts no forwarded headers (no
+    # forwardedHeaders.trustedIPs in ../compose.yaml) and the tailnet is routed,
+    # not masqueraded, so the peer is the real client. A request relayed by
+    # another proxy carries that proxy's address and is refused (fail closed).
+    # Use: "admin-sources@file,forwardauth@file" (allowlist first).
+    admin-sources:
+      ipAllowList:
+        sourceRange:
+          - "10.1.30.0/24"
+          - "100.64.0.0/10"
+          - "192.168.2.0/24"
