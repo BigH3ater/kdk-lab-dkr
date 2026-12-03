@@ -104,6 +104,33 @@ def test_ignored_tokens(tmp_path):
     assert drift.check(tmp_path) == []
 
 
+def test_unknown_stack_is_an_error(tmp_path):
+    write(tmp_path, {
+        "stacks/x/compose.yaml": "services:\n  a:\n    image: alpine:3.24.4\n",
+        "docs/services/x.md": page("x, typo", "| Image | `alpine:3.24.4` |"),
+    })
+    probs = drift.check(tmp_path)
+    assert len(probs) == 1 and "no stacks/typo/" in probs[0]
+
+
+def test_stage_alias_is_per_dockerfile(tmp_path):
+    # "base" is a stage in one Dockerfile and a real image in another
+    write(tmp_path, {
+        "stacks/x/a/Dockerfile": "FROM python:3.12.16-slim AS base\nFROM base\n",
+        "stacks/x/b/Dockerfile": "FROM base:1.0\n",
+        "docs/services/x.md": page("x", "| Image | `base:1.0` |"),
+    })
+    assert drift.check(tmp_path) == []
+
+
+def test_templated_image_is_not_pinned(tmp_path):
+    write(tmp_path, {
+        "stacks/x/compose.yaml": "services:\n  a:\n    image: ${IMG:-alpine:3.24.4}\n",
+        "docs/services/x.md": page("x", "| Image | `alpine:3.24.4` |"),
+    })
+    assert "not pinned in any stack" in drift.check(tmp_path)[0]
+
+
 def test_template_stack_ignored(tmp_path):
     write(tmp_path, {
         "stacks/_template/compose.yaml": "services:\n  a:\n    image: ghcr.io/example/app:1.2.3\n",
@@ -179,3 +206,36 @@ def test_no_stack_change_no_warning(tmp_path):
     base = commit(repo, {"docs/services/x.md": svc("x", "2026-01-01"), "stacks/x/compose.yaml": "a\n"}, "base")
     head = commit(repo, {"README.md": "hi\n"}, "head")
     assert stale(repo, base, head) == []
+
+
+# ---------- renovate.json file-scoped rules cover the service pages ----------
+
+def test_renovate_file_rules_name_service_pages():
+    """A file-scoped packageRule naming stacks/<s>/** must also name every service
+    page that owns <s>, or Renovate puts the doc row in another group/branch than
+    the compose pin and docs-image-drift fails on the Renovate PR."""
+    import json
+    import re
+
+    repo = HERE.parent
+    rules = json.loads((repo / "renovate.json").read_text(encoding="utf-8"))["packageRules"]
+    owners = {}
+    for p in (repo / "docs" / "services").glob("*.md"):
+        if p.name == "index.md":
+            continue
+        for s in drift.page_stacks(p, repo / "stacks"):
+            owners.setdefault(s, set()).add(f"docs/services/{p.name}")
+    missing = []
+    for rule in rules:
+        files = rule.get("matchFileNames") or []
+        if rule.get("matchManagers"):
+            continue  # pep621 / pip / github-actions rules never see docs
+        for f in files:
+            m = re.fullmatch(r"stacks/(?:\{([^}]*)\}|([^/{}*]+))/\*\*", f)
+            if not m:
+                continue
+            for s in (m.group(1) or m.group(2)).split(","):
+                for page in owners.get(s, ()):
+                    if page not in files:
+                        missing.append((rule.get("description", "")[:40], s, page))
+    assert missing == []

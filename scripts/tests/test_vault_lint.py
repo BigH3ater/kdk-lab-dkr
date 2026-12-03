@@ -67,6 +67,12 @@ def test_missing_vault_exits_2_without_path(tmp_path):
     assert "secret-vault-name" not in r.stdout + r.stderr
 
 
+def test_bad_today_is_a_usage_error():
+    r = run("--today", "2026-13-45")
+    assert r.returncode == 2
+    assert "Traceback" not in r.stderr and "YYYY-MM-DD" in r.stderr
+
+
 def test_bad_due_date_does_not_crash(tmp_path):
     sec = tmp_path / "10.Homelab"
     sec.mkdir()

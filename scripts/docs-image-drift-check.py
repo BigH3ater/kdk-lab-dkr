@@ -14,9 +14,12 @@ Rules:
     be spelled exactly as the compose file/Dockerfile does (`docker.io/wger/server`,
     not `wger/server`): Renovate's custom manager for these rows (renovate.json)
     puts a doc row in the same branch as the pin only when the depName is identical.
-    Another spelling of an image the page's stack pins is an error.
+    Another spelling of an image the page's stack pins is an error. A templated
+    reference (`image: ${IMAGE}`, `FROM ${BASE}`, any `$`) is skipped, so a row
+    naming such an image errors as "not pinned in any stack": pin it literally.
   - Stacks of a page: its `stack:` frontmatter (a comma list is the union of all
     listed stacks); with no `stack:` the page stem (stacks/<stem>/) if that exists.
+    A `stack:` value with no stacks/<value>/ directory is an error (typo or removed).
     A page with neither has no stack: its tokens are compared with all stacks.
   - Match: a doc repo found in the page's stacks must use one of the tags pinned
     there; a repo not in the page's stacks falls back to every stack (an image
@@ -75,8 +78,8 @@ def stack_images(stack_dir: Path):
                 repo, tag = split_ref(m.group(1))
                 if repo:
                     out[repo].add(tag)
-    stages = set()
     for f in sorted(stack_dir.rglob("Dockerfile*")):
+        stages = set()  # build-stage aliases are per Dockerfile
         for line in f.read_text(encoding="utf-8").splitlines():
             m = FROM.match(line)
             if not m:
@@ -132,10 +135,13 @@ def check(root: Path):
         if page.name == "index.md":
             continue
         local = defaultdict(set)
-        for s in page_stacks(page, stacks_root):
-            for repo, tags in per_stack.get(s, {}).items():
-                local[repo] |= tags
         rel = page.relative_to(root).as_posix()
+        for s in page_stacks(page, stacks_root):
+            if s not in per_stack:
+                problems.append(f"{rel}:1: `stack: {s}` but there is no stacks/{s}/")
+                continue
+            for repo, tags in per_stack[s].items():
+                local[repo] |= tags
         for n, repo, tag, tok in doc_refs(page):
             other = [r for r in local if r != repo and loose(r) == loose(repo)]
             if repo not in local and other:

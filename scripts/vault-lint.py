@@ -66,6 +66,13 @@ def iso(s):
         return None
 
 
+def iso_arg(s):
+    try:
+        return dt.date.fromisoformat(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected YYYY-MM-DD") from None
+
+
 def date(fm, name):
     m = re.search(rf"^{name}:\s*['\"]?(\d{{4}}-\d{{2}}-\d{{2}})", fm, re.M)
     return iso(m.group(1)) if m else None
@@ -164,16 +171,16 @@ def main():
     ap.add_argument("--json", action="store_true", help="one JSON object (for Loki)")
     ap.add_argument("--list", action="store_true",
                     help="also print note names per check: LOCAL USE ONLY, never in CI or logs")
-    ap.add_argument("--today", default=dt.date.today().isoformat())
+    ap.add_argument("--today", type=iso_arg, default=dt.date.today())
     ap.add_argument("--review-days", type=int, default=90)
     a = ap.parse_args()
     vault = Path(a.vault).expanduser()
     if not (vault / a.section).is_dir():
         print("vault-lint: vault or section folder not found", file=sys.stderr)
         return 2
-    counts, names = lint(vault, a.section, dt.date.fromisoformat(a.today), a.review_days)
+    counts, names = lint(vault, a.section, a.today, a.review_days)
     if a.json:
-        print(json.dumps({"check": "vault-lint", "today": a.today, **counts}, sort_keys=True))
+        print(json.dumps({"check": "vault-lint", "today": a.today.isoformat(), **counts}, sort_keys=True))
     else:
         for k, v in counts.items():
             print(f"{k}: {v}")
