@@ -1951,6 +1951,30 @@ auto_pull = false
 run_build = true
 webhook_enabled = true
 
+# quest: home-only internal app (private repo BigH3ater/obsidian-study-quest),
+# served at quest.kmkdp.com on the internal Traefik behind admin-sources@file +
+# forwardauth@file (Authelia two_factor, user:jmack). Clones with the same
+# `BigH3ater` git account; the PAT's repo list must include this repo. Builds its
+# image on kdk-dkr-01 from compose.komodo.yaml. deploy=false and webhook off
+# until the repo's compose.komodo.yaml is on its main; then a separate PR flips
+# deploy = true.
+[[stack]]
+tags = ["kdk-lab"]
+name = "study-quest"
+deploy = false
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-01"
+repo = "BigH3ater/obsidian-study-quest"
+git_account = "BigH3ater"
+branch = "main"
+run_directory = "."
+file_paths = ["compose.komodo.yaml"]
+auto_pull = false
+run_build = true
+webhook_enabled = false
+
 # ---- security detection: weekly advisory-watch + trivy-scan (security plan B4) ----
 # advisory-watch: upstream advisories (GitHub/OSV/NVD/RSS) vs every pinned image
 # tag in stacks/, one logfmt line per advisory -> Loki job="advisory-watch" on the

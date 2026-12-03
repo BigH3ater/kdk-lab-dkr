@@ -825,6 +825,14 @@ access_control:
         - 'admin.kmkdp.com'
       subject:
         - ['user:jmack']
+    # quest: home-only internal app (private repo BigH3ater/obsidian-study-quest,
+    # Komodo stack `study-quest`, internal Traefik). The router also carries
+    # admin-sources@file, so only admin source addresses reach this rule.
+    - policy: two_factor
+      domain:
+        - 'quest.kmkdp.com'
+      subject:
+        - ['user:jmack']
     - policy: two_factor
       domain:
         - 'home.kmkdp.com'

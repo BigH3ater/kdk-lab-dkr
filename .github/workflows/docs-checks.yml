@@ -1,0 +1,71 @@
+# Docs checks (docs/index.md, "Docs checks"): the docs/ lint scripts, the image-drift
+# check (service page Image rows vs stacks/ pins) and their self-tests. On pull
+# requests also warns (never fails) when a stack changed but its service page's
+# `updated:` was not bumped; Renovate's PRs skip that warning.
+name: docs-checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install pytest
+        run: python -m pip install pytest==8.4.2
+      - name: Self-tests
+        run: python -m pytest -q -p no:cacheprovider scripts/tests/test_docs_checks.py scripts/tests/test_vault_lint.py
+      - name: Mermaid lint
+        if: ${{ !cancelled() }}
+        run: python scripts/mermaid-lint.py docs
+      - name: Index completeness
+        if: ${{ !cancelled() }}
+        run: python scripts/docs-index-check.py docs
+      - name: Docker commands use sudo
+        if: ${{ !cancelled() }}
+        run: python scripts/docs-sudo-check.py docs
+      - name: Dead wikilinks
+        if: ${{ !cancelled() }}
+        run: python scripts/docs-wikilink-check.py docs
+      - name: Frontmatter
+        if: ${{ !cancelled() }}
+        run: python scripts/docs-frontmatter-check.py docs
+      - name: Image drift
+        if: ${{ !cancelled() }}
+        run: python scripts/docs-image-drift-check.py .
+
+  stack-updated:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != 'renovate[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Stack changed without updated (warning only)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/docs-stack-updated-check.py "$BASE_SHA" "$HEAD_SHA"

@@ -28,7 +28,6 @@
   },
   "ignorePaths": [
     "**/node_modules/**",
-    "docs/**",
     "cloud-init/**",
     "hosts/**",
     "stacks/_template/**"
@@ -57,7 +56,16 @@
     {
       "description": "Patch + digest updates for stacks on kdk-dkr-dmz-01: separate group, merged first (dmz-proxy -> identity -> rest).",
       "matchFileNames": [
-        "stacks/{dmz-proxy,identity,jellyfin,wizarr,dmz-apps,immich,immich-albums,tandoor,audiobookshelf,reading-sync}/**"
+        "stacks/{dmz-proxy,identity,jellyfin,wizarr,dmz-apps,immich,immich-albums,tandoor,audiobookshelf,reading-sync}/**",
+        "docs/services/dmz-proxy.md",
+        "docs/services/identity.md",
+        "docs/services/jellyfin.md",
+        "docs/services/wizarr.md",
+        "docs/services/seerr.md",
+        "docs/services/immich.md",
+        "docs/services/tandoor.md",
+        "docs/services/audiobookshelf.md",
+        "docs/services/reading-sync.md"
       ],
       "matchUpdateTypes": [
         "patch",
@@ -78,7 +86,8 @@
       "description": "backup-* stacks use postgres only as the pg_dump client (newer client dumping an older server is supported): majors need no dashboard approval and never mix with the DB-server postgres PR.",
       "matchFileNames": [
         "stacks/backup-dkr-01/**",
-        "stacks/backup-dmz/**"
+        "stacks/backup-dmz/**",
+        "docs/services/backups.md"
       ],
       "matchPackageNames": [
         "postgres"
@@ -152,7 +161,8 @@
     {
       "description": "NUT: a recreate once shut down kdk-hyp-01. Never a version PR; digest refreshes only, and only on explicit dashboard approval.",
       "matchFileNames": [
-        "stacks/nut/**"
+        "stacks/nut/**",
+        "docs/services/nut.md"
       ],
       "matchUpdateTypes": [
         "major",
@@ -179,7 +189,8 @@
         "docker"
       ],
       "matchFileNames": [
-        "stacks/immich/**"
+        "stacks/immich/**",
+        "docs/services/immich.md"
       ],
       "matchPackageNames": [
         "ghcr.io/immich-app/postgres",
@@ -277,7 +288,11 @@
         "stacks/identity/**",
         "stacks/jellystat/**",
         "stacks/tandoor/**",
-        "stacks/wger/**"
+        "stacks/wger/**",
+        "docs/services/identity.md",
+        "docs/services/jellystat.md",
+        "docs/services/tandoor.md",
+        "docs/services/wger.md"
       ],
       "matchUpdateTypes": [
         "major"
@@ -358,6 +373,32 @@
         "eclipse-temurin"
       ],
       "allowedVersions": "!/^(?:\\d|1\\d|2[02-9]|[3-9]\\d|\\d{3,})(?:\\D|$)|^21\\.0\\.13\\.1_2(?:\\D|$)/"
+    },
+    {
+      "description": "Doc Image rows carry no digest (the compose pin has it): never add one. A row that already has a digest (wizarr base) keeps getting it refreshed.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "docs/services/**"
+      ],
+      "pinDigests": false
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Service page Image rows (docs/services/*.md): backticked `repo:tag` tokens, bumped in the same branch as the compose/Dockerfile pin (same depName, same group), so scripts/docs-image-drift-check.py stays green. Write the repo exactly as the compose file does. Only the Image/Images table row is read (recursive: row first, then each token).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^docs/services/[^/]+\\.md$/"
+      ],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\\n\\|\\s*(?:\\*\\*)?Images?(?:\\*\\*)?\\s*\\|[^\\n]*",
+        "`[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9._-]*(?:@sha256:[a-f0-9]{64})?`",
+        "`(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9_][A-Za-z0-9._-]*)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?`"
+      ],
+      "datasourceTemplate": "docker"
     }
   ]
 }

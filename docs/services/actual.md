@@ -1,7 +1,7 @@
 ---
 title: Actual Budget
 tags: [homelab/service, finance, lan, oidc]
-updated: 2026-11-23
+updated: 2026-12-03
 ---
 
 # Actual Budget (budget.kmkdp.com)
@@ -14,7 +14,7 @@ DNS resolves `budget.kmkdp.com`). Auth is **Authelia OIDC** (`client_id: actual`
 
 | Field | Value |
 |---|---|
-| Image | `docker.io/actualbudget/actual-server:26.11.0` (digest-pinned; running 26.10.0 on 2026-11-04). Renovate PR #305 proposes 26.11.0 (see Upgrades) |
+| Image | `docker.io/actualbudget/actual-server:26.11.0` (digest-pinned; Renovate proposes updates, see Upgrades) |
 | Stack | `stacks/actual/compose.yaml`, Komodo stack `actual` (`deploy = true`, `pre_deploy` `op inject` of `.env.tpl`) |
 | Data | `/opt/kdk-lab/actual/data` (SQLite `server-files/account.sqlite` + the encrypted sync file under `user-files/`) |
 | Backup | swept by the nightly `/opt/kdk-lab` rsync (`stacks/backup-dkr-01`) and shipped offsite (`stacks/backup-offsite`). The sync file is encrypted with the E2E key, so **a restore is only useful with that key** (1Password, `kdk-ops/actual-e2e`) |
@@ -55,7 +55,7 @@ Then in the browser: the login goes through `sso.kmkdp.com` and the shared budge
   nightly mirror (the rsync is `--delete`, so a bad upgrade night is mirrored):
   *Settings -> Export* in Actual (a decrypted zip, kept on the laptop), or a read-only
   `sudo tar` of `/opt/kdk-lab/actual/data`.
-- **26.11.0 (PR #305, open):** a SimpleFIN bridge on a private address needs
+- **26.11.0 (PR #305, merged):** a SimpleFIN bridge on a private address needs
   `ACTUAL_SIMPLEFIN_ALLOWED_NETWORKS` (not this household: it uses the public bridge).
   A new per-client setting syncs linked accounts on an interval while Actual is open;
   leave it **off** (no automated writer). Payees, Rules, Bank Sync and Tags move from
