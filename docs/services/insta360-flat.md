@@ -6,7 +6,7 @@ tier: internal
 status: building
 storage: yes
 secrets: [kdk-nas-01-insta360-upload-smb]
-updated: 2026-11-17
+updated: 2026-12-03
 tags: [homelab/stack, tier/internal, status/building]
 ---
 
@@ -96,7 +96,7 @@ reference; the maths and the ffmpeg/PhotoCraft arguments are unchanged):
    (anything else, `.insv`/`.lrv` video included, is ignored; files not named
    `IMG_<date>_<time>_<nn>_<seq>` are logged and skipped).
 2. **Output folder** = `<YYYY-MM of the earliest capture>-<trip lowercased, runs of
-   non-alphanumerics → '-'>` (`Maine` → `2025-08-maine`).
+   non-alphanumerics → '-'>` (`Trip` → `2025-01-trip`).
 3. **Bursts**: 3 or more captures sharing `IMG_<date>_<time>` (same second) keep only the
    lowest sequence number; a pair in the same second is two shots and both are kept.
    **Fresh raws** (ctime under 15 min: SMB copies keep the camera mtime, so ctime is the
@@ -116,7 +116,7 @@ reference; the maths and the ffmpeg/PhotoCraft arguments are unchanged):
 
 | Setting | Where | Default |
 |---|---|---|
-| `WORKERS` | `compose.yaml` env | `3` parallel captures (measured on the full Maine run: 34 min for 326 captures, ~6.3 s per capture effective; cgroup memory peak at the 6 GB limit, page cache of the NFS reads included, no OOM kill; 128 pids) |
+| `WORKERS` | `compose.yaml` env | `3` parallel captures (measured on the first full trip run: 34 min for 326 captures, ~6.3 s per capture effective; cgroup memory peak at the 6 GB limit, page cache of the NFS reads included, no OOM kill; 128 pids) |
 | `PLACES_DIR` | env (testing only) | unset; `<dir>/<trip>.tsv` overrides `/upload/<trip>/places.tsv` |
 | `FISHEYE_FOV` | env | `200` (per-lens FOV of the dual-fisheye source) |
 | `SETTLE_S` | env | `900`: raws whose ctime is younger are deferred |

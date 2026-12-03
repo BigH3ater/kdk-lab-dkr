@@ -1,6 +1,6 @@
 ---
 title: Imaging (Insta360 trips → Immich)
-updated: 2026-11-17
+updated: 2026-12-03
 ---
 
 # Imaging
@@ -29,12 +29,22 @@ kdk-dkr-dmz-01 /mnt/insta360-flat (NFS ro, mapall 3013) -> Immich library "Insta
 2. **Optional `places.tsv`** in the same folder, tab-separated, one row per place:
    `date (YYYYMMDD)  start (HHMM)  end (HHMM)  slug`, lines starting `#` ignored, times
    compared on the capture's `HHMM` (camera clock). No file or no matching row → the trip
-   slug. Example: [`imaging-maine-places.tsv`](imaging-maine-places.tsv) (Maine 2025-08).
+   slug. Illustrative example (made-up rows):
+
+   ```tsv
+   # date	start	end	slug
+   20250101	0900	0915	trailhead
+   20250101	1200	1330	lake-overlook
+   ```
+
+   The real `places.tsv` is personal trip data: it lives **only** on the NAS next to the
+   raws (`insta360-upload/<Trip>/places.tsv`) and is never committed (`.gitignore` and the
+   `privacy-guard` CI check both block it; see [Public repo: no personal data](../index.md#public-repo-no-personal-data)).
    **Add it before the first run**: stills are never renamed later.
    Raws still being copied are safe: anything changed in the last 15 min is deferred to
    the next run, and a truncated `.insp` fails instead of becoming an unleveled still.
 3. **Wait for 02:35**, or run the Komodo Procedure `insta360-flat` now. A trip of ~300
-   captures takes ~35 min (3 workers; Maine 326 captures: 34 min on 2026-11-17).
+   captures takes ~35 min (3 workers; first trip run, 326 captures: 34 min on 2026-11-17).
 4. **Check**: `ssh kdkadmin@10.1.20.22 'sudo docker logs insta360-flat 2>&1 | tail -1'` →
    `failed=0`. The stills are in `tankz3/insta360-flat/<YYYY-MM>-<trip>/`.
 5. **Immich** imports them on its next scan and `immich-albums` makes the album at the next
@@ -51,8 +61,8 @@ re-made file as a new asset (old one → trash).
 - **Seam** when the camera pointed straight up or down: leveling falls back to the camera's
   top (`lens nearly straight up/down`), and the stitch line of the dual fisheye can show.
 - **Bursts collapsed**: 3 or more captures in the same second keep only the lowest sequence
-  number (Maine: 019–033 → 019, 034–049 → 034); a same-second pair is two shots (Maine 324 +
-  325, both kept).
+  number (first trip run: 019–033 → 019, 034–049 → 034); a same-second pair is two shots
+  (324 + 325 there, both kept).
 - **Video ignored** (`.insv`, `.lrv`, `.mp4`); stills only.
 - **PhotoCraft is early alpha**, pinned to exactly v0.23.1 by sha256; CPU only (`--no-gpu`).
 - Stills already on the share are never redone; output bytes differ slightly between
@@ -68,7 +78,7 @@ The proven originals stay on the laptop; the job is a port of them. Still useful
 | `contact-sheet-360.sh <capture> <out-dir>` | four flat views (yaw 0/90/180/−90) in a 2×2 grid, to pick headings or name places |
 | `exif_gps.py <files>` | EXIF time and GPS (TSV), stdlib only |
 | `process-one.sh`, `level.py`, `insp_trailer.py`, `flat-360.sh`, `touch.sh`, `slug.py` | the reference pipeline `flatten.py` ports |
-| `run-batch.maine.sh` | the one-off Maine laptop batch (326 captures → 652 stills, 0 failures) |
+| `run-batch.<trip>.sh` | the one-off laptop batch of the first trip run (326 captures → 652 stills, 0 failures) |
 
 ## NAS objects (created 2026-11-16)
 
@@ -117,8 +127,8 @@ sudo midclt call filesystem.getacl /mnt/tankz3/insta360-upload | jq -c '[.acl[] 
 
 The upload export squashes every dkr-04 identity to uid/gid 3012 **with no supplementary
 groups**, and OpenZFS matches `group@` only against supplementary groups, so `group@`
-never matches over this export. Files copied in as root (the Maine raws: `0:3012`) are
-then unreadable (`Permission denied` on `/mnt/insta360-upload/Maine`, seen 2026-11-16).
+never matches over this export. Files copied in as root (the first trip's raws: `0:3012`) are
+then unreadable (`Permission denied` on `/mnt/insta360-upload/<Trip>`, seen 2026-11-16).
 Same fix as `USER 3011` on `3d-prints`: an explicit entry, applied recursively.
 
 ```sh
@@ -129,19 +139,20 @@ sudo midclt call -j filesystem.setacl "$(jq -nc --arg p $D --argjson a "$ACL" '{
 ```
 
 Then from dkr-04 (allow ~1 min for the client's attribute cache):
-`ssh kdkadmin@10.1.20.22 'ls /mnt/insta360-upload/Maine | wc -l'` → `460` (with `places.tsv`).
+`ssh kdkadmin@10.1.20.22 'ls /mnt/insta360-upload/<Trip> | wc -l'` → the raw count + 1 for `places.tsv` (`460` for the
+first trip).
 
 Applied on 2026-11-16 (owner-approved NAS lane) with the commands above; verified from
 dkr-04: the listing works, a raw's md5 matches the laptop copy, writes still fail with
 `Read-only file system`. The commands stay here as the rebuild record.
 
-### Maine `places.tsv` (done 2026-11-16)
+### Install a trip's `places.tsv`
 
-`insta360-upload/Maine/places.tsv` = [`imaging-maine-places.tsv`](imaging-maine-places.tsv)
-(owner 3012:3012, md5 `530c1e599fe1c4f8021b1f1609b417c6`), installed on the NAS with:
+Keep the file local (never in the repo), then install it next to the raws on the NAS
+(owner 3012:3012):
 
 ```sh
-ssh kdkadmin@10.1.3.5 'sudo install -o 3012 -g 3012 -m 0660 /dev/stdin /mnt/tankz3/insta360-upload/Maine/places.tsv' < docs/runbooks/imaging-maine-places.tsv
+ssh kdkadmin@10.1.3.5 'sudo install -o 3012 -g 3012 -m 0660 /dev/stdin "/mnt/tankz3/insta360-upload/<Trip>/places.tsv"' < /path/to/local/places.tsv
 ```
 
 ## kdk-dkr-04 mounts
