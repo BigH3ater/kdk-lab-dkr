@@ -1955,13 +1955,15 @@ webhook_enabled = true
 # served at quest.kmkdp.com on the internal Traefik behind admin-sources@file +
 # forwardauth@file (Authelia two_factor, user:jmack). Clones with the same
 # `BigH3ater` git account; the PAT's repo list must include this repo. Builds its
-# image on kdk-dkr-01 from compose.komodo.yaml. deploy=false and webhook off
-# until the repo's compose.komodo.yaml is on its main; then a separate PR flips
-# deploy = true.
+# image on kdk-dkr-01 from compose.komodo.yaml (on the repo's main). Same
+# deploy/auto_pull/webhook settings as the learn.kmkdp.com stack above (the
+# same private-repo, locally built pattern): auto_pull=false (the image is
+# built locally, nothing to pull), webhook accepted like every other stack
+# (HMAC-checked listener).
 [[stack]]
 tags = ["kdk-lab"]
 name = "study-quest"
-deploy = false
+deploy = true
 [stack.config]
 compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
 compose_cmd_wrapper_include = ["config"]
@@ -1973,7 +1975,7 @@ run_directory = "."
 file_paths = ["compose.komodo.yaml"]
 auto_pull = false
 run_build = true
-webhook_enabled = false
+webhook_enabled = true
 
 # ---- security detection: weekly advisory-watch + trivy-scan (security plan B4) ----
 # advisory-watch: upstream advisories (GitHub/OSV/NVD/RSS) vs every pinned image
