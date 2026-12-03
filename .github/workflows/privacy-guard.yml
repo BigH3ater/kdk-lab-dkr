@@ -1,0 +1,48 @@
+# Privacy guard (docs/index.md, "Public repo: no personal data"): this repo is public.
+#   - private terms from the PRIVATE_TERMS secret (never committed), over tracked
+#     files, commit messages and the PR title/body; hits print only file:line and
+#     "private term #n" (logs are public). Secret unset -> warning, not a failure.
+#   - no places.tsv / *-places.tsv / GPS tracks / raw insta360-upload paths.
+#   - no tracked image with GPS EXIF.
+name: privacy-guard
+
+on:
+  pull_request:
+    # edited: a title/body change re-runs the PR text check.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-guard-${{ github.ref }}
+  # Never skip a push to main; only superseded PR runs are cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install Pillow + pytest
+        run: python -m pip install pillow==11.3.0 pytest==8.4.2
+      - name: Self-test
+        run: python -m pytest -q -p no:cacheprovider scripts/tests/test_privacy_guard.py
+      # Untrusted PR text goes in through env only, never ${{ }} inside run:.
+      - name: Privacy guard
+        env:
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
+        run: python scripts/privacy-guard.py
