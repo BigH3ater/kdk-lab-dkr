@@ -47,6 +47,10 @@ services:
     volumes:
       - ./run.py:/run.py:ro
       - ../../scripts/vault-lint.py:/lint/vault-lint.py:ro   # via Komodo's whole-repo clone
-      - /opt/kdk-lab/obsidian/vault:/vault:ro                # headless-synced vault, read-only
+      - type: bind                                           # headless-synced vault, read-only
+        source: /opt/kdk-lab/obsidian/vault
+        target: /vault
+        read_only: true
+        bind: { create_host_path: false }                   # missing vault fails the deploy, never an empty dir
     labels:
       kdk.baseline.skip: "healthcheck"   # one-shot
