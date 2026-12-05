@@ -37,6 +37,7 @@ Stack definitions live in `stacks/` in the repo; Komodo deploys them from git. O
 | [advisory-watch](advisory-watch.md) | kdk-log-01 | — (weekly, Grafana → Security) | advisory-watch |
 | [cloudflare-watch](cloudflare-watch.md) | kdk-log-01 | — (hourly + weekly, Grafana → Loki) | cloudflare-watch |
 | [trivy-scan](trivy-scan.md) | all compose hosts | — (weekly, Grafana → Security) | trivy-scan |
+| [vault-lint](vault-lint.md) | kdk-dkr-01 | — (daily counts, Grafana → Loki) | vault-lint |
 | [NUT (UPS)](nut.md) | kdk-dkr-03 | 10.1.30.22:3493 (NUT; 10.1.3.62 on the UPS L2) | nut |
 | [Home Assistant](home-assistant.md) | kdk-dkr-02 | http://10.1.30.21:8123 | home-assistant |
 | [scale-bridge](scale-bridge.md) | kdk-dkr-02 | — (Body Pod 2 BLE → wger; live writes) | scale-bridge |

@@ -1489,6 +1489,37 @@ executions = [
   { execution.type = "DeployStack", execution.params.stack = "docs-to-vault", enabled = true },
 ]
 
+# vault-lint: daily count-only lint of the vault's homelab notes (scripts/vault-lint.py
+# --json via stacks/vault-lint/run.py). Vault mounted read-only; one line of integer
+# counts -> Loki {job="vault-lint"}, never a note name. Exit 3 = vault missing/empty.
+[[stack]]
+tags = ["kdk-lab"]
+name = "vault-lint"
+deploy = false   # run daily by the vault-lint Procedure
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-01"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/vault-lint"
+destroy_before_deploy = true   # one locked down+up so the one-shot re-runs
+
+[[procedure]]
+tags = ["kdk-lab"]
+name = "vault-lint"
+[procedure.config]
+schedule_format = "Cron"
+# Daily 07:27 -- off the gitops-sync :00/:15/:30/:45 slots, clear of docs-to-vault (:42 every 6 h).
+schedule = "0 27 7 * * *"
+schedule_enabled = true
+schedule_timezone = "America/Chicago"
+[[procedure.config.stage]]
+name = "lint"
+enabled = true
+executions = [
+  { execution.type = "DeployStack", execution.params.stack = "vault-lint", enabled = true },
+]
+
 # kroki + obsidian-to-koreader REMOVED 2026-11 (owner decision, reading-sync rollout
 # step 4): vault notes -> PDFs on the tablet (watcher + 6-hourly one-shot, the "Send to
 # reMarkable" plugin queue) and Kroki, its only Mermaid renderer, are retired; no vault
