@@ -47,7 +47,7 @@ LogQL (Grafana → Explore → Loki):
 # latest counts
 {job="vault-lint"} | json | status="ok"
 # overdue homelab tasks over time
-max_over_time({job="vault-lint"} | json | status="ok" | unwrap tasks_overdue [1d])
+max by (host) (max_over_time({job="vault-lint"} | json | status="ok" | unwrap tasks_overdue [1d]))
 # runs that found no vault (should be empty)
 {job="vault-lint"} | json | status!="ok"
 ```
