@@ -1,0 +1,52 @@
+# vault-lint: daily count-only lint of the homelab notes in the headless-synced
+# Obsidian vault, on kdk-dkr-01 (vault-lint procedure, 07:27 America/Chicago).
+# deploy=false + destroy_before_deploy: each run is a fresh one-shot on a fresh
+# repo clone. run.py (stdlib) runs scripts/vault-lint.py --json, rebuilds one
+# line from integer counts only and pushes it to Loki directly,
+# {job="vault-lint", host="kdk-dkr-01"}: a one-shot exits before Alloy's
+# discovery.docker (running containers only) can scrape it. Never --list: the
+# vault is private, no note name, path or text leaves the container.
+#
+# Vault: /opt/kdk-lab/obsidian/vault (kdkadmin 1000:1000 0755), read-only.
+# Network: the default bridge, only for the Loki push to 10.1.20.21:3100
+# (dkr-01's DOCKER-USER policy already allows every container to reach it).
+# Exit 3 when the vault is missing/empty (no note outside 10.Homelab/Reference),
+# so an empty mount never reports zeros as healthy. See docs/services/vault-lint.md.
+name: vault-lint
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  restart: "no"            # one-shot; run daily by the procedure
+  pids_limit: 32
+  mem_limit: 256m          # lint holds every vault .md in memory (~1200 notes)
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  lint:
+    <<: *hardened
+    # Same pinned base as the other python one-shots (advisory-watch, cloudflare-watch).
+    image: python:3.12.16-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    container_name: vault-lint
+    user: "1000:1000"
+    init: true
+    entrypoint: ["python3", "-I", "/run.py"]
+    environment:
+      TZ: America/Chicago
+      VAULT: /vault
+      VAULT_SECTION: 10.Homelab
+      VAULT_LINT: /lint/vault-lint.py
+      LOKI_URL: "${LOKI_URL:-http://10.1.20.21:3100}"   # direct push target
+      NODE_NAME: "${NODE_NAME:-kdk-dkr-01}"             # host label on the Loki stream
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./run.py:/run.py:ro
+      - ../../scripts/vault-lint.py:/lint/vault-lint.py:ro   # via Komodo's whole-repo clone
+      - /opt/kdk-lab/obsidian/vault:/vault:ro                # headless-synced vault, read-only
+    labels:
+      kdk.baseline.skip: "healthcheck"   # one-shot

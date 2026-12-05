@@ -48,7 +48,7 @@ python3 scripts/docs-sudo-check.py docs         # host docker commands written w
 python3 scripts/docs-wikilink-check.py docs     # no dead [[wikilinks]]
 python3 scripts/docs-frontmatter-check.py docs  # title:, updated: on services/hosts, status tag
 python3 scripts/docs-image-drift-check.py .     # Image rows match the stacks/ pins
-uv run --with pytest==8.4.2 python -m pytest scripts/tests/test_docs_checks.py scripts/tests/test_vault_lint.py
+uv run --with pytest==8.4.2 python -m pytest scripts/tests/test_docs_checks.py scripts/tests/test_vault_lint.py scripts/tests/test_vault_lint_job.py
 ```
 
 Image drift: write images in a service page's `Image`/`Images` row as backticked
@@ -62,7 +62,8 @@ names any service page whose stack changed while its `updated:` did not
 
 `scripts/vault-lint.py <vault>` lints the vault's homelab notes and prints counts only
 (`--json` for Loki). Its `--list` option prints note names: local terminal only, never
-in CI or logs.
+in CI or logs. The daily `vault-lint` job ([service page](services/vault-lint.md)) runs
+the counts mode on the synced vault and pushes one line to Loki.
 
 - [Network & addresses](network.md)
 - [Runbooks](runbooks/index.md) — deploy a hardened service, add an alert or a Loki rule, rotate a secret, Renovate PRs, post-merge validation, security alerts, DEE VM, Tdarr
