@@ -22,7 +22,7 @@ x-logging: &logging
 
 services:
   lldap:
-    image: lldap/lldap:v0.6.3-alpine@sha256:2a8454b668c1aba7157e832eab0e242e1e7eb5fb7591d7e7774ba05286511ca8
+    image: lldap/lldap:v0.6.4-alpine@sha256:e788c81d3533c9af927d0ec077103f36c298b542223366da965d39ad3af89703
     container_name: lldap
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -173,7 +173,7 @@ services:
     networks: [default]
 
   redis:
-    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     container_name: authelia-redis
     restart: unless-stopped
     user: "999:999"
