@@ -72,7 +72,7 @@ depth) are slot comments.
 | Purpose | Workout routines + per-set logs + history for jmack and rach, iOS app with offline sync. jmack's four and rach's seven weekday routines from `wger_plan.json` (see above) |
 | Host | [[kdk-dkr-01]] |
 | Endpoint | `https://wger.kmkdp.com` (internal Traefik). Off the LAN: Tailscale (subnet router advertises 10.1.20.0/24; tailnet DNS resolves `*.kmkdp.com` split-horizon) |
-| Images | `docker.io/wger/server:2.7.0` (web, celery_worker, celery_beat), `nginx:1.31.10-alpine`, `postgres:19.0-alpine`, `redis:8.12.0-alpine`, `docker.io/journeyapps/powersync-service:1.29.1`; all digest-pinned, Renovate-tracked |
+| Images | `docker.io/wger/server:2.7.0` (web, celery_worker, celery_beat), `nginx:1.31.10-alpine`, `postgres:19.0-alpine`, `redis:8.12.1-alpine`, `docker.io/journeyapps/powersync-service:1.29.1`; all digest-pinned, Renovate-tracked |
 | Upstream | `wger-project/docker` production compose at commit `bd7851e2` (2026-10-24), adapted to the [compose baseline](../reference/compose-baseline.md) |
 | Deploy | Komodo stack `wger` (`deploy = true`, webhook; `pre_deploy` creates the bind dirs, `op inject`s `.env`, appends the nginx/PowerSync config SHAs) |
 | Storage | `/opt/kdk-lab/wger/postgres` (Postgres 19), `/opt/kdk-lab/wger/media` (exercise images, uploads), `/opt/kdk-lab/wger/static` (collectstatic output, regenerable), `/opt/kdk-lab/wger/beat` (Celery beat schedule) |
