@@ -32,3 +32,6 @@ stacks/immich/config/
 # places.tsv lives only on the NAS next to the raws. privacy-guard CI blocks it too.
 places.tsv
 *-places.tsv
+
+# pytest caches (any depth)
+.pytest_cache/
