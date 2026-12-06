@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: no
 secrets: [kdk-ups-01-nut-upsd]
-updated: 2026-11-04
+updated: 2026-12-06
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -26,6 +26,7 @@ plugged into a host by USB.
 | UPS | Eaton 5PX 1500, network management card (Mosaic firmware) at `10.1.3.63` |
 | Driver | `netxml-ups` over `http://10.1.3.63` — the card serves its XML **anonymously**, so no device credentials are needed |
 | Server | `upsd` in the `nut` stack on [[kdk-dkr-03]] (Pi 5), listening on `:3493` — `10.1.30.22` (VLAN 30) and `10.1.3.62` (VLAN 1, the card's L2). Image `instantlinux/nut-upsd`, pinned by digest (multi-arch) |
+| Image | `instantlinux/nut-upsd`, pinned by digest only (no tag, multi-arch), so the image drift check has nothing to compare; Renovate never touches it (`renovate.json` NUT rules), refresh by hand |
 | UPS path | Host leg `eth1.1` = tagged VLAN 1 on kdk-csw-01 port 19, `10.1.3.62/24`, **no gateway** (`hosts/kdk-dkr-03/kdk-ups-l2.nmconnection`). NUT must reach the card on L2 — see Troubleshooting |
 | upsd user | `monuser` (password `op://kdk-cluster/kdk-ups-01-nut-upsd`) |
 | Clients | [[kdk-nas-01]] (TrueNAS native UPS service, SLAVE mode, → `10.1.3.62`) and [[kdk-hyp-01]] (Proxmox `nut-client` upsmon, → `10.1.30.22`) — both **secondary**, both shut down on low battery |

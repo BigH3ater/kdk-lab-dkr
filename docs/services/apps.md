@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [kdk-dns-adguard-home-admin]
-updated: 2026-11-30
+updated: 2026-12-06
 tags: [homelab/stack, tier/internal, status/live]
 ---
 
@@ -23,6 +23,7 @@ Small internal utilities on kdk-dkr-01: time, AdGuard replication, a Proton SMTP
 | Purpose | NTP, AdGuard sync, proton-bridge, roborock (rmfakecloud retired 2026-10-31) |
 | Status | 🟢 Live |
 | Host | [[kdk-dkr-01]] |
+| Images | `simonrupf/chronyd:0.9.2`, `ghcr.io/bakito/adguardhome-sync:v0.10.2`, `shenxn/protonmail-bridge:3.19.0-1`, `ghcr.io/python-roborock/local_roborock_server:1.2.1` (digest-pinned in `stacks/apps/compose.yaml`) |
 | Endpoints | host-port services only (no Traefik routes since rmfakecloud was retired) |
 | Deploy | Komodo stack `apps` (git-linked, `op inject` pre_deploy) |
 | Storage | `/opt/kdk-lab/apps/<svc>` |

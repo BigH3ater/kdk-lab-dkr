@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: []
-updated: 2026-12-02
+updated: 2026-12-06
 tags: [homelab/stack, tier/infra, status/live, security]
 ---
 
@@ -21,7 +21,7 @@ Every Monday each compose host scans the images of its **running** containers wi
 | Field | Value |
 |---|---|
 | Runs | Monday 06:03 America/Chicago, procedure `trivy-scan` → stacks `trivy-scan-{dkr01,dmz01,mon01,dkr02,dkr03,log01,dkr04}` (one stage, parallel; deploy=false, destroy_before_deploy) |
-| Services | `socket-proxy` (`tecnativa/docker-socket-proxy:v0.5.0`), `scan` (`aquasec/trivy:0.76.2`), `report` (`python:3.12.16-alpine`) |
+| Images | `socket-proxy` (`tecnativa/docker-socket-proxy:v0.5.0`), `scan` (`aquasec/trivy:0.76.2`), `report` (`python:3.12.16-alpine`) |
 | Host access | GET-only Docker API through the proxy (CONTAINERS, IMAGES, INFO, PING, VERSION; POST=0) on an `internal` network; the proxy exits when `report` has finished |
 | Output | Loki `{job="trivy", host="<host>"}`: `image image_id status critical high fixable_critical fixable_high top_cve top_pkg top_fixed`, plus a `summary=1` line |
 | Alert | `TrivyFixableCritical` (fixable_critical > 0), `TrivyScanSilent` |

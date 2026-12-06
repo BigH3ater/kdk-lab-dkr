@@ -72,7 +72,7 @@ services:
 
   db:
     <<: *hardened
-    image: postgres:16.10-alpine
+    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f   # same pin as the live DB stacks; Renovate skips _template, copy the current pin
     container_name: template-db
     # The entrypoint chowns the data dir and drops to the postgres user.
     cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
@@ -83,6 +83,11 @@ services:
     environment:
       POSTGRES_DB: template
       POSTGRES_USER: template
+      # PG18+ images default PGDATA to /var/lib/postgresql/<major>/docker and declare
+      # VOLUME /var/lib/postgresql; pin PGDATA to the classic path so the host bind
+      # mount at /var/lib/postgresql/data stays authoritative (else the server
+      # initdb's a fresh empty cluster in an anonymous volume -- silent data loss).
+      PGDATA: /var/lib/postgresql/data
     volumes:
       - /opt/kdk-lab/template/postgres:/var/lib/postgresql/data
     healthcheck:

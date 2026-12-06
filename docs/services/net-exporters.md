@@ -5,7 +5,7 @@ stack: net-exporters
 tier: infra
 status: live
 secrets: [unifi-api-token-ro, kdk-dns-adguard-home-admin, unifi-snmp-ro-v3-user]
-updated: 2026-11-30
+updated: 2026-12-06
 tags: [homelab/stack, tier/infra, status/live, observability]
 ---
 
@@ -24,6 +24,7 @@ dashboards). They live here, not on mon-01, to keep the alerting Pi lean.
 | Purpose | UniFi, AdGuard and SNMP metrics for the Grafana "Network" dashboards |
 | Host | [[kdk-dkr-01]] (metrics ports bound to `10.1.20.20`, VLAN 20 only) |
 | Stack | `stacks/net-exporters` (`unpoller` + `adguard-exporter` + `snmp-exporter`) |
+| Images | `ghcr.io/unpoller/unpoller:v5.10.2`, `ghcr.io/henrywhitaker3/adguard-exporter:v1.2.3`, `prom/snmp-exporter:v0.31.0` (digest-pinned) |
 | Scraped by | Prometheus on [[kdk-mon-01]] (jobs `unpoller`/`adguard`/`snmp`) |
 | Deploy | Komodo stack `net-exporters` (`deploy = true`), `pre_deploy` `op inject`, webhook |
 | Blast radius | Network dashboards go stale; no alerting impact (metrics only) |

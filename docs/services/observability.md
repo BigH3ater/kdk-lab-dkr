@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [pushover-kdk-lab, kdk-lab-idrac-fanctl-admin]
-updated: 2026-11-30
+updated: 2026-12-06
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -24,8 +24,9 @@ Metrics + alerting live on the independent monitor [[kdk-mon-01]]; logs live on 
 |---|---|
 | Metrics/alerts | Prometheus + Alertmanager (→ Pushover for all; **critical also → email** via the Proton bridge) + Grafana on [[kdk-mon-01]]. Standard: [alerting](../runbooks/pushover-alerts.md#the-standard) |
 | Logs | Loki 3.7.11 on [[kdk-log-01]] (`10.1.20.21`), storage on the VM disk (`/opt/kdk-lab/loki/data`, PBS vzdump of VM 320), 30-day retention; ruler: 14 rule files / 92 alerts (`stacks/loki/rules/`, see Alert rules) → Alertmanager |
-| Collection | per-host `observability-agent` (cAdvisor + Alloy + **docker-event-watch**); `node-exporter` on the two VMs |
-| Weekly security jobs | [[advisory-watch]] (upstream advisories vs pinned tags, kdk-log-01) and [[trivy-scan]] (Trivy on every host), both into Loki; Grafana → Security → Security Advisories |
+| Collection | per-host `observability-agent` (cAdvisor + Alloy + **docker-event-watch**); `node-exporter` stack on kdk-dkr-01, kdk-dkr-dmz-01, kdk-log-01 and kdk-dkr-04 |
+| Images | `prom/prometheus:v3.16.0`, `prom/alertmanager:v0.35.1`, `prom/blackbox-exporter:v0.29.1`, `grafana/grafana:13.3.2`, `ghcr.io/mrlhansen/idrac_exporter:2.6.3`, `tigerblue77/dell_idrac_fan_controller:v1.108` (`monitoring`); `grafana/loki:3.7.11`, `grafana/alloy:v1.22.0` (`loki`); `ghcr.io/google/cadvisor:v0.61.1`, `grafana/alloy:v1.22.0`, `docker:29.10.1-cli`, `ghcr.io/tecnativa/docker-socket-proxy:v0.5.0` (`observability-agent`); `prom/node-exporter:v1.13.1` (`node-exporter`); all digest-pinned |
+| Weekly security jobs | [[advisory-watch]] (upstream advisories vs pinned tags, kdk-log-01) and [[trivy-scan]] (Trivy on every compose host, 7), both into Loki; Grafana → Security → Security Advisories |
 | Fan control | two `tigerblue77` containers on [[kdk-mon-01]]; `fanctl-hyp` **active** (R720 ~3000 RPM, 20%), `fanctl-nas` **active** (R730xd ~4800 RPM, 20%) |
 | Web UI | Grafana `https://grafana.kmkdp.com` (via Traefik on kdk-dkr-01; direct fallback `http://10.1.20.30:3000` when dkr-01 is down) — Prometheus + Loki datasources; Explore for logs |
 | Dashboards | file-provisioned from `stacks/monitoring/grafana/dashboards/<Folder>/` (one Grafana folder per directory; list in `stacks/monitoring/README.md`). Backups → **Nightly backups** (uid `backups-nightly`) is the nightly-backups view ([[backups]] → Observability) |
@@ -37,7 +38,7 @@ Metrics + alerting live on the independent monitor [[kdk-mon-01]]; logs live on 
 # Loki lines go via mon-01 (the laptop cannot reach Loki directly):
 ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/ready'        # ready (Loki; from an allowlisted source)
 curl -s http://10.1.20.30:9090/api/v1/targets | grep -c '"up"'        # cadvisor/node/blackbox targets up
-ssh kdkadmin@10.1.20.30 'curl -sG http://10.1.20.21:3100/loki/api/v1/label/host/values'   # every host present (6)
+ssh kdkadmin@10.1.20.30 'curl -sG http://10.1.20.21:3100/loki/api/v1/label/host/values'   # 10 hosts: the 7 compose hosts + kdk-hyp-01, kdk-gw-01, kdk-dns-01
 ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'    # 92 (14 groups, see Alert rules)
 ssh kdkadmin@10.1.20.30 'sudo docker logs --tail 3 fanctl-hyp'        # temps logged, profile applied
 ```
@@ -162,7 +163,7 @@ ssh kdkadmin@10.1.20.21 'sudo docker logs loki 2>&1 | grep -i -E "rule|ruler" | 
 
 ## Observability
 
-This *is* the observability. Prometheus jobs: `idrac`, `node-external` (12), `cadvisor` (6, incl. kdk-log-01), `blackbox-icmp/-dns/-http-app`, `blackbox-service` (27 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert), `smart-home.yml`. All route to Pushover; Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
+This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `cadvisor` (7, one per compose host), `blackbox-icmp/-dns/-http-app`, `blackbox-service` (26 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert), `smart-home.yml`. All route to Pushover; Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
 
 ## Architecture
 

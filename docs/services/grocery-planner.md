@@ -6,7 +6,7 @@ tier: apps
 status: new
 storage: yes
 secrets: [dashboard-tandoor-rw, vikunja-api-rw]
-updated: 2026-11-11
+updated: 2026-12-06
 tags: [homelab/stack, tier/apps, status/new, tandoor, grocery]
 ---
 
@@ -28,7 +28,7 @@ plan page lives in the dashboard mealplan sidecar at `home.kmkdp.com/meal/grocer
 | Field | Value |
 |---|---|
 | Runs | `grocery-weekly` Tue 18:03 (plan + list + task); `grocery-weekly-poll` Thu 07:05, 12:05, 17:05 (apply the decision; later passes catch a late decision, repeats are no-ops). Both: procedure → stack (deploy=false, destroy_before_deploy) on [[kdk-dkr-01]] |
-| Image | `kdk/grocery-planner` built locally (`auto_pull=false`, `run_build=true`); python 3.12-slim + requests + pyyaml, uid 1000, read-only rootfs, no caps, 256 MB, one-shot |
+| Image | `kdk/grocery-planner:latest` built locally (`auto_pull=false`, `run_build=true`) from `python:3.12.16-slim` + requests + pyyaml, uid 1000, read-only rootfs, no caps, 256 MB, one-shot |
 | Output | stdout JSON lines, also pushed straight to Loki by the job (`{job="grocery-planner", container="grocery-planner"|"grocery-planner-poll"}`; a one-shot exits before Alloy can scrape it); the page `home.kmkdp.com/meal/groceries`; a Vikunja approval task |
 | Secrets | `dashboard-tandoor-rw` (the sidecar's Tandoor account), `vikunja-api-rw` (approval task) — op-injected into `.env.op` and **appended** to the `.env` Komodo writes from the stack `environment` (`GROCERY_MODE`/`GROCERY_POLL`/`GROCERY_SUFFIX`); overwriting `.env` drops those |
 | Storage | `/opt/kdk-lab/dashboard/pantry/freezer.json` (+ `.bak` = the owner's last Pantry tap, `.prebuild` = before the last reservation, `.freezer.lock`): the freezer inventory, shared read-write with the dashboard sidecar (Pantry tab); seed `stacks/grocery-planner/freezer-seed.json` |

@@ -5,7 +5,7 @@ stack: jellystat
 tier: internal
 status: live
 secrets: [jellystat]
-updated: 2026-12-02
+updated: 2026-12-06
 tags: [homelab/service, tier/internal, status/live, media, stats]
 ---
 
@@ -32,6 +32,7 @@ arr apps, not on the DMZ tunnel. Resolves only on the LAN/tailnet (lab DNS).
 | URL | https://jellystat.kmkdp.com (internal Traefik + Authelia) |
 | Host | [[kdk-dkr-01]] |
 | Stack | `stacks/jellystat` (`jellystat` + `jellystat-db`) |
+| Images | `docker.io/cyfershepard/jellystat:1.1.12`, `postgres:19.0-alpine` (`jellystat-db`), both digest-pinned |
 | Auth | Authelia ForwardAuth (`forwardauth@file`) |
 | Data | `/opt/kdk-lab/jellystat/{postgres,backup-data}` |
 | Secrets | `op://kdk-cluster/jellystat` (`postgres_password`, `jwt_secret`) |

@@ -1,7 +1,7 @@
 ---
 title: Backlog & TODOs
 tags: [homelab/backlog, status/planned]
-updated: 2026-09-15
+updated: 2026-12-06
 ---
 
 # Backlog & TODOs
@@ -31,28 +31,14 @@ one and store it (e.g. `op://kdk-ops/github-kdk-lab-dkr-rw`), then:
 
 ---
 
-## Migrate the DB servers to PostgreSQL 18
-
-**Status:** 🟡 ready (plan written) · **Filed:** 2026-10-30
-
-- [ ] Migrate `jellystat`, `tandoor` and `identity` PostgreSQL from 16 → 18,
-      one stack per attended window, following
-      [docs/runbooks/postgres-major-upgrade.md](runbooks/postgres-major-upgrade.md)
-      (order: jellystat → tandoor → identity; identity is SSO, announce the outage).
-- [ ] After all three are on 18 and verified, re-enable the `postgres` majors
-      Renovate rule for `stacks/{identity,jellystat,tandoor}/**` (`enabled: true`;
-      see the runbook's "Re-enable the Renovate rule").
-
-The migration is a logical dump/restore (not an in-place tag bump): a bare tag
-change crash-loops the server on a 16 data dir, and PG18 moved its default
-`PGDATA`, so each stack needs the data dir moved aside, a fresh init, a restore,
-and `PGDATA` pinned. Immich's PG14-vectorchord DB is **out of scope** (tracks
-Immich upstream). See [[komodo-gitops]] and [[backups]].
-
----
-
 ## Recently completed
 
+- **PostgreSQL majors for the DB servers (2026-10-30, 2026-12-02).** `jellystat`,
+  `tandoor` and `identity` went 16 → 18 by dump/restore (2026-10-30), then those
+  three plus `wger` went 18 → 19 (2026-12-02), each in an attended window per
+  [docs/runbooks/postgres-major-upgrade.md](runbooks/postgres-major-upgrade.md).
+  The `postgres` majors Renovate rule is re-enabled (PRs stay behind Dependency
+  Dashboard approval). Immich's PG14-vectorchord DB stays out of scope.
 - **AdGuard DNS from Traefik labels (2026-09-15).** DNS is now derived from each
   stack's compose `Host()` label + target server and reconciled into AdGuard by
   the `dns-reconcile` one-shot, run by the `gitops-sync` procedure's **dns**
