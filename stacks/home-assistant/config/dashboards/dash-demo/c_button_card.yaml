@@ -34,8 +34,8 @@ sections:
     name: Living Room
     icon: mdi:sofa
     variables:
-      temp: sensor.t9_thermostat_current_temperature
-      humidity: sensor.t9_thermostat_current_humidity
+      temp: sensor.living_room_thermostat_temperature
+      humidity: sensor.living_room_thermostat_humidity
       path: /dash-demo/living-room
     grid_options: {columns: 12, rows: 2}
   - type: custom:button-card
@@ -52,8 +52,8 @@ sections:
     name: Theater
     icon: mdi:theater
     variables:
-      temp: sensor.living_room_air_sensor_01_temperature_sensor
-      humidity: sensor.living_room_air_sensor_01_humidity_sensor
+      temp: sensor.theater_air_sensor_temperature
+      humidity: sensor.theater_air_sensor_humidity
       path: /dash-demo/floors
     grid_options: {columns: 12, rows: 2}
 
@@ -66,9 +66,9 @@ sections:
     icon: mdi:sofa
     badges:
     - type: entity
-      entity: sensor.t9_thermostat_current_temperature
+      entity: sensor.living_room_thermostat_temperature
     - type: entity
-      entity: sensor.t9_thermostat_current_humidity
+      entity: sensor.living_room_thermostat_humidity
   - type: custom:button-card
     template: control_tile
     entity: switch.living_room_outlet
@@ -76,21 +76,21 @@ sections:
     icon: mdi:lamp
     grid_options: {columns: 6, rows: 1}
   - type: tile
-    entity: cover.0xbc026efffe57b2fc
+    entity: cover.living_room_shade
     name: Blind
     grid_options: {columns: 12}
     features_position: inline
     features:
     - type: cover-position
   - type: tile
-    entity: climate.t9_thermostat
+    entity: climate.living_room_thermostat
     name: Thermostat
     grid_options: {columns: 12}
     features_position: inline
     features:
     - type: target-temperature
   - type: tile
-    entity: media_player.living_room
+    entity: media_player.living_room_tv
     name: HomePod
     grid_options: {columns: 12}
     features_position: inline
@@ -113,7 +113,7 @@ sections:
     icon: mdi:silverware-fork-knife
     badges:
     - type: entity
-      entity: sensor.bosch_dishwasher_operation_state
+      entity: sensor.kitchen_dishwasher_operation_state
       icon: mdi:dishwasher
   - type: custom:button-card
     template: control_tile
@@ -122,26 +122,19 @@ sections:
     icon: mdi:power-socket-us
     grid_options: {columns: 6, rows: 1}
   - type: tile
-    entity: cover.0xbc026efffe579f1b
+    entity: cover.kitchen_north_shade
     name: North Blind
     grid_options: {columns: 12}
     features_position: inline
     features:
     - type: cover-position
   - type: tile
-    entity: cover.0x3425b4fffe32a918
+    entity: cover.kitchen_south_shade
     name: South Blind
     grid_options: {columns: 12}
     features_position: inline
     features:
     - type: cover-position
-  - type: tile
-    entity: media_player.kitchen
-    name: HomePod
-    grid_options: {columns: 12}
-    features_position: inline
-    features:
-    - type: media-player-volume-slider
   - type: custom:button-card
     template: vacuum_room
     entity: input_button.rr_clean_kitchen
@@ -159,9 +152,9 @@ sections:
     icon: mdi:theater
     badges:
     - type: entity
-      entity: sensor.living_room_air_sensor_01_temperature_sensor
+      entity: sensor.theater_air_sensor_temperature
     - type: entity
-      entity: sensor.living_room_air_sensor_01_humidity_sensor
+      entity: sensor.theater_air_sensor_humidity
   - type: tile
     entity: light.theater_lights
     name: All lights
@@ -171,34 +164,34 @@ sections:
     - type: light-brightness
   - type: custom:button-card
     template: control_tile
-    entity: light.theater_1_2
+    entity: light.theater_lights_1_2
     name: Lights 1 & 2
     grid_options: {columns: 6, rows: 1}
   - type: custom:button-card
     template: control_tile
-    entity: light.theater_3_4
+    entity: light.theater_lights_3_4
     name: Lights 3 & 4
     grid_options: {columns: 6, rows: 1}
   - type: custom:button-card
     template: control_tile
-    entity: light.theater_5_6
+    entity: light.theater_lights_5_6
     name: Lights 5 & 6
     grid_options: {columns: 6, rows: 1}
   - type: custom:button-card
     template: control_tile
-    entity: light.theater_7_8
+    entity: light.theater_lights_7_8
     name: Lights 7 & 8
     grid_options: {columns: 6, rows: 1}
   - type: custom:button-card
     template: control_tile
-    entity: media_player.theater_2
+    entity: media_player.theater_tv
     name: Apple TV
     icon: mdi:apple
     tap_action: {action: more-info}
     grid_options: {columns: 6, rows: 1}
   - type: custom:button-card
     template: control_tile
-    entity: media_player.theater_theater_homepod
+    entity: media_player.theater_speaker
     name: HomePod
     icon: mdi:speaker
     tap_action: {action: more-info}

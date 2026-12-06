@@ -149,7 +149,7 @@ sections:
       hash. Feels like an app on a phone and keeps the overview behind it.
       Needs Bubble Card; hidden in the section editor.
   - type: tile
-    entity: sensor.t9_thermostat_current_temperature
+    entity: sensor.living_room_thermostat_temperature
     name: Living Room subview
     icon: mdi:arrow-right-circle
     vertical: true
@@ -159,7 +159,7 @@ sections:
       action: navigate
       navigation_path: /dash-demo/living-room
   - type: tile
-    entity: sensor.t9_thermostat_current_temperature
+    entity: sensor.living_room_thermostat_temperature
     name: Living Room pop-up
     icon: mdi:card-outline
     vertical: true
@@ -199,7 +199,7 @@ sections:
     type: entities
     title: Air
     target:
-      area_id: [living_room, basement]
+      area_id: [living_room, theater]
     entity_types:
     - sensor/temperature
     - sensor/humidity
@@ -212,7 +212,7 @@ sections:
     type: entities
     title: Water
     target:
-      area_id: [living_room, kitchen, master_bedroom, bedroom, rachel_s_office, computer_room, front_door, garage, basement, theater, datacenter]
+      area_id: [master_bedroom, living_room, kitchen, master_closet, master_bathroom, rachels_office, spare_bedroom_1, full_bath, half_bath, laundry_room, entry, hallway, garage, theater, guest_room, jacobs_office, basement_bathroom, mechanical_room]
     entity_types:
     - binary_sensor/moisture
     - valve

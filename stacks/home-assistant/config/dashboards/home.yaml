@@ -9,16 +9,16 @@ views:
   max_columns: 4
   badges:
   - type: entity
-    entity: climate.t9_thermostat
+    entity: climate.living_room_thermostat
     name: Inside
   - type: entity
-    entity: sensor.t9_thermostat_current_humidity
+    entity: sensor.living_room_thermostat_humidity
     name: Humidity
   - type: entity
     entity: vacuum.mr_slave_2
     name: Vacuum
   - type: entity
-    entity: sensor.bosch_dishwasher_operation_state
+    entity: sensor.kitchen_dishwasher_operation_state
     name: Dishwasher
   sections:
 
@@ -28,14 +28,14 @@ views:
       heading: Living Room
       icon: mdi:sofa
     - type: tile
-      entity: climate.t9_thermostat
+      entity: climate.living_room_thermostat
       name: Thermostat
       features:
       - type: target-temperature
       - type: climate-hvac-modes
         hvac_modes: [heat, cool, heat_cool, "off"]
     - type: tile
-      entity: cover.0xbc026efffe57b2fc
+      entity: cover.living_room_shade
       name: Blind
       features:
       - type: cover-open-close
@@ -44,7 +44,7 @@ views:
       entity: switch.living_room_outlet
       name: Outlet
     - type: tile
-      entity: media_player.living_room
+      entity: media_player.living_room_tv
       name: HomePod
       features:
       - type: media-player-volume-slider
@@ -64,13 +64,13 @@ views:
       heading: Kitchen
       icon: mdi:silverware-fork-knife
     - type: tile
-      entity: cover.0xbc026efffe579f1b
+      entity: cover.kitchen_north_shade
       name: North Blind
       features:
       - type: cover-open-close
       - type: cover-position
     - type: tile
-      entity: cover.0x3425b4fffe32a918
+      entity: cover.kitchen_south_shade
       name: South Blind
       features:
       - type: cover-open-close
@@ -78,11 +78,6 @@ views:
     - type: tile
       entity: switch.kitchen_outlet
       name: Outlet
-    - type: tile
-      entity: media_player.kitchen
-      name: HomePod
-      features:
-      - type: media-player-volume-slider
     - type: button
       name: Vacuum Kitchen
       icon: mdi:robot-vacuum
@@ -99,26 +94,26 @@ views:
       heading: Dishwasher
       icon: mdi:dishwasher
     - type: tile
-      entity: sensor.bosch_dishwasher_operation_state
+      entity: sensor.kitchen_dishwasher_operation_state
       name: Status
     - type: tile
-      entity: sensor.bosch_dishwasher_remaining_program_time
+      entity: sensor.kitchen_dishwasher_remaining_program_time
       name: Time Remaining
     - type: tile
-      entity: select.bosch_dishwasher_selected_program
+      entity: select.kitchen_dishwasher_selected_program
       name: Program
       features:
       - type: select-options
     - type: tile
-      entity: switch.bosch_dishwasher_power
+      entity: switch.kitchen_dishwasher_power
       name: Power
     - type: tile
-      entity: button.bosch_dishwasher_start
+      entity: button.kitchen_dishwasher_start
       name: Start
       icon: mdi:play
       color: green
     - type: tile
-      entity: button.bosch_dishwasher_abort
+      entity: button.kitchen_dishwasher_abort
       name: Stop
       icon: mdi:stop
       color: red
@@ -129,13 +124,13 @@ views:
       heading: Master Bedroom
       icon: mdi:bed-king
     - type: tile
-      entity: cover.0x3425b4fffe32a911
+      entity: cover.master_bedroom_north_shade
       name: North Blind
       features:
       - type: cover-open-close
       - type: cover-position
     - type: tile
-      entity: cover.south_bedroom
+      entity: cover.master_bedroom_south_shade
       name: South Blind
       features:
       - type: cover-open-close
@@ -149,12 +144,7 @@ views:
       entity: light.master_bedroom_ceiling_fan_light
       name: Fan Light
     - type: tile
-      entity: media_player.bedroom
-      name: HomePod
-      features:
-      - type: media-player-volume-slider
-    - type: tile
-      entity: media_player.apple_tv_master_bedroom
+      entity: media_player.master_bedroom_tv
       name: Apple TV
     - type: button
       name: Vacuum Bedroom
@@ -181,7 +171,7 @@ views:
       heading: Master Bathroom
       icon: mdi:shower
     - type: tile
-      entity: cover.master_bathroom_blind
+      entity: cover.master_bathroom_shade
       name: Blind
       features:
       - type: cover-open-close
@@ -202,13 +192,13 @@ views:
       heading: Bedrooms
       icon: mdi:bed
     - type: tile
-      entity: cover.0xbc026efffe57b2df
+      entity: cover.rachels_office_shade
       name: East Blind
       features:
       - type: cover-open-close
       - type: cover-position
     - type: tile
-      entity: cover.west_bedroom_blind
+      entity: cover.spare_bedroom_1_shade
       name: West Blind
       features:
       - type: cover-open-close
@@ -234,30 +224,30 @@ views:
       features:
       - type: light-brightness
     - type: tile
-      entity: light.theater_1_2
+      entity: light.theater_lights_1_2
       name: Theater 1 & 2
       features:
       - type: light-brightness
     - type: tile
-      entity: light.theater_3_4
+      entity: light.theater_lights_3_4
       name: Theater 3 & 4
       features:
       - type: light-brightness
     - type: tile
-      entity: light.theater_5_6
+      entity: light.theater_lights_5_6
       name: Theater 5 & 6
       features:
       - type: light-brightness
     - type: tile
-      entity: light.theater_7_8
+      entity: light.theater_lights_7_8
       name: Theater 7 & 8
       features:
       - type: light-brightness
     - type: tile
-      entity: media_player.theater_2
+      entity: media_player.theater_tv
       name: Apple TV
     - type: tile
-      entity: media_player.theater_theater_homepod
+      entity: media_player.theater_speaker
       name: HomePod
       features:
       - type: media-player-volume-slider
@@ -268,19 +258,14 @@ views:
       heading: Basement
       icon: mdi:home-floor-b
     - type: tile
-      entity: sensor.living_room_air_sensor_01_temperature_sensor
+      entity: sensor.theater_air_sensor_temperature
       name: Temperature
     - type: tile
-      entity: sensor.living_room_air_sensor_01_humidity_sensor
+      entity: sensor.theater_air_sensor_humidity
       name: Humidity
     - type: tile
-      entity: binary_sensor.living_room_air_sensor_01_motion_sensor
+      entity: binary_sensor.theater_air_sensor_motion
       name: Motion
-    - type: tile
-      entity: media_player.basement
-      name: HomePod
-      features:
-      - type: media-player-volume-slider
 
   - type: grid
     cards:

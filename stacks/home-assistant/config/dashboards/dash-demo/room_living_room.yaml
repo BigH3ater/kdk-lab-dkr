@@ -21,10 +21,10 @@ header:
       (`/dash-demo/bubble#living-room`).
 badges:
 - type: entity
-  entity: sensor.t9_thermostat_current_temperature
+  entity: sensor.living_room_thermostat_temperature
   name: Temperature
 - type: entity
-  entity: sensor.t9_thermostat_current_humidity
+  entity: sensor.living_room_thermostat_humidity
   name: Humidity
 sections:
 
@@ -59,14 +59,14 @@ sections:
       confirmation:
         text: "Vacuum Living Room now?"
   - type: tile
-    entity: cover.0xbc026efffe57b2fc
+    entity: cover.living_room_shade
     name: Blind
     grid_options: {columns: 12, rows: 2}
     features:
     - type: cover-open-close
     - type: cover-position
   - type: tile
-    entity: media_player.living_room
+    entity: media_player.living_room_tv
     name: HomePod
     grid_options: {columns: 12, rows: 2}
     features:
@@ -80,7 +80,7 @@ sections:
     heading: Climate
     icon: mdi:thermostat
   - type: thermostat
-    entity: climate.t9_thermostat
+    entity: climate.living_room_thermostat
     grid_options: {columns: 12}
     features:
     - type: climate-hvac-modes
@@ -90,7 +90,7 @@ sections:
     hours_to_show: 24
     grid_options: {columns: 12}
     entities:
-    - entity: sensor.t9_thermostat_current_temperature
+    - entity: sensor.living_room_thermostat_temperature
       name: Temperature
-    - entity: sensor.t9_thermostat_current_humidity
+    - entity: sensor.living_room_thermostat_humidity
       name: Humidity
