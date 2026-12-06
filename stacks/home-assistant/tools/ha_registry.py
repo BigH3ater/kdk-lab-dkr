@@ -57,7 +57,9 @@ class WS:
         port = u.port or (443 if secure else 80)
         sock = socket.create_connection((u.hostname, port), timeout=30)
         if secure:
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=u.hostname)
+            ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            sock = ctx.wrap_socket(sock, server_hostname=u.hostname)
         self.s = sock
         key = base64.b64encode(os.urandom(16)).decode()
         req = (f"GET /api/websocket HTTP/1.1\r\nHost: {u.hostname}:{port}\r\nUpgrade: websocket\r\n"
