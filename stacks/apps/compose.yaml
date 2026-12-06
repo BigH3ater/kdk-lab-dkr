@@ -10,7 +10,7 @@ services:
   # 10.1.20.20:123, so clients see no change. cmdport 0 turns off the UDP
   # command port; chronyc uses the unix socket in /run/chrony.
   ntp:
-    image: simonrupf/chronyd:0.9.2@sha256:65b8c04632d5420044ab2295bb1b4f414ecf3b354a3e4bd19c4aedfd0866c7a5
+    image: simonrupf/chronyd:0.9.3@sha256:49b2951e18911358354f11533e82d31a291f89f09ddda88772999ede5d0fdb7c
     container_name: ntp
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]

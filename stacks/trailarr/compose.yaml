@@ -13,7 +13,7 @@
 name: trailarr
 services:
   trailarr:
-    image: nandyalu/trailarr:0.14.3@sha256:03946a894afa807fc414e48546e94f01aac8c496569a683518da38414d5378ab
+    image: nandyalu/trailarr:0.14.5@sha256:106230c29adf935a84bd36d7bd1840d470aab7376a5229a8308dbaa3d567146d
     container_name: trailarr
     restart: unless-stopped
     # The image entrypoint (root) runs `chmod -R 755 /config` and replaces
