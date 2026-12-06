@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: no
 secrets: []
-updated: 2026-12-04
+updated: 2026-12-06
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -52,6 +52,21 @@ max by (host) (max_over_time({job="vault-lint"} | json | status="ok" | unwrap ta
 {job="vault-lint"} | json | status!="ok"
 ```
 
+## Alerts
+
+Loki ruler rules in `stacks/loki/rules/vault-lint.yml` (group `vault-lint`, `scope: vault-lint`, both `warning` → Pushover). They read only the `status` field; counts never alert, and the alert text carries no note names.
+
+| Rule | Fires when | First check |
+|---|---|---|
+| `VaultLintFailed` | a line in the last 2 h has `status != "ok"` (`vault_empty` or `lint_error`); one notification per bad run, resolves ~2 h later | the Troubleshooting row for the status in the alert |
+| `VaultLintMissing` | no `{job="vault-lint"}` line at all for 26 h (missed daily run or exit 5), held 1 h | Komodo → Procedures → vault-lint run history; `docker logs vault-lint` on kdk-dkr-01 |
+
+The job has pushed daily since 2026-12-05, so `VaultLintMissing` does not fire just because the job is new. Check the ruler loaded them:
+
+```bash
+ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -A2 'name: vault-lint'
+```
+
 ## Troubleshooting
 
 | Problem | Cause | Command to validate |
@@ -59,7 +74,7 @@ max by (host) (max_over_time({job="vault-lint"} | json | status="ok" | unwrap ta
 | Exit 3, `status="vault_empty"` | obsidian-headless not syncing, or the vault dir was wiped/recreated empty | `ssh kdkadmin@10.1.20.20 'find /opt/kdk-lab/obsidian/vault/10.Homelab -name "*.md" -not -path "*/Reference/*" \| wc -l'` |
 | Exit 4, `status="lint_error"` | the lint script crashed or printed a non-integer count (stderr is never echoed, by design) | run `python3 scripts/vault-lint.py <vault> --json` locally on a vault copy |
 | Exit 5 | Loki push failed; the line is only in `docker logs vault-lint` | `curl -s http://10.1.20.21:3100/ready` from dkr-01 |
-| No line in Loki | procedure did not run | Komodo → Procedures → vault-lint → last run |
+| No line in Loki (`VaultLintMissing`) | procedure did not run, or exit 5 | Komodo → Procedures → vault-lint → last run; `docker logs vault-lint` on kdk-dkr-01 |
 
 ## Dependencies
 
