@@ -1,0 +1,1257 @@
+{
+ "comment": "Owner-approved HA registry cleanup (2026-12-06). Applied by ha_registry.py; see the PR body for the window order.",
+ "floors": [
+  {
+   "floor_id": "main",
+   "name": "Main",
+   "level": 0,
+   "icon": "mdi:home-floor-0"
+  },
+  {
+   "floor_id": "basement",
+   "name": "Basement",
+   "level": -1,
+   "icon": "mdi:home-floor-negative-1"
+  }
+ ],
+ "labels": [
+  {
+   "label_id": "water",
+   "name": "Water",
+   "icon": "mdi:water",
+   "color": "blue"
+  },
+  {
+   "label_id": "air",
+   "name": "Air",
+   "icon": "mdi:air-filter",
+   "color": "cyan"
+  },
+  {
+   "label_id": "energy",
+   "name": "Energy",
+   "icon": "mdi:lightning-bolt",
+   "color": "amber"
+  },
+  {
+   "label_id": "battery",
+   "name": "Battery",
+   "icon": "mdi:battery-alert",
+   "color": "orange"
+  }
+ ],
+ "areas": [
+  {
+   "area_id": "master_bedroom",
+   "name": "Master Bedroom",
+   "floor_id": "main",
+   "icon": "mdi:bed-king"
+  },
+  {
+   "area_id": "living_room",
+   "name": "Living Room",
+   "floor_id": "main",
+   "icon": "mdi:sofa",
+   "temperature_entity_id": "sensor.living_room_thermostat_temperature",
+   "humidity_entity_id": "sensor.living_room_thermostat_humidity"
+  },
+  {
+   "area_id": "kitchen",
+   "name": "Kitchen",
+   "floor_id": "main",
+   "icon": "mdi:silverware-fork-knife"
+  },
+  {
+   "area_id": "master_closet",
+   "name": "Master Closet",
+   "floor_id": "main",
+   "icon": "mdi:hanger"
+  },
+  {
+   "area_id": "master_bathroom",
+   "name": "Master Bathroom",
+   "floor_id": "main",
+   "icon": "mdi:shower"
+  },
+  {
+   "area_id": "rachels_office",
+   "name": "Rachel's Office",
+   "create_as": "Rachels Office",
+   "floor_id": "main",
+   "icon": "mdi:desk"
+  },
+  {
+   "area_id": "spare_bedroom_1",
+   "name": "Spare Bedroom 1",
+   "floor_id": "main",
+   "icon": "mdi:bed"
+  },
+  {
+   "area_id": "full_bath",
+   "name": "Full Bath",
+   "floor_id": "main",
+   "icon": "mdi:bathtub"
+  },
+  {
+   "area_id": "half_bath",
+   "name": "Half Bath",
+   "floor_id": "main",
+   "icon": "mdi:toilet"
+  },
+  {
+   "area_id": "laundry_room",
+   "name": "Laundry Room",
+   "floor_id": "main",
+   "icon": "mdi:washing-machine"
+  },
+  {
+   "area_id": "entry",
+   "name": "Entry",
+   "floor_id": "main",
+   "icon": "mdi:door",
+   "aliases": [
+    "Front Door",
+    "Drop Zone"
+   ]
+  },
+  {
+   "area_id": "hallway",
+   "name": "Hallway",
+   "floor_id": "main",
+   "icon": "mdi:shoe-print"
+  },
+  {
+   "area_id": "garage",
+   "name": "Garage",
+   "floor_id": "main",
+   "icon": "mdi:garage"
+  },
+  {
+   "area_id": "theater",
+   "name": "Theater",
+   "floor_id": "basement",
+   "icon": "mdi:theater",
+   "temperature_entity_id": "sensor.theater_air_sensor_temperature",
+   "humidity_entity_id": "sensor.theater_air_sensor_humidity"
+  },
+  {
+   "area_id": "guest_room",
+   "name": "Guest Room",
+   "floor_id": "basement",
+   "icon": "mdi:bed-queen"
+  },
+  {
+   "area_id": "jacobs_office",
+   "name": "Jacob's Office",
+   "create_as": "Jacobs Office",
+   "floor_id": "basement",
+   "icon": "mdi:desk"
+  },
+  {
+   "area_id": "basement_bathroom",
+   "name": "Basement Bathroom",
+   "floor_id": "basement",
+   "icon": "mdi:shower"
+  },
+  {
+   "area_id": "mechanical_room",
+   "name": "Mechanical Room",
+   "floor_id": "basement",
+   "icon": "mdi:server",
+   "aliases": [
+    "Datacenter",
+    "Computer Room"
+   ]
+  }
+ ],
+ "delete_areas": [
+  "apple_tv_master_bedroom",
+  "basement",
+  "bedroom",
+  "computer_room",
+  "datacenter",
+  "front_door",
+  "rachel_s_office"
+ ],
+ "delete_config_entries": [
+  {
+   "entry_id": "1cb5d68be2d09f7879eaee4af0fed878",
+   "domain": "apple_tv",
+   "title": "Kitchen",
+   "why": "dead: old HomePod at 10.1.3.232 (no ping), sw 17.6, only 'off' in recorder; live kitchen HomePod is the other Kitchen entry"
+  },
+  {
+   "entry_id": "a8b787320e26d04d781c71de9281bbca",
+   "domain": "apple_tv",
+   "title": "Basement",
+   "why": "dead: HomePod at 10.1.3.211 (no ping), sw 17.6, only 'off' in recorder"
+  },
+  {
+   "entry_id": "b1f6208333ef7c41a0dd3fa7eed5c5a2",
+   "domain": "apple_tv",
+   "title": "Bedroom",
+   "why": "owner Q5: Apple TV 4 long gone"
+  },
+  {
+   "entry_id": "81ffa9e12f030ec69c0ce22ae66a4f35",
+   "domain": "ipp",
+   "title": "Brother DCP-J152W",
+   "why": "owner Q7: duplicate of the brother integration"
+  },
+  {
+   "entry_id": "8127ecb75497619a2ab7180be91488f0",
+   "domain": "ipp",
+   "title": "Office Printer @ MacBook Pro",
+   "why": "owner Q7: unused"
+  }
+ ],
+ "delete_scripts": [
+  {
+   "key": "play_plex_video_on_apple_tv",
+   "why": "owner Q8: Plex is gone"
+  }
+ ],
+ "devices": [
+  {
+   "device_id": "d6df2bc2108bddbba60028aa5adbcf85",
+   "was": "North Kitchen",
+   "area_id": "kitchen",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "9d467f4ce51f77bf79fd8f8efff8ba70",
+   "was": "South Kitchen",
+   "area_id": "kitchen",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "8f61881077e465ce1c019dcef7fd427e",
+   "was": "Living Room",
+   "area_id": "living_room",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "156978d55af18d5693f1130635bac480",
+   "was": "North Master Bedroom",
+   "area_id": "master_bedroom",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "63bf24ffb47f76ff18e0550183de5bc3",
+   "was": "South Master Bedroom",
+   "area_id": "master_bedroom",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "5f1d2adfd47e7c44574a2e89d82367f9",
+   "was": "Master Bathroom Blind",
+   "area_id": "master_bathroom",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "4b2b9a07f3b81329c15ba190bcaf9a18",
+   "was": "East Bedroom",
+   "area_id": "rachels_office",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "72f235825878d264482eacf6d719294b",
+   "was": "West Bedroom Blind",
+   "area_id": "spare_bedroom_1",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "1fbdf8d2207a4645a9dc78de72ed23fc",
+   "was": "Theater 1",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "b05d5c874087d525ae7a5066ba52cdde",
+   "was": "Theater 2",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "6f449f05ea1beb1c033f2bc00e0cb13f",
+   "was": "Theater 3",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "6e6ab8fbf34b84b726bfffcff7f11a2e",
+   "was": "Theater 4",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "5c05dc3eb24d13ddc1a100b5715c763c",
+   "was": "Theater 5",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "b7dbede325e08655ad8495ff64a8e3bd",
+   "was": "Theater 6",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "fba6fc257079b56912a9b0ba530e2f77",
+   "was": "Theater 7",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "e17545abe87815a97d1d6673d95f923f",
+   "was": "Theater 8",
+   "area_id": "theater",
+   "name_by_user": null,
+   "note": "name via z2m friendly_name"
+  },
+  {
+   "device_id": "4f46c7c272740c10e1c1f7048b64a840",
+   "was": "Bosch Dishwasher",
+   "area_id": "kitchen",
+   "name_by_user": "Kitchen Dishwasher",
+   "labels": [
+    "water",
+    "energy"
+   ]
+  },
+  {
+   "device_id": "ffab70dd60b8fde33295dd7275f5458d",
+   "was": "Kitchen Outlet",
+   "area_id": "kitchen",
+   "labels": [
+    "energy"
+   ]
+  },
+  {
+   "device_id": "ea270bbc406e715ec2ba384fe02d7d84",
+   "was": "Kitchen",
+   "area_id": "kitchen",
+   "name_by_user": "Kitchen Speaker"
+  },
+  {
+   "device_id": "777b4f331fbf099365a9e5a5a9b0c6e1",
+   "was": "Living Room Outlet",
+   "area_id": "living_room",
+   "labels": [
+    "energy"
+   ]
+  },
+  {
+   "device_id": "7781afdaf5e862f9dd5d6d898e547966",
+   "was": "Living Room",
+   "area_id": "living_room",
+   "name_by_user": "Living Room TV"
+  },
+  {
+   "device_id": "5f009e744ccd5b63965a6639b75595a1",
+   "was": "T9 Thermostat",
+   "area_id": "living_room",
+   "name_by_user": "Living Room Thermostat",
+   "labels": [
+    "air"
+   ]
+  },
+  {
+   "device_id": "18e1ae2fecc8198397d7d6ff81e05421",
+   "was": "TSTAT-ACFAA1",
+   "area_id": "living_room",
+   "name_by_user": "Living Room Thermostat Hub"
+  },
+  {
+   "device_id": "f1d07c1ed978dab1c2f6c8132c0b6a5b",
+   "was": "Apple TV Master Bedroom",
+   "area_id": "master_bedroom",
+   "name_by_user": "Master Bedroom TV"
+  },
+  {
+   "device_id": "3feea41ee3d06975e3bf2ee1c17abbd6",
+   "was": "Master Bedroom Ceiling Fan",
+   "area_id": "master_bedroom"
+  },
+  {
+   "device_id": "3b5410b03c59b2858abdeb49762b0750",
+   "was": "Master Bedroom Ceiling Fan Light",
+   "area_id": "master_bedroom"
+  },
+  {
+   "device_id": "f6af866b9fea9c0f8ba413400c05303e",
+   "was": "DCP-J152W",
+   "area_id": "rachels_office",
+   "name_by_user": "Rachel's Office Printer"
+  },
+  {
+   "device_id": "98809ab9cb770691ee013105959007ac",
+   "was": "Smart Bridge 2",
+   "area_id": "rachels_office",
+   "name_by_user": "Rachel's Office Lighting Hub"
+  },
+  {
+   "device_id": "8f43702265554fe3963feccb44db95e8",
+   "was": "Garage Can Lights",
+   "area_id": "garage",
+   "name_by_user": "Garage Spot Lights"
+  },
+  {
+   "device_id": "aa1dc8af44de7bd67e666d6fe26b8481",
+   "was": "Theater",
+   "area_id": "theater",
+   "name_by_user": "Theater TV"
+  },
+  {
+   "device_id": "d8659e14a3c6a42f165632f390128e03",
+   "was": "Theater HomePod",
+   "area_id": "theater",
+   "name_by_user": "Theater Speaker"
+  },
+  {
+   "device_id": "109631ab0f4590db4ca19532232ac7cf",
+   "was": "Basement Air Sensor 01",
+   "area_id": "theater",
+   "name_by_user": "Theater Air Sensor",
+   "labels": [
+    "air"
+   ]
+  },
+  {
+   "device_id": "64449bed5277ac10a76b2a082c9b141a",
+   "was": "Eaton-5Px",
+   "area_id": "mechanical_room"
+  },
+  {
+   "device_id": "e60b2ad941a4840ef5c22159b749591b",
+   "was": "HASS Bridge:21064",
+   "area_id": null,
+   "note": "HomeKit bridge service device"
+  },
+  {
+   "device_id": "ff8518a9c745d34411db4c8e441a529c",
+   "was": "Home Connect Local",
+   "area_id": null,
+   "note": "marketplace service device"
+  },
+  {
+   "device_id": "b5a6f2c53ab0b044fbff10f37102e764",
+   "was": "Zigbee2MQTT Bridge",
+   "area_id": "mechanical_room"
+  },
+  {
+   "device_id": "85d9d2029caecaf2f811350daadf99ef",
+   "was": "Raspberry Pi",
+   "area_id": "mechanical_room"
+  },
+  {
+   "device_id": "d7afaeb1731a9a8b520fb82779f53a5d",
+   "was": "P1S_01P09C470401525",
+   "area_id": "mechanical_room"
+  },
+  {
+   "device_id": "800b7d9f0952ab11a4c195d0b46fddb1",
+   "was": "P1S_01P09C470401525_AMS_1",
+   "area_id": "mechanical_room"
+  },
+  {
+   "device_id": "4581273eb448b21f75f36d4f2a098c01",
+   "was": "P1S_01P09C470401525_AMS_128",
+   "area_id": "mechanical_room"
+  },
+  {
+   "device_id": "7d288dd5fde1022b9faab8155aadb31a",
+   "was": "P1S_01P09C470401525_ExternalSpool",
+   "area_id": "mechanical_room"
+  }
+ ],
+ "entities": [
+  {
+   "entity_id": "binary_sensor.bosch_dishwasher_aquastop_occurred",
+   "new_entity_id": "binary_sensor.kitchen_dishwasher_aquastop",
+   "labels": [
+    "water"
+   ]
+  },
+  {
+   "entity_id": "binary_sensor.bosch_dishwasher_connection",
+   "new_entity_id": "binary_sensor.kitchen_dishwasher_connection"
+  },
+  {
+   "entity_id": "binary_sensor.bosch_dishwasher_door",
+   "new_entity_id": "binary_sensor.kitchen_dishwasher_door"
+  },
+  {
+   "entity_id": "binary_sensor.bosch_dishwasher_low_water_pressure",
+   "new_entity_id": "binary_sensor.kitchen_dishwasher_low_water_pressure",
+   "labels": [
+    "water"
+   ]
+  },
+  {
+   "entity_id": "binary_sensor.bosch_dishwasher_program_aborted",
+   "new_entity_id": "binary_sensor.kitchen_dishwasher_program_aborted"
+  },
+  {
+   "entity_id": "binary_sensor.bosch_dishwasher_remote_start_allowed",
+   "new_entity_id": "binary_sensor.kitchen_dishwasher_remote_start_allowed"
+  },
+  {
+   "entity_id": "button.bosch_dishwasher_abort",
+   "new_entity_id": "button.kitchen_dishwasher_abort"
+  },
+  {
+   "entity_id": "button.bosch_dishwasher_start",
+   "new_entity_id": "button.kitchen_dishwasher_start"
+  },
+  {
+   "entity_id": "select.bosch_dishwasher_default_program",
+   "new_entity_id": "select.kitchen_dishwasher_default_program"
+  },
+  {
+   "entity_id": "select.bosch_dishwasher_power_state",
+   "new_entity_id": "select.kitchen_dishwasher_power_state"
+  },
+  {
+   "entity_id": "select.bosch_dishwasher_remote_control",
+   "new_entity_id": "select.kitchen_dishwasher_remote_control"
+  },
+  {
+   "entity_id": "select.bosch_dishwasher_rinse_aid",
+   "new_entity_id": "select.kitchen_dishwasher_rinse_aid"
+  },
+  {
+   "entity_id": "select.bosch_dishwasher_selected_program",
+   "new_entity_id": "select.kitchen_dishwasher_selected_program"
+  },
+  {
+   "entity_id": "select.bosch_dishwasher_sound_level_signal",
+   "new_entity_id": "select.kitchen_dishwasher_sound_level_signal"
+  },
+  {
+   "entity_id": "select.bosch_dishwasher_turbidity_sensor_sensitivity",
+   "new_entity_id": "select.kitchen_dishwasher_turbidity_sensor_sensitivity"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_active_program",
+   "new_entity_id": "sensor.kitchen_dishwasher_active_program"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_energy_forecast",
+   "new_entity_id": "sensor.kitchen_dishwasher_energy_forecast",
+   "labels": [
+    "energy"
+   ]
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_operation_state",
+   "new_entity_id": "sensor.kitchen_dishwasher_operation_state"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_power_state",
+   "new_entity_id": "sensor.kitchen_dishwasher_power_state"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_program_end_condition",
+   "new_entity_id": "sensor.kitchen_dishwasher_program_end_condition"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_program_phase",
+   "new_entity_id": "sensor.kitchen_dishwasher_program_phase"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_program_progress",
+   "new_entity_id": "sensor.kitchen_dishwasher_program_progress"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_remaining_program_time",
+   "new_entity_id": "sensor.kitchen_dishwasher_remaining_program_time"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_rinse_aid",
+   "new_entity_id": "sensor.kitchen_dishwasher_rinse_aid"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_start_count",
+   "new_entity_id": "sensor.kitchen_dishwasher_start_count"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_start_in",
+   "new_entity_id": "sensor.kitchen_dishwasher_start_in"
+  },
+  {
+   "entity_id": "sensor.bosch_dishwasher_water_forecast",
+   "new_entity_id": "sensor.kitchen_dishwasher_water_forecast",
+   "labels": [
+    "water"
+   ]
+  },
+  {
+   "entity_id": "switch.bosch_dishwasher_extra_dry",
+   "new_entity_id": "switch.kitchen_dishwasher_extra_dry"
+  },
+  {
+   "entity_id": "switch.bosch_dishwasher_half_load",
+   "new_entity_id": "switch.kitchen_dishwasher_half_load"
+  },
+  {
+   "entity_id": "switch.bosch_dishwasher_hygiene_plus",
+   "new_entity_id": "switch.kitchen_dishwasher_hygiene_plus"
+  },
+  {
+   "entity_id": "switch.bosch_dishwasher_info_light",
+   "new_entity_id": "switch.kitchen_dishwasher_info_light"
+  },
+  {
+   "entity_id": "switch.bosch_dishwasher_power",
+   "new_entity_id": "switch.kitchen_dishwasher_power"
+  },
+  {
+   "entity_id": "cover.0xbc026efffe579f1b",
+   "new_entity_id": "cover.kitchen_north_shade"
+  },
+  {
+   "entity_id": "sensor.0xbc026efffe579f1b_battery",
+   "new_entity_id": "sensor.kitchen_north_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.0xbc026efffe579f1b_linkquality",
+   "new_entity_id": "sensor.kitchen_north_shade_linkquality"
+  },
+  {
+   "entity_id": "cover.0x3425b4fffe32a918",
+   "new_entity_id": "cover.kitchen_south_shade"
+  },
+  {
+   "entity_id": "sensor.0x3425b4fffe32a918_battery",
+   "new_entity_id": "sensor.kitchen_south_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.0x3425b4fffe32a918_linkquality",
+   "new_entity_id": "sensor.kitchen_south_shade_linkquality"
+  },
+  {
+   "entity_id": "cover.0x3425b4fffe32a911",
+   "new_entity_id": "cover.master_bedroom_north_shade"
+  },
+  {
+   "entity_id": "sensor.0x3425b4fffe32a911_battery",
+   "new_entity_id": "sensor.master_bedroom_north_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.0x3425b4fffe32a911_linkquality",
+   "new_entity_id": "sensor.master_bedroom_north_shade_linkquality"
+  },
+  {
+   "entity_id": "cover.south_bedroom",
+   "new_entity_id": "cover.master_bedroom_south_shade"
+  },
+  {
+   "entity_id": "sensor.south_bedroom_battery",
+   "new_entity_id": "sensor.master_bedroom_south_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.south_bedroom_linkquality",
+   "new_entity_id": "sensor.master_bedroom_south_shade_linkquality"
+  },
+  {
+   "entity_id": "cover.0xbc026efffe57b2fc",
+   "new_entity_id": "cover.living_room_shade"
+  },
+  {
+   "entity_id": "sensor.0xbc026efffe57b2fc_battery",
+   "new_entity_id": "sensor.living_room_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.0xbc026efffe57b2fc_linkquality",
+   "new_entity_id": "sensor.living_room_shade_linkquality"
+  },
+  {
+   "entity_id": "cover.master_bathroom_blind",
+   "new_entity_id": "cover.master_bathroom_shade"
+  },
+  {
+   "entity_id": "sensor.master_bathroom_blind_battery",
+   "new_entity_id": "sensor.master_bathroom_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.master_bathroom_blind_linkquality",
+   "new_entity_id": "sensor.master_bathroom_shade_linkquality"
+  },
+  {
+   "entity_id": "cover.0xbc026efffe57b2df",
+   "new_entity_id": "cover.rachels_office_shade"
+  },
+  {
+   "entity_id": "sensor.0xbc026efffe57b2df_battery",
+   "new_entity_id": "sensor.rachels_office_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.0xbc026efffe57b2df_linkquality",
+   "new_entity_id": "sensor.rachels_office_shade_linkquality"
+  },
+  {
+   "entity_id": "cover.west_bedroom_blind",
+   "new_entity_id": "cover.spare_bedroom_1_shade"
+  },
+  {
+   "entity_id": "sensor.west_bedroom_blind_battery",
+   "new_entity_id": "sensor.spare_bedroom_1_shade_battery",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "sensor.west_bedroom_blind_linkquality",
+   "new_entity_id": "sensor.spare_bedroom_1_shade_linkquality"
+  },
+  {
+   "entity_id": "light.0x00158d000502f732",
+   "new_entity_id": "light.theater_light_1",
+   "name": null
+  },
+  {
+   "entity_id": "select.0x00158d000502f732_effect",
+   "new_entity_id": "select.theater_light_1_effect"
+  },
+  {
+   "entity_id": "select.0x00158d000502f732_power_on_behavior",
+   "new_entity_id": "select.theater_light_1_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.0x00158d000502f732_linkquality",
+   "new_entity_id": "sensor.theater_light_1_linkquality"
+  },
+  {
+   "entity_id": "sensor.0x00158d000502f732_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_1_power_on_behavior"
+  },
+  {
+   "entity_id": "light.theater_2",
+   "new_entity_id": "light.theater_light_2"
+  },
+  {
+   "entity_id": "select.theater_2_effect",
+   "new_entity_id": "select.theater_light_2_effect"
+  },
+  {
+   "entity_id": "select.theater_2_power_on_behavior",
+   "new_entity_id": "select.theater_light_2_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.theater_2_linkquality",
+   "new_entity_id": "sensor.theater_light_2_linkquality"
+  },
+  {
+   "entity_id": "sensor.theater_2_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_2_power_on_behavior"
+  },
+  {
+   "entity_id": "light.0x00158d0004fdd4f4",
+   "new_entity_id": "light.theater_light_3",
+   "name": null
+  },
+  {
+   "entity_id": "select.0x00158d0004fdd4f4_effect",
+   "new_entity_id": "select.theater_light_3_effect"
+  },
+  {
+   "entity_id": "select.0x00158d0004fdd4f4_power_on_behavior",
+   "new_entity_id": "select.theater_light_3_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.0x00158d0004fdd4f4_linkquality",
+   "new_entity_id": "sensor.theater_light_3_linkquality"
+  },
+  {
+   "entity_id": "sensor.0x00158d0004fdd4f4_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_3_power_on_behavior"
+  },
+  {
+   "entity_id": "light.theater_4",
+   "new_entity_id": "light.theater_light_4"
+  },
+  {
+   "entity_id": "select.theater_4_effect",
+   "new_entity_id": "select.theater_light_4_effect"
+  },
+  {
+   "entity_id": "select.theater_4_power_on_behavior",
+   "new_entity_id": "select.theater_light_4_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.theater_4_linkquality",
+   "new_entity_id": "sensor.theater_light_4_linkquality"
+  },
+  {
+   "entity_id": "sensor.theater_4_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_4_power_on_behavior"
+  },
+  {
+   "entity_id": "light.theater_5",
+   "new_entity_id": "light.theater_light_5"
+  },
+  {
+   "entity_id": "select.theater_5_effect",
+   "new_entity_id": "select.theater_light_5_effect"
+  },
+  {
+   "entity_id": "select.theater_5_power_on_behavior",
+   "new_entity_id": "select.theater_light_5_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.theater_5_linkquality",
+   "new_entity_id": "sensor.theater_light_5_linkquality"
+  },
+  {
+   "entity_id": "sensor.theater_5_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_5_power_on_behavior"
+  },
+  {
+   "entity_id": "light.theater_6",
+   "new_entity_id": "light.theater_light_6"
+  },
+  {
+   "entity_id": "select.theater_6_effect",
+   "new_entity_id": "select.theater_light_6_effect"
+  },
+  {
+   "entity_id": "select.theater_6_power_on_behavior",
+   "new_entity_id": "select.theater_light_6_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.theater_6_linkquality",
+   "new_entity_id": "sensor.theater_light_6_linkquality"
+  },
+  {
+   "entity_id": "sensor.theater_6_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_6_power_on_behavior"
+  },
+  {
+   "entity_id": "light.0x00158d000502f6d5",
+   "new_entity_id": "light.theater_light_7",
+   "name": null
+  },
+  {
+   "entity_id": "select.0x00158d000502f6d5_effect",
+   "new_entity_id": "select.theater_light_7_effect"
+  },
+  {
+   "entity_id": "select.0x00158d000502f6d5_power_on_behavior",
+   "new_entity_id": "select.theater_light_7_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.0x00158d000502f6d5_linkquality",
+   "new_entity_id": "sensor.theater_light_7_linkquality"
+  },
+  {
+   "entity_id": "sensor.0x00158d000502f6d5_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_7_power_on_behavior"
+  },
+  {
+   "entity_id": "light.0x00158d00050107c5",
+   "new_entity_id": "light.theater_light_8",
+   "name": null
+  },
+  {
+   "entity_id": "select.0x00158d00050107c5_effect",
+   "new_entity_id": "select.theater_light_8_effect"
+  },
+  {
+   "entity_id": "select.0x00158d00050107c5_power_on_behavior",
+   "new_entity_id": "select.theater_light_8_power_on_behavior"
+  },
+  {
+   "entity_id": "sensor.0x00158d00050107c5_linkquality",
+   "new_entity_id": "sensor.theater_light_8_linkquality"
+  },
+  {
+   "entity_id": "sensor.0x00158d00050107c5_power_on_behavior",
+   "new_entity_id": "sensor.theater_light_8_power_on_behavior"
+  },
+  {
+   "entity_id": "light.theater_1_2",
+   "new_entity_id": "light.theater_lights_1_2"
+  },
+  {
+   "entity_id": "light.theater_3_4",
+   "new_entity_id": "light.theater_lights_3_4"
+  },
+  {
+   "entity_id": "light.theater_5_6",
+   "new_entity_id": "light.theater_lights_5_6"
+  },
+  {
+   "entity_id": "light.theater_7_8",
+   "new_entity_id": "light.theater_lights_7_8"
+  },
+  {
+   "entity_id": "climate.t9_thermostat",
+   "new_entity_id": "climate.living_room_thermostat",
+   "labels": [
+    "air"
+   ]
+  },
+  {
+   "entity_id": "sensor.t9_thermostat_current_temperature",
+   "new_entity_id": "sensor.living_room_thermostat_temperature",
+   "labels": [
+    "air"
+   ]
+  },
+  {
+   "entity_id": "sensor.t9_thermostat_current_humidity",
+   "new_entity_id": "sensor.living_room_thermostat_humidity",
+   "labels": [
+    "air"
+   ]
+  },
+  {
+   "entity_id": "select.t9_thermostat_temperature_display_units",
+   "new_entity_id": "select.living_room_thermostat_display_units"
+  },
+  {
+   "entity_id": "button.t9_thermostat_identify",
+   "new_entity_id": "button.living_room_thermostat_identify"
+  },
+  {
+   "entity_id": "button.tstat_acfaa1_identify",
+   "new_entity_id": "button.living_room_thermostat_hub_identify"
+  },
+  {
+   "entity_id": "sensor.living_room_air_sensor_01_temperature_sensor",
+   "new_entity_id": "sensor.theater_air_sensor_temperature",
+   "labels": [
+    "air"
+   ]
+  },
+  {
+   "entity_id": "sensor.living_room_air_sensor_01_humidity_sensor",
+   "new_entity_id": "sensor.theater_air_sensor_humidity",
+   "labels": [
+    "air"
+   ]
+  },
+  {
+   "entity_id": "binary_sensor.living_room_air_sensor_01_motion_sensor",
+   "new_entity_id": "binary_sensor.theater_air_sensor_motion"
+  },
+  {
+   "entity_id": "button.living_room_air_sensor_01_identify",
+   "new_entity_id": "button.theater_air_sensor_identify"
+  },
+  {
+   "entity_id": "binary_sensor.basement_basement_air_sensor_01_low_battery",
+   "new_entity_id": "binary_sensor.theater_air_sensor_battery_low",
+   "labels": [
+    "battery"
+   ]
+  },
+  {
+   "entity_id": "binary_sensor.basement_basement_air_sensor_01_problem",
+   "new_entity_id": "binary_sensor.theater_air_sensor_problem"
+  },
+  {
+   "entity_id": "media_player.living_room",
+   "new_entity_id": "media_player.living_room_tv"
+  },
+  {
+   "entity_id": "remote.living_room",
+   "new_entity_id": "remote.living_room_tv"
+  },
+  {
+   "entity_id": "binary_sensor.living_room_living_room_keyboard_focus",
+   "new_entity_id": "binary_sensor.living_room_tv_keyboard_focus"
+  },
+  {
+   "entity_id": "media_player.theater_2",
+   "new_entity_id": "media_player.theater_tv"
+  },
+  {
+   "entity_id": "remote.theater_2",
+   "new_entity_id": "remote.theater_tv"
+  },
+  {
+   "entity_id": "binary_sensor.theater_theater_keyboard_focus",
+   "new_entity_id": "binary_sensor.theater_tv_keyboard_focus"
+  },
+  {
+   "entity_id": "media_player.theater_theater_homepod",
+   "new_entity_id": "media_player.theater_speaker"
+  },
+  {
+   "entity_id": "remote.theater_theater_homepod",
+   "new_entity_id": "remote.theater_speaker"
+  },
+  {
+   "entity_id": "media_player.apple_tv_master_bedroom",
+   "new_entity_id": "media_player.master_bedroom_tv"
+  },
+  {
+   "entity_id": "remote.apple_tv_master_bedroom",
+   "new_entity_id": "remote.master_bedroom_tv"
+  },
+  {
+   "entity_id": "binary_sensor.master_bedroom_apple_tv_master_bedroom_keyboard_focus",
+   "new_entity_id": "binary_sensor.master_bedroom_tv_keyboard_focus"
+  },
+  {
+   "entity_id": "media_player.kitchen_kitchen",
+   "new_entity_id": "media_player.kitchen_speaker"
+  },
+  {
+   "entity_id": "remote.kitchen_kitchen",
+   "new_entity_id": "remote.kitchen_speaker"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_door_open",
+   "new_entity_id": "binary_sensor.rachels_office_printer_door_open"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_input_tray_empty",
+   "new_entity_id": "binary_sensor.rachels_office_printer_input_tray_empty"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_input_tray_missing",
+   "new_entity_id": "binary_sensor.rachels_office_printer_input_tray_missing"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_low_ink",
+   "new_entity_id": "binary_sensor.rachels_office_printer_low_ink"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_low_paper",
+   "new_entity_id": "binary_sensor.rachels_office_printer_low_paper"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_no_ink",
+   "new_entity_id": "binary_sensor.rachels_office_printer_no_ink"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_no_paper",
+   "new_entity_id": "binary_sensor.rachels_office_printer_no_paper"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_output_tray_almost_full",
+   "new_entity_id": "binary_sensor.rachels_office_printer_output_tray_almost_full"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_output_tray_full",
+   "new_entity_id": "binary_sensor.rachels_office_printer_output_tray_full"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_output_tray_missing",
+   "new_entity_id": "binary_sensor.rachels_office_printer_output_tray_missing"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_paper_jam",
+   "new_entity_id": "binary_sensor.rachels_office_printer_paper_jam"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_preventive_maintenance_overdue",
+   "new_entity_id": "binary_sensor.rachels_office_printer_preventive_maintenance_overdue"
+  },
+  {
+   "entity_id": "binary_sensor.rachel_s_office_dcp_j152w_service_requested",
+   "new_entity_id": "binary_sensor.rachels_office_printer_service_requested"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_b_w_pages",
+   "new_entity_id": "sensor.rachels_office_printer_bw_pages"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_black_ink_remaining",
+   "new_entity_id": "sensor.rachels_office_printer_black_ink"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_color_pages",
+   "new_entity_id": "sensor.rachels_office_printer_color_pages"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_cyan_ink_remaining",
+   "new_entity_id": "sensor.rachels_office_printer_cyan_ink"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_last_restart",
+   "new_entity_id": "sensor.rachels_office_printer_last_restart"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_magenta_ink_remaining",
+   "new_entity_id": "sensor.rachels_office_printer_magenta_ink"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_page_counter",
+   "new_entity_id": "sensor.rachels_office_printer_page_counter"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_status",
+   "new_entity_id": "sensor.rachels_office_printer_message"
+  },
+  {
+   "entity_id": "sensor.dcp_j152w_yellow_ink_remaining",
+   "new_entity_id": "sensor.rachels_office_printer_yellow_ink"
+  },
+  {
+   "entity_id": "sensor.rachel_s_office_dcp_j152w_health",
+   "new_entity_id": "sensor.rachels_office_printer_health"
+  },
+  {
+   "entity_id": "sensor.rachel_s_office_dcp_j152w_printer_status",
+   "new_entity_id": "sensor.rachels_office_printer_status"
+  },
+  {
+   "entity_id": "switch.smart_bridge_2_unassigned_smart_away",
+   "new_entity_id": "switch.rachels_office_lighting_hub_smart_away"
+  },
+  {
+   "entity_id": "sensor.kitchen_outlet_power",
+   "labels": [
+    "energy"
+   ]
+  },
+  {
+   "entity_id": "sensor.kitchen_outlet_energy",
+   "labels": [
+    "energy"
+   ]
+  },
+  {
+   "entity_id": "sensor.living_room_outlet_power",
+   "labels": [
+    "energy"
+   ]
+  },
+  {
+   "entity_id": "sensor.living_room_outlet_energy",
+   "labels": [
+    "energy"
+   ]
+  }
+ ],
+ "z2m": {
+  "base_topic": "zigbee2mqtt",
+  "renames": [
+   {
+    "ieee": "0xbc026efffe579f1b",
+    "from": "North Kitchen",
+    "to": "Kitchen North Shade"
+   },
+   {
+    "ieee": "0x3425b4fffe32a918",
+    "from": "South Kitchen",
+    "to": "Kitchen South Shade"
+   },
+   {
+    "ieee": "0xbc026efffe57b2fc",
+    "from": "Living Room",
+    "to": "Living Room Shade"
+   },
+   {
+    "ieee": "0x3425b4fffe32a911",
+    "from": "North Master Bedroom",
+    "to": "Master Bedroom North Shade"
+   },
+   {
+    "ieee": "0xbc026efffe57ba02",
+    "from": "South Master Bedroom",
+    "to": "Master Bedroom South Shade"
+   },
+   {
+    "ieee": "0x3425b4fffe32a98d",
+    "from": "Master Bathroom Blind",
+    "to": "Master Bathroom Shade"
+   },
+   {
+    "ieee": "0xbc026efffe57b2df",
+    "from": "East Bedroom",
+    "to": "Rachel's Office Shade"
+   },
+   {
+    "ieee": "0xbc026efffe3a3821",
+    "from": "West Bedroom Blind",
+    "to": "Spare Bedroom 1 Shade"
+   },
+   {
+    "ieee": "0x00158d000502f732",
+    "from": "Theater 1",
+    "to": "Theater Light 1"
+   },
+   {
+    "ieee": "0x00158d000502ffd9",
+    "from": "Theater 2",
+    "to": "Theater Light 2"
+   },
+   {
+    "ieee": "0x00158d0004fdd4f4",
+    "from": "Theater 3",
+    "to": "Theater Light 3"
+   },
+   {
+    "ieee": "0x00158d00050107a2",
+    "from": "Theater 4",
+    "to": "Theater Light 4"
+   },
+   {
+    "ieee": "0x00158d0004c3b2e2",
+    "from": "Theater 5",
+    "to": "Theater Light 5"
+   },
+   {
+    "ieee": "0x00158d0004f9168c",
+    "from": "Theater 6",
+    "to": "Theater Light 6"
+   },
+   {
+    "ieee": "0x00158d000502f6d5",
+    "from": "Theater 7",
+    "to": "Theater Light 7"
+   },
+   {
+    "ieee": "0x00158d00050107c5",
+    "from": "Theater 8",
+    "to": "Theater Light 8"
+   }
+  ]
+ },
+ "homekit": {
+  "entry_id": "01J8D7T21NK8C587G0DJXMV3XS",
+  "title": "HASS Bridge:21064"
+ },
+ "untouched_note": "Excluded: Roborock/vacuum, P1S/Bambu ids, homelab REST/NUT sensors, the two Aqara door contacts (owner Q3)."
+}
