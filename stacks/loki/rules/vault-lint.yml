@@ -7,7 +7,9 @@
 # alert text uses nothing but `status` and `host`.
 # `| json status` extracts that one field, so no count ever becomes a label.
 #
-# Window 26h = one daily run plus slack for DST and a late start.
+# VaultLintFailed looks back 2h (pages once per bad run, like advisories.yml and
+# backups.yml); VaultLintMissing looks back 26h = one daily run plus slack for
+# DST and a late start.
 # Test: Grafana Explore, `{job="vault-lint"} | json status | status!="ok"` over 7 d.
 # Runbook: docs/services/vault-lint.md#alerts
 groups:
@@ -15,12 +17,12 @@ groups:
     interval: 1m
     rules:
       # A run reported vault_empty (exit 3: the synced vault is missing or has no
-      # homelab notes) or lint_error (exit 4: the lint script crashed). Stays
-      # firing until the bad line is 26h old, even if the next run is ok.
+      # homelab notes) or lint_error (exit 4: the lint script crashed). 2h window:
+      # one notification per bad run, resolves ~2h later; the next run re-checks.
       - alert: VaultLintFailed
         expr: |
           sum by (host, status) (count_over_time({job="vault-lint"}
-            | json status | status!="ok" [26h])) > 0
+            | json status | status!="ok" [2h])) > 0
         for: 0m
         labels:
           severity: warning
@@ -28,7 +30,7 @@ groups:
           scope: vault-lint
         annotations:
           summary: "vault-lint run failed on {{ $labels.host }} (status={{ $labels.status }})"
-          description: "The daily vault-lint run pushed status={{ $labels.status }} instead of ok. vault_empty: check obsidian-headless sync and /opt/kdk-lab/obsidian/vault on kdk-dkr-01; lint_error: run scripts/vault-lint.py --json locally on a vault copy. Resolves 26h after the failed run."
+          description: "The daily vault-lint run pushed status={{ $labels.status }} instead of ok. vault_empty: check obsidian-headless sync and /opt/kdk-lab/obsidian/vault on kdk-dkr-01; lint_error: run scripts/vault-lint.py --json locally on a vault copy. Resolves ~2h after the failed run; the next daily run fires again if it is still failing."
           runbook: docs/services/vault-lint.md#alerts
 
       # No line at all for 26h: the procedure did not run (disabled, Komodo

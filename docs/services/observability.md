@@ -139,10 +139,10 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `CloudflareEdgeCertExpiring` | `cloudflare.yml` | warning | Cloudflare edge cert for kmkdp.com expiring (… days left) | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `CloudflareZoneSettingDrift` | `cloudflare.yml` | warning | A Cloudflare zone setting for kmkdp.com drifted from policy | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `BackupFileShrank` | `backups.yml` | warning | A nightly backup file (archive or pg dump) is under 50% of the previous file's size (pack.sh `backup-manifest` pct < 50) | [backups](backups.md#observability) |
-| `VaultLintFailed` | `vault-lint.yml` | warning | A daily vault-lint run pushed `status` other than ok (`vault_empty` / `lint_error`) in the last 26h | [vault-lint](vault-lint.md#alerts) |
-| `VaultLintMissing` | `vault-lint.yml` | warning | No vault-lint line in Loki for 26h (daily run missed or push failed), held 1h | [vault-lint](vault-lint.md#alerts) |
 | `CloudflareRuleDrift` | `cloudflare.yml` | warning | Cloudflare custom/rate-limit rules or DNS records for kmkdp.com changed since last week; one-time notice, resolves ~2h after the weekly run | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `CloudflareWatchMissing` | `cloudflare.yml` | warning | No cloudflare-watch output in Loki for 3h (hourly check silent) | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
+| `VaultLintFailed` | `vault-lint.yml` | warning | A daily vault-lint run pushed `status` other than ok (`vault_empty` / `lint_error`) in the last 2h (once per bad run) | [vault-lint](vault-lint.md#alerts) |
+| `VaultLintMissing` | `vault-lint.yml` | warning | No vault-lint line in Loki for 26h (daily run missed or push failed), held 1h | [vault-lint](vault-lint.md#alerts) |
 | `KomodoManualDeploy` | `komodo.yml` | info | A person ran `DeployStack`/`RestartStack` by hand (Komodo Core log line not authenticated as the gitops `Action`) | [komodo-manual-deploy](../runbooks/pushover-alerts.md#komodo-manual-deploy) |
 
 Not in Loki: long-lived HA tokens (`ha_llat_count`, Prometheus on kdk-mon-01). Rules marked *inferred wording* match log text that was not yet observed in this lab; confirm with one test event and tighten.

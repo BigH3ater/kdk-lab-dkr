@@ -58,7 +58,7 @@ Loki ruler rules in `stacks/loki/rules/vault-lint.yml` (group `vault-lint`, `sco
 
 | Rule | Fires when | First check |
 |---|---|---|
-| `VaultLintFailed` | any line in the last 26 h has `status != "ok"` (`vault_empty` or `lint_error`); stays firing until that line is 26 h old | the Troubleshooting row for the status in the alert |
+| `VaultLintFailed` | a line in the last 2 h has `status != "ok"` (`vault_empty` or `lint_error`); one notification per bad run, resolves ~2 h later | the Troubleshooting row for the status in the alert |
 | `VaultLintMissing` | no `{job="vault-lint"}` line at all for 26 h (missed daily run or exit 5), held 1 h | Komodo → Procedures → vault-lint run history; `docker logs vault-lint` on kdk-dkr-01 |
 
 The job has pushed daily since 2026-12-05, so `VaultLintMissing` does not fire just because the job is new. Check the ruler loaded them:
