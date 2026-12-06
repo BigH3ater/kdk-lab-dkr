@@ -203,10 +203,11 @@ def test_full_plan_apply_and_rollback_simulate_cleanly():
 
 
 class FakeFlowHA:
-    """Replays the HomeKit options-flow step shapes (init -> include -> climate -> bridged_device_triggers)."""
+    """Replays the live HA 2026.11.3 HomeKit options-flow shapes: init -> include (EntitySelector, no option
+    list) -> climate (one Required field per climate entity) -> bridged_device_triggers (multi_select)."""
 
-    def __init__(self, include, selectable):
-        self.include, self.selectable, self.calls, self.step = include, selectable, [], 0
+    def __init__(self, include):
+        self.include, self.calls, self.step = include, [], 0
 
     def form(self, step, schema):
         return {"type": "form", "flow_id": "f1", "step_id": step, "data_schema": schema}
@@ -217,21 +218,24 @@ class FakeFlowHA:
             return None
         self.step += 1
         if self.step == 1:
-            return self.form("init", [{"name": "mode", "default": "bridge"},
-                                      {"name": "include_exclude_mode", "default": "include"},
-                                      {"name": "domains", "default": ["light", "sensor"]}])
+            return self.form("init", [
+                {"name": "mode", "required": True, "default": "bridge", "type": "select", "options": [["bridge", "bridge"]]},
+                {"name": "include_exclude_mode", "required": True, "default": "include", "type": "select"},
+                {"name": "domains", "required": True, "default": ["light", "sensor"], "type": "multi_select"}])
         if self.step == 2:
-            return self.form("include", [{"name": "entities", "default": self.include,
-                                          "options": {e: e for e in self.selectable}}])
+            return self.form("include", [{"name": "entities", "required": True, "default": self.include,
+                                          "selector": {"entity": {"multiple": True, "include_entities": []}}}])
         if self.step == 3:
-            return self.form("climate", [{"name": "climate_hvac_modes", "default": []}])
+            return self.form("climate", [{"name": "Living Room Thermostat (climate.living_room_thermostat)",
+                                          "required": True, "default": "automatic", "type": "select"}])
         if self.step == 4:
-            return self.form("bridged_device_triggers", [{"name": "devices", "default": []}])
+            return self.form("bridged_device_triggers", [{"name": "devices", "required": False, "default": ["dev1"],
+                                                          "type": "multi_select", "options": {"dev1": "Hub"}}])
         return {"type": "create_entry"}
 
 
 def test_homekit_dry_run_reads_and_aborts():
-    ha = FakeFlowHA(["a.b"], ["a.b"])
+    ha = FakeFlowHA(["a.b"])
     r = hr.homekit_walk(ha, "hk")
     assert r == {"steps": [{"step": "init", "fields": ["mode", "include_exclude_mode", "domains"]},
                            {"step": "include", "fields": ["entities"]}], "include": ["a.b"], "saved": False}
@@ -240,21 +244,98 @@ def test_homekit_dry_run_reads_and_aborts():
 
 
 def test_homekit_apply_walks_every_step():
-    ha = FakeFlowHA(["a.old"], ["a.new", "b.c"])
-    r = hr.homekit_walk(ha, "hk", ["a.new", "b.c"])
+    ha = FakeFlowHA(["a.old"])
+    r = hr.homekit_walk(ha, "hk", ["a.new", "b.c"], known_ids={"a.new", "b.c", "x.y"})
     assert r["saved"] is True
     assert [s["step"] for s in r["steps"][:-1]] == ["init", "include", "climate", "bridged_device_triggers"]
+    assert ha.calls[1][2] == {"mode": "bridge", "include_exclude_mode": "include", "domains": ["light", "sensor"]}
     assert ha.calls[2][2] == {"entities": ["a.new", "b.c"]}
-    assert ha.calls[3][2] == {"climate_hvac_modes": []} and ha.calls[4][2] == {"devices": []}
+    assert ha.calls[3][2] == {"Living Room Thermostat (climate.living_room_thermostat)": "automatic"}
+    assert ha.calls[4][2] == {"devices": ["dev1"]}  # stored bridged devices kept
     assert not any(c[0] == "DELETE" for c in ha.calls)
 
 
-def test_homekit_apply_aborts_when_ids_not_selectable():
-    ha = FakeFlowHA(["a.old"], ["a.new"])
+def test_homekit_apply_aborts_when_ids_not_in_registry():
+    ha = FakeFlowHA(["a.old"])
     with pytest.raises(RuntimeError, match="nothing saved"):
-        hr.homekit_walk(ha, "hk", ["a.new", "b.missing"])
+        hr.homekit_walk(ha, "hk", ["a.new", "b.missing"], known_ids={"a.new"})
     assert ha.calls[-1][0] == "DELETE"
     assert len([c for c in ha.calls if c[0] == "POST"]) == 2  # flow start + init only; include never submitted
+
+
+class FakeWS:
+    def __init__(self, script):
+        self.script, self.sent = list(script), []
+
+    def send(self, obj):
+        self.sent.append(obj)
+
+    def recv(self):
+        return self.script.pop(0)(self.sent[-1]) if callable(self.script[0]) else self.script.pop(0)
+
+
+def fake_ha(script):
+    ha = object.__new__(hr.HA)
+    ha.ws, ha.write, ha.n, ha.events = FakeWS(script), True, 0, []
+    return ha
+
+
+def ev(sub, payload):
+    return {"id": sub, "type": "event", "event": {"variables": {"trigger": {"payload": json.dumps(payload)}}}}
+
+
+def ok(msg):
+    return {"id": msg["id"], "type": "result", "success": True, "result": None}
+
+
+def test_event_before_result_is_buffered():
+    """The z2m response can overtake the call_service result; wait_event must still see it."""
+    ha = fake_ha([ev(1, {"status": "ok"}), ok])
+    ha.n = 1
+    ha.call("call_service", domain="mqtt", service="publish", service_data={})
+    assert json.loads(ha.wait_event(1)["variables"]["trigger"]["payload"]) == {"status": "ok"}
+
+
+Z2M_PLAN = {"z2m": {"base_topic": "zigbee2mqtt", "renames": [
+    {"ieee": "0xaaa", "from": "0xaaa", "to": "Kitchen North Shade"},
+    {"ieee": "0xbbb", "from": "Theater 1", "to": "Theater Light 1"}]}}
+
+
+def devices_result(names):
+    def r(msg):
+        return {"id": msg["id"], "type": "result", "success": True, "result": [
+            {"id": k, "name": v, "identifiers": [["mqtt", f"zigbee2mqtt_{k}"]]} for k, v in names.items()]}
+    return r
+
+
+def test_z2m_rename_with_event_first():
+    ha = fake_ha([devices_result({"0xaaa": "0xaaa", "0xbbb": "Theater 1"}), ok,
+                  ev(2, {"status": "ok"}), ok, ev(2, {"status": "ok"}), ok])
+    lines, errs = [], []
+    assert hr.z2m_rename(ha, Z2M_PLAN, lines.append, errs.append) == 0
+    assert errs == [] and len(lines) == 2
+    published = [s for s in ha.ws.sent if s["type"] == "call_service"]
+    assert json.loads(published[0]["service_data"]["payload"]) == {"from": "0xaaa", "to": "Kitchen North Shade",
+                                                                   "homeassistant_rename": False}
+
+
+def test_z2m_rerun_is_idempotent():
+    """Second run: one device already renamed (skipped, nothing published), the other finishes."""
+    ha = fake_ha([devices_result({"0xaaa": "Kitchen North Shade", "0xbbb": "Theater 1"}), ok,
+                  ok, ev(2, {"status": "ok"})])
+    lines, errs = [], []
+    assert hr.z2m_rename(ha, Z2M_PLAN, lines.append, errs.append) == 0
+    assert lines[0].startswith("already Kitchen North Shade")
+    assert len([s for s in ha.ws.sent if s["type"] == "call_service"]) == 1
+
+
+def test_z2m_real_error_fails_loudly():
+    ha = fake_ha([devices_result({"0xaaa": "0xaaa"}), ok, ok,
+                  ev(2, {"status": "error", "error": "friendly_name 'Kitchen North Shade' is already in use"})])
+    plan = {"z2m": {"base_topic": "zigbee2mqtt", "renames": Z2M_PLAN["z2m"]["renames"][:1]}}
+    errs = []
+    assert hr.z2m_rename(ha, plan, lambda m: None, errs.append) == 1
+    assert "FAILED 0xaaa" in errs[0]
 
 
 def test_verify_checks_homekit():

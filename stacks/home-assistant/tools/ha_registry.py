@@ -125,6 +125,7 @@ class HA:
         if self.ws.recv().get("type") != "auth_ok":
             raise PermissionError("HA rejected the token")
         self.n = 0
+        self.events: list[dict] = []  # subscription events that arrived while waiting for a result
 
     READ_TYPES = frozenset({"config/area_registry/list", "config/floor_registry/list", "config/label_registry/list",
                   "config/device_registry/list", "config/entity_registry/list", "config_entries/get", "get_states",
@@ -137,6 +138,9 @@ class HA:
         self.ws.send({"id": self.n, "type": type_, **kw})
         while True:
             msg = self.ws.recv()
+            if msg.get("type") == "event":
+                self.events.append(msg)
+                continue
             if msg.get("id") == self.n and msg.get("type") == "result":
                 if not msg.get("success"):
                     raise RuntimeError(f"{type_} failed: {msg.get('error')}")
@@ -144,11 +148,19 @@ class HA:
 
     def wait_event(self, sub_id: int, timeout: float = 15.0) -> dict:
         """Next event message for a subscription id (used by `z2m --execute`)."""
+        for i, msg in enumerate(self.events):
+            if msg.get("id") == sub_id:
+                return self.events.pop(i)["event"]
         end = time.time() + timeout
         while time.time() < end:
-            msg = self.ws.recv()
+            try:
+                msg = self.ws.recv()
+            except OSError as exc:
+                raise TimeoutError(str(exc)) from None
             if msg.get("id") == sub_id and msg.get("type") == "event":
                 return msg["event"]
+            if msg.get("type") == "event":
+                self.events.append(msg)
         raise TimeoutError("no event before timeout")
 
     def rest(self, method: str, path: str, body: dict | None = None):
@@ -179,9 +191,11 @@ def _defaults(schema: list) -> dict:
     return out
 
 
-def homekit_walk(ha: HA, entry_id: str, new_include: list | None = None) -> dict:
+def homekit_walk(ha: HA, entry_id: str, new_include: list | None = None, known_ids: set | None = None) -> dict:
     """Open the HomeKit options flow. Without new_include: read the include step and abort (dry-run).
-    With new_include: submit it and finish the flow (apply / rollback)."""
+    With new_include: submit it and finish the flow (apply / rollback). known_ids = entity ids in the
+    registry right now; any id to submit that is not there aborts the flow before anything is saved.
+    (The live 2026.11 include field is an EntitySelector without an option list, so the registry is the check.)"""
     r = ha.rest("POST", "/api/config/config_entries/options/flow", {"handler": entry_id, "show_advanced_options": False})
     flow_id, steps, current = r["flow_id"], [], None
     try:
@@ -198,13 +212,7 @@ def homekit_walk(ha: HA, entry_id: str, new_include: list | None = None) -> dict
                 current = values.get("entities", [])
                 if new_include is None:
                     return {"steps": steps, "include": current, "saved": False}
-                field = next((f for f in schema if f["name"] == "entities"), {})
-                options = field.get("options")
-                if isinstance(options, dict):
-                    options = list(options)
-                elif isinstance(options, list):
-                    options = [o[0] if isinstance(o, (list, tuple)) else (o.get("value") if isinstance(o, dict) else o) for o in options]
-                missing = [e for e in new_include if options is not None and e not in options]
+                missing = [e for e in new_include if known_ids is not None and e not in known_ids]
                 if missing or len(set(new_include)) != len(new_include):
                     # HA would drop these silently and the bridge would lose accessories: abort, save nothing.
                     raise RuntimeError(f"HomeKit include: not selectable {missing} (or duplicates); flow aborted, nothing saved")
@@ -653,7 +661,8 @@ def run_op(ha: HA, op: dict):
     if kind == "script_restore":
         return ha.rest("POST", f"/api/config/script/config/{args['key']}", args["config"])
     if kind == "homekit_include":
-        return homekit_walk(ha, args["entry_id"], args["entities"])
+        known = {e["entity_id"] for e in ha.call("config/entity_registry/list")}
+        return homekit_walk(ha, args["entry_id"], args["entities"], known)
     raise ValueError(kind)
 
 
@@ -725,6 +734,43 @@ def verify(plan: dict, live: dict) -> list[str]:
     return errs
 
 
+# --------------------------------------------------------------------------- z2m renames
+def z2m_rename(ha: HA, plan: dict, out=print, err=None) -> int:
+    """Publish the friendly_name renames through HA's mqtt.publish and check each z2m response.
+    Idempotent: a device whose current name (HA's copy of the z2m friendly_name) already equals the
+    target is skipped, and "already in use" for such a device counts as done. Returns the failure count."""
+    err = err or (lambda m: print(m, file=sys.stderr))
+    base = plan["z2m"]["base_topic"]
+    names = {}
+    for d in ha.call("config/device_registry/list"):
+        for ident in d.get("identifiers") or []:
+            if ident[0] == "mqtt" and str(ident[1]).startswith("zigbee2mqtt_0x"):
+                names[ident[1].removeprefix("zigbee2mqtt_")] = d.get("name")
+    ha.call("subscribe_trigger", trigger={"platform": "mqtt", "topic": f"{base}/bridge/response/device/rename"})
+    sub = ha.n
+    failed = 0
+    for z in plan["z2m"]["renames"]:
+        if names.get(z["ieee"]) == z["to"]:
+            out(f"already {z['to']} ({z['ieee']}), skipped")
+            continue
+        ha.call("call_service", domain="mqtt", service="publish",
+                service_data={"topic": f"{base}/bridge/request/device/rename",
+                              "payload": json.dumps({"from": z["ieee"], "to": z["to"], "homeassistant_rename": False})})
+        try:
+            trig = ha.wait_event(sub)["variables"]["trigger"]
+            resp = json.loads(trig.get("payload") or "{}")
+        except (TimeoutError, KeyError, ValueError) as exc:
+            resp = {"status": "error", "error": f"no usable response: {exc}"}
+        if resp.get("status") == "ok":
+            out(f"renamed {z['ieee']} -> {z['to']}")
+        elif "already in use" in str(resp.get("error")) and names.get(z["ieee"]) == z["to"]:
+            out(f"already {z['to']} ({z['ieee']})")
+        else:
+            failed += 1
+            err(f"FAILED {z['ieee']} -> {z['to']}: {resp.get('error')}")
+    return failed
+
+
 # --------------------------------------------------------------------------- repo refs
 def repo_refs(plan: dict, root: Path) -> list[str]:
     olds = [p["entity_id"] for p in plan["entities"] if p.get("new_entity_id") and p["new_entity_id"] != p["entity_id"]]
@@ -788,24 +834,7 @@ def main(argv=None) -> int:
             for z in renames:
                 print(json.dumps({"topic": topic, "payload": {"from": z["ieee"], "to": z["to"], "homeassistant_rename": False}}))
             return 0
-        ha = HA(a.url, token_from(a), write=True)
-        resp_topic = plan["z2m"]["base_topic"] + "/bridge/response/device/rename"
-        ha.call("subscribe_trigger", trigger={"platform": "mqtt", "topic": resp_topic})
-        sub = ha.n
-        failed = 0
-        for z in renames:
-            ha.call("call_service", domain="mqtt", service="publish",
-                    service_data={"topic": topic, "payload": json.dumps({"from": z["ieee"], "to": z["to"], "homeassistant_rename": False})})
-            try:
-                trig = ha.wait_event(sub)["variables"]["trigger"]
-                resp = json.loads(trig.get("payload") or "{}")
-            except (TimeoutError, KeyError, ValueError) as exc:
-                resp = {"status": "error", "error": f"no usable response: {exc}"}
-            if resp.get("status") != "ok":
-                failed += 1
-                print(f"FAILED {z['ieee']} -> {z['to']}: {resp.get('error')}", file=sys.stderr)
-            else:
-                print(f"renamed {z['ieee']} -> {z['to']}")
+        failed = z2m_rename(HA(a.url, token_from(a), write=True), plan)
         if failed:
             print(f"{failed} z2m rename(s) failed: stop here, do not run apply", file=sys.stderr)
         return 1 if failed else 0
