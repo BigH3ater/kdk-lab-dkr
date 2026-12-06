@@ -22,7 +22,7 @@ Nightly app-state backups run as one-shot stacks that a Komodo Procedure redeplo
 |---|---|
 | Purpose | pg dumps + `/opt/kdk-lab` rsync to the NAS, then selected sets offsite |
 | Status | 🟢 Local NAS live (nightly 03:20) · 🟢 offsite packs per-host `tar.zst` (+ the CAD library `3d-prints-*.tar.zst`) then syncs `offsite/` + `pve-templates/` + `*/pgdump/` to Proton · 🟡 photo originals (Immich + Insta360) synced file by file to `proton-crypt:photos/` and to Backblaze B2 `b2photoscrypt:photos/` + the Immich DB dumps to `b2photoscrypt:immich-db/` (`backup-photos`, [[photo-offsite]]) |
-| Hosts | [[kdk-dkr-01]] (`backup-dkr-01`), [[kdk-dkr-dmz-01]] (`backup-dmz`) |
+| Hosts | [[kdk-dkr-01]] (`backup-dkr-01`), [[kdk-dkr-dmz-01]] (`backup-dmz`), [[kdk-dkr-04]] (`backup-offsite`, `backup-photos`) |
 | Images | `postgres:19.0-alpine` (pg_dump client), `instrumentisto/rsync-ssh:alpine3.23-r3`, `busybox:1.38.0`, `alpine:3.24.4`, `rclone/rclone:1.76.0` (digest-pinned in the four `stacks/backup-*` compose files) |
 | Deploy | Komodo Procedure `nightly-backups` redeploys both stacks (`deploy = false` otherwise) |
 | Destinations | `/mnt/backup/dkr/<host>` (NFS tankz3) → Proton Drive (crypt) |
@@ -56,7 +56,7 @@ In Komodo, Procedure `nightly-backups` shows a recent successful run.
 | `photos/b2: ...` (any of the above) | same rules, B2 copy | same fixes; B2 seeds separately (2 × 60-min passes) |
 | FAIL `photos/b2: not configured` | no `/etc/kdk/backup-photos-b2/b2.env` on kdk-dkr-04, or a line empty (Proton unaffected) | [[photo-offsite]] § B2, steps B4 |
 | FAIL/WARN `photos/b2: Immich DB dump ...` | the B2 copy of `immich-*.sql.gz` failed or found no dump | check tonight's `pgdump immich` line above; [[photo-offsite]] § B2 |
-| rclone can't read cached tokens | image newer than the login version | pin `rclone/rclone:1.75.2` (the version that did the interactive login) |
+| rclone can't read cached tokens | image newer than the login version | pin back to the last `rclone/rclone` tag that read the tokens (see git history of the compose pin) |
 
 ## Dependencies
 

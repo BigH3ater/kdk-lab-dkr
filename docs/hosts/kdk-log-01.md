@@ -12,7 +12,7 @@ vmid: 320
 console: Proxmox → VM 320 → Console
 standards: compliant
 secrets: []
-updated: 2026-11-30
+updated: 2026-12-06
 tags: [homelab/host, role/log-host, status/live, tier/internal]
 ---
 
@@ -27,7 +27,7 @@ A small VM that holds the lab's logs: Loki plus the Alloy syslog receiver. It ha
 | Field | Value |
 |---|---|
 | Purpose | Log storage and search (Loki), syslog intake, log-based alerts (Loki ruler) |
-| Status | 🟢 Live since 2026-10-28 (PR #67, fix #84) — built by `scripts/create-vm-kdk-log-01.sh` (security plan B1); logs from all six hosts, ruler 11 groups / 76 rules |
+| Status | 🟢 Live since 2026-10-28 (PR #67, fix #84) — built by `scripts/create-vm-kdk-log-01.sh` (security plan B1); logs from all 10 hosts; ruler rules listed in [[observability]] |
 | Host | VM 320 on kdk-hyp-01 |
 | Address | `10.1.20.21/27` (VLAN 20), gw `10.1.20.1`, DNS `10.1.1.53`. No storage-net NIC |
 | OS | Debian 13 (template 9000) |
@@ -54,7 +54,7 @@ ssh kdkadmin@10.1.20.21 'sudo nft list table inet kdk-input | head -5'
 ssh kdkadmin@10.1.20.21 'sudo docker info | grep -A2 "Default Address Pools"'          # 10.213.0.0/16 /24
 # From mon-01 (the laptop cannot reach Loki directly):
 ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/ready'                                 # ready (from an allowed source)
-ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'   # 76 (11 groups)
+ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'   # matches the rule count in observability.md
 ```
 
 ## Troubleshooting
