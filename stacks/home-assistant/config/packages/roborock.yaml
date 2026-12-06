@@ -70,8 +70,9 @@ input_text:
 input_boolean:
   rr_off_charger_alerted: { name: "Roborock Off-Charger Alert Sent", icon: mdi:power-plug-off }
   # One switch for guests (they sleep in the basement bedroom) and vacations:
-  # ON = Node-RED skips every SCHEDULED run of both vacuums (main floor and
-  # basement). Buttons and Daily Clean still work. Off by default; HA restores
+  # ON = Node-RED skips every SCHEDULED vacuum run (gate f_pause; the basement
+  # run, when it is built, must check this same flag). Buttons and Daily Clean
+  # still work; a run already going is not stopped. Off by default; HA restores
   # the last state across restarts. (owner, 2026-12-06)
   rr_schedules_paused: { name: "Pause Vacuum Schedules", icon: mdi:robot-vacuum-off }
 
