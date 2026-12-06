@@ -1990,7 +1990,8 @@ webhook_enabled = true
 # deploy/auto_pull/webhook settings as the learn.kmkdp.com stack above (the
 # same private-repo, locally built pattern): auto_pull=false (the image is
 # built locally, nothing to pull), webhook accepted like every other stack
-# (HMAC-checked listener).
+# (HMAC-checked listener). pre_deploy renders the app's .env from 1Password
+# Connect (its .env.tpl lives in the app repo), like the other dkr-01 stacks.
 [[stack]]
 tags = ["kdk-lab"]
 name = "study-quest"
@@ -2006,6 +2007,7 @@ run_directory = "."
 file_paths = ["compose.komodo.yaml"]
 auto_pull = false
 run_build = true
+pre_deploy.command = "sh -c '. /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
 webhook_enabled = true
 
 # ---- security detection: weekly advisory-watch + trivy-scan (security plan B4) ----
