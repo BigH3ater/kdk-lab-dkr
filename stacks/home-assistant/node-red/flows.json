@@ -1022,7 +1022,7 @@
         "y": 75,
         "wires": [
             [
-                "f_34",
+                "f_pause",
                 "f_nx"
             ]
         ],
@@ -1050,7 +1050,7 @@
         "y": 130,
         "wires": [
             [
-                "f_34",
+                "f_pause",
                 "f_nx"
             ]
         ],
@@ -1097,6 +1097,27 @@
             []
         ],
         "g": "g_start"
+    },
+    {
+        "id": "f_pause",
+        "type": "function",
+        "z": "rr_tab_1",
+        "g": "g_start",
+        "name": "schedules paused?",
+        "func": "// Schedule pause (owner, 2026-12-06): input_boolean.rr_schedules_paused ON\n// (guests in the basement bedroom, or a vacation) skips this SCHEDULED run.\n// Only the schedule injects pass through here; Daily Clean (t_33) and the room\n// buttons go straight on. Anything but 'on' (off, unknown, unavailable) runs:\n// a missing helper must not silently stop every clean.\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst p = _st['input_boolean.rr_schedules_paused'];\nif (p && p.state === 'on') {\n    node.status({fill:'grey', shape:'ring', text:'skipped: schedules paused ' + new Date().toLocaleString()});\n    node.warn('scheduled run skipped: input_boolean.rr_schedules_paused is on');\n    return null;\n}\nnode.status({fill:'green', text:'ran ' + new Date().toLocaleString()});\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 95,
+        "wires": [
+            [
+                "f_34"
+            ]
+        ]
     },
     {
         "id": "f_34",

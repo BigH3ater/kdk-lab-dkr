@@ -69,6 +69,11 @@ input_text:
 # for an alert that exists (it used to clear on every dock, ~14 a day).
 input_boolean:
   rr_off_charger_alerted: { name: "Roborock Off-Charger Alert Sent", icon: mdi:power-plug-off }
+  # One switch for guests (they sleep in the basement bedroom) and vacations:
+  # ON = Node-RED skips every SCHEDULED run of both vacuums (main floor and
+  # basement). Buttons and Daily Clean still work. Off by default; HA restores
+  # the last state across restarts. (owner, 2026-12-06)
+  rr_schedules_paused: { name: "Pause Vacuum Schedules", icon: mdi:robot-vacuum-off }
 
 # One sink for every Roborock phone alert (Node-RED run failures + the alert
 # automations). tag replaces an earlier alert of the same kind; message
