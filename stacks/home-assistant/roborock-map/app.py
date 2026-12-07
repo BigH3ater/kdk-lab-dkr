@@ -25,7 +25,7 @@ from flask import Flask, Response, jsonify
 from render import load_config, render_bytes
 
 HA_URL = os.environ.get("HA_URL", "http://host.docker.internal:8123").rstrip("/")
-SOURCE_ENTITY = os.environ.get("SOURCE_ENTITY", "image.mr_slave_main_floor_2")
+SOURCE_ENTITY = os.environ.get("SOURCE_ENTITY", "image.miss_slave_map_0")
 HA_TOKEN = os.environ.get("HA_TOKEN", "")
 CONFIG_PATH = os.environ.get("MAP_CONFIG", os.path.join(os.path.dirname(__file__), "config.json"))
 CACHE_SECONDS = float(os.environ.get("CACHE_SECONDS", "20"))

@@ -74,8 +74,8 @@ sections:
     features:
     - type: cover-open-close
   - type: tile
-    entity: vacuum.mr_slave_2
-    name: Mr. Slave
+    entity: vacuum.miss_slave
+    name: Miss Slave
     vertical: true
     grid_options: {columns: 12, rows: 3}
     features:

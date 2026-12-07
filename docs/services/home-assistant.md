@@ -63,11 +63,12 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
   `/home-controls/phone` (room buttons, pop-ups, bottom nav), wall tablets open
   `/home-controls/kiosk`. Apple TV / HomePod players are off it until the voice pilot.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
-- **Roborock** (`/roborock-vac`) — sections *Current status*, *Rooms*, *Mop run*,
-  *Alerts*, *Maintenance*, plus the **Map** tab (Marketplace
-  `lovelace-xiaomi-vacuum-map-card`, manual calibration — do not re-derive;
-  rooms numbered by segment id with a Key card below). See
-  [Roborock dashboard](#roborock-dashboard-2026-11-04).
+- **Roborock** (`/roborock-vac`) — Miss Slave (main floor, vacuum only since
+  2026-12-06): sections *Current status*, *Rooms*, *Alerts*, *Maintenance*,
+  plus the **Map** tab (Marketplace `lovelace-xiaomi-vacuum-map-card`,
+  calibration from the map parser; rooms numbered by segment id with a Key
+  card below). See
+  [Roborock dashboard](#roborock-dashboard-2026-11-04-miss-slave-since-2026-12-06).
 - **3D Printer** (`/home-controls/printer`, the Printer tab of the Home dashboard,
   `dashboards/home/printer.yaml`) — watchdog on/latched/reset, heater plugs and
   power, chamber temp, run-time counters, maintenance due tiles (tap = mark done).
@@ -116,95 +117,90 @@ ink-surface). Plain ash only reaches 3.94:1 there. Links use light-ember
 `#d98a58`. After editing the theme, reload it with Developer Tools → YAML →
 *Themes* or `frontend.reload_themes`.
 
-## Roborock dashboard (2026-11-04)
+## Roborock dashboard (2026-11-04; Miss Slave since 2026-12-06)
 
 `config/dashboards/roborock.yaml`, helpers in `config/packages/roborock.yaml`.
+The main floor is **Miss Slave** (`vacuum.miss_slave`, Qrevo Edge 3 Pro) since
+2026-12-06, **vacuum only**. Mr Slave (`vacuum.mr_slave_2`, Qrevo Curv) is no
+longer driven by any schedule; only his stuck/error alert and his Vikunja
+consumable resets remain. See [Main floor run](#main-floor-run-miss-slave-2026-12-06).
 
 | Section | Shows | Source |
 |---|---|---|
-| Current status | state + since, error in words with the fix, battery, room (only while cleaning), run phase + time, mode, dock error/activity, tanks, last job | `sensor.rr_vacuum_error`, `input_text.rr_run_phase/near`, dock sensors |
-| Rooms | 13 tiles: tap = clean that room now (asks first); state = "2 days ago · Tue Nov 3 09:24"; banner for rooms not cleaned in 2+ days | `sensor.rr_room_<room>_cleaned` (timestamp view of the Node-RED stamps) |
-| Mop run | in-progress banner, dock washing/drying, last + next mop pass, clean tank, mode/flow/route, Mop all floors | `rr_last_mop_run`, `rr_next_mop`, dock switches |
-| Alerts | every active condition as a coloured banner (error, off charger, dock error, tanks, real water shortage, unfinished run, swap due, parts under 10 h), then a 24 h logbook of the error sensors and the `rr_*` automations | live states |
-| Maintenance | Vikunja chores, parts left in hours, tank swap age + Tanks swapped | `sensor.rr_vikunja_chores`, consumable sensors |
+| Current status | state + since, error in words with the fix, battery, room (only while cleaning), run phase + time, mode, dock error/activity, last job | `sensor.rr_vacuum_error`, `input_text.rr_run_phase/near`, dock sensors |
+| Rooms | 11 tiles in run order: tap = vacuum that room now (asks first); state = "2 days ago · Tue Nov 3 09:24"; banner for rooms not cleaned in 2+ days | `sensor.rr_room_<room>_cleaned` (timestamp view of the Node-RED stamps) |
+| Alerts | every active condition as a coloured banner (error, off charger, dock error, Mr Slave error, unfinished run, parts under 10 h), then a 24 h logbook of the error sensors and the `rr_*` automations | live states |
+| Maintenance | Vikunja chores, Miss Slave's parts left in hours | `sensor.rr_vikunja_chores`, consumable sensors |
 
 Rules the page follows:
 
-- **Polarity.** The dock tank binary sensors are problem class: ON = out, empty
-  or full. `binary_sensor.mr_slave_water_shortage_2` only re-evaluates when the
-  dock pumps water, so it is shown (and alerted) only while the clean tank has
-  not been reseated since it rose.
 - **Times** come from the stamps, never from a helper's `last_changed` (every HA
   restart resets it). A stamp means the room's stage *finished*.
-- **Room names.** `sensor.mr_slave_current_room_2` and `rr_run_near` carry the
-  robot's own room names (Bathroom2 = the dock spot, three rooms are just
-  "Bedroom"), not the 13 segment names. Renaming the rooms in the Roborock app
-  to the segment names fixes the label (hand step, not done).
-- **Alerts** (`rr_stuck_alert`) are titled by error kind: stuck, jam, can't
-  charge, dock wash tray, dock water, dirty sensor. `rr_dock_error_alert` pages
-  dock errors other than an empty clean tank after 10 min. The off-charger
-  alert stays quiet while the robot reports an error (the error alert has
-  already paged). Follow-up, not built: the 1-3 s `clean_carousel_*` blips
-  (six on 11-03) never page; a repeat counter would catch a failing wash tray.
+- **Room names.** `sensor.miss_slave_current_room` and `rr_run_near` carry the
+  robot's own room names ("Room 12"), not the helper names.
+- **Units.** Miss Slave's `*_time_left` consumable sensors are hours (Mr
+  Slave's were seconds).
+- **`water_empty` is not a problem.** Vacuum only: the dock's clean tank is not
+  used, so `sensor.miss_slave_dock_dock_error = water_empty` reads as OK on the
+  page, in `f_pre` and in `rr_dock_error_alert`.
+- **Alerts.** `rr_stuck_alert` pages for **both** robots: Miss Slave titled by
+  error kind (stuck, jam, can't charge, dock wash tray, dock water, dirty
+  sensor; tag `rr_stuck`), Mr Slave with his raw error in words at normal
+  priority (not time-sensitive; tag `rr_stuck_mr_slave`, so neither replaces
+  the other). `rr_dock_error_alert`,
+  `rr_off_charger_alert` and `rr_dnd_unfinished_alert` watch Miss Slave only.
+  The off-charger alert stays quiet while the robot reports an error (the
+  error alert has already paged). Follow-up, not built: the 1-3 s
+  `clean_carousel_*` blips (six on 11-03, Mr Slave) never page; a repeat
+  counter would catch a failing wash tray.
 
-### Map tab: numbered rooms, key, path colour (2026-11-04)
+### Map tab: numbered rooms, key, path colour
 
 The Map tab (`/roborock-vac/map`) is a panel view holding a `vertical-stack`:
 the `xiaomi-vacuum-map-card` on top, a markdown **Key** below.
 
-- **Numbers.** Each of the 13 `predefined_selections` has `label.text` = its
-  segment id ("1".."13"), centred on the room's tap bubble. The Kodiak theme
-  carries the card's `map-card-room-*` variables (glyph hidden, ink bubble,
-  20 px paper number, ember when selected); the view sets `theme: Kodiak` so
-  the tab looks the same whatever theme the browser picked. Tap-to-select is
-  unchanged. Theme edits need Developer Tools → YAML → *Themes* reload (or
-  "Reload all YAML"); dashboard edits only a browser refresh.
-- **Key.** The table `# | Dashboard name | Robot app name | Notes` under the
-  map is the only place the number → name mapping is written. A correction
-  is a one-row edit there. The robot-app column is "?" until the owner
-  matches each number to the app's name (the app still uses the old labels,
-  see *Room names* above). Renaming a **helper** (tile, `input_button`,
-  Node-RED stamp) is a separate, bigger change: package + Rooms tiles + flows.
-- **Renames and fixes.** 2026-11-04: segment 3 "Bedroom 1" → **West
-  Bedroom** (display names only: Key, Rooms tile, Home tile, `input_button` /
-  `input_datetime` friendly names; entity ids and the `bedroom_1` keys stay).
-  Segment 11 (Front Door Entry) marker moved from Rachel's Office onto the
-  dark-blue L-shaped room by the front door/stairs (x 18125, y 25300).
-- **Calibration** (3 points, mm → px on the 1728 × 1568 image) is unchanged;
-  do not re-derive.
-- **Path colour.** The image is drawn by HA's Roborock integration
-  (`vacuum-map-parser-roborock`) with the library's default palette; the path
-  is light blue (147, 194, 238), the same as rooms 2 and 12, so it vanishes on
-  them. Neither the integration nor the card has a colour option. The
-  integration's options do have **Show rooms**: off makes every room fill
-  transparent, so the map shows walls, the dock, the robot and the path on
-  the card's dark ink surface, where the light-blue path stands out. The
-  numbers and the Key replace the room colours. Hand step (UI, not in git):
-  Settings → Devices & services → Roborock → ⚙ Configure → untick
-  **Show rooms** → Submit; the integration reloads and the next map update
-  redraws. Revert = tick it again. Optional in the same form: **Mop path**
-  draws a wide translucent white band where it mopped. Status: not applied
-  (owner decision). If the rooms must keep their colours *and* the path must
-  show, use the map renderer below (it needs Show rooms back **on**).
+- **Numbers.** Each of the 11 `predefined_selections` has `label.text` = its
+  segment id on Miss Slave's map (1-5, 7-12; no 6), at the room's deepest
+  interior point. The Kodiak theme carries the card's `map-card-room-*`
+  variables (glyph hidden, ink bubble, 20 px paper number, ember when
+  selected); the view sets `theme: Kodiak`. Tapping a number selects the room;
+  the card's start does **not** set vacuum mode (the room buttons do).
+- **Key.** The table `# | Dashboard name | Run order | Notes` under the map is
+  the only place the number → name mapping is written for the map.
+- **Calibration** (3 points, mm → px on the 1204 × 1308 image) comes from the
+  map parser's own calibration for `image.miss_slave_map_0`:
+  `px = 1164 + (x − 25500) × 0.08`, `py = 356 − (y − 25500) × 0.08` (scale 4).
+  Re-derive only if the robot re-maps (the parser's calibration points move).
+- **Path colour.** HA's Roborock integration draws the path light blue (147,
+  194, 238), the same as rooms 2 and 12; the map renderer below repaints it.
+  Without the renderer, **Show rooms** off (Settings → Devices & services →
+  Roborock → ⚙ Configure) leaves walls, dock, robot and path on the dark card.
 
 ### Map renderer (roborock-map sidecar, 2026-11)
 
 `stacks/home-assistant/roborock-map/` — a small Flask service in this stack
 that recolours HA's own map PNG into the Kodiak palette. No robot protocol, no
-python-roborock: it fetches `image.mr_slave_main_floor_2` through
-`/api/image_proxy` and pixel-remaps it (the parser palette is fixed and not
-anti-aliased, so every pixel is an exact palette colour).
+python-roborock: it fetches `image.miss_slave_map_0` (Mr Slave's
+`image.mr_slave_main_floor_2` before 2026-12-06) through `/api/image_proxy`
+and pixel-remaps it (the parser palette is fixed and not anti-aliased, so
+every pixel is an exact palette colour).
 
-- **What it draws.** 13 muted Kodiak room fills (distinct per room), carpet
+- **What it draws.** 11 muted Kodiak room fills (distinct per room), carpet
   stipple as a lighter tint of its room, walls ash `#8d8377`, path paper
-  `#ece2d0` (ember vanished on the kitchen fill), dock ember, robot paper. Rooms
-  2/12 and 8/13 share a parser colour, so rooms are told apart by a seed point
-  each (the tap-bubble pixel) and a flood fill, not by colour alone.
-- **Glass-door spill.** A polygon in `roborock-map/config.json` (`mask`) is
-  cleared to transparent and a `seal` line in wall colour closes the kitchen
-  outline. Image pixels, measured on the 1728 × 1568 render.
+  `#ece2d0`, dock ember, robot paper. Rooms 2/12 (closet / laundry on this
+  map), 8/13 and 10/15 share a parser colour, so rooms are told apart by a
+  seed pixel each and a flood fill, not by colour alone.
+- **Mask.** The glass deck-door spill below the kitchen (LiDAR through the
+  glass): the kitchen fill leaked through a gap in the bottom wall. A polygon
+  in `roborock-map/config.json` (`mask`, image px x 884-964, y 912-968) is
+  cleared to transparent and a `seal` line in wall colour (y 908, x 880-936,
+  8 px) closes the kitchen outline. Image pixels on the 1204 × 1308 render;
+  checked with a render of the 2026-12-06 map. (Mr Slave's own glass-door
+  polygon went with his map.)
 - **Geometry** is untouched (same size and pixels), so the card's calibration
-  points stay valid. The Map tab now reads `image.mr_slave_map_kodiak`.
+  points are the parser's. The Map tab reads the template image
+  `image.mr_slave_map_kodiak` (unique_id `rr_map_kodiak`; the registered id
+  kept its old name, the friendly name is now "Main Floor Map Kodiak").
 - **Wiring.** Container `roborock-map`, bridge network, published on
   `127.0.0.1:8125` only; it reaches HA through `host.docker.internal`
   (host-gateway). HA reads it back through a template image in
@@ -215,77 +211,139 @@ anti-aliased, so every pixel is an exact palette colour).
   (root 600, host-managed; a missing file fails the stack deploy). Source of
   truth: 1Password `kdk-cluster/home-assistant-roborock-map-token`
   (field `credential`), a long-lived token of its own (not the Node-RED one).
-- **Needs Show rooms ON** (Settings → Devices & services → Roborock → ⚙
-  Configure → tick **Show rooms**). With it off the sidecar still works but
-  has no room fills to recolour.
+- **Needs Show rooms ON** for Miss Slave's integration entry. With it off the
+  sidecar still works but has no room fills to recolour.
 - **Change colours / mask / seeds:** edit `roborock-map/config.json`, PR,
   deploy (Komodo rebuilds the image: `run_build = true`). Preview locally:
   `python render.py in.png out.png --bg '#1b1a18'` with a saved HA map. If
-  the robot re-segments the map (new room ids or moved rooms), re-check the
-  seeds against the card's `predefined_selections` pixel positions.
+  the robot re-segments the map (new room ids or moved rooms), re-pick the
+  seeds (a pixel on a full 4 × 4 cell of the room's own parser colour).
 - **Check:** `ssh kdkadmin@10.1.30.21 'curl -s 127.0.0.1:8125/healthz'`
   (`last_error` null, `rendered_at` recent once the tab was viewed).
-- **Roll back:** point the Map tab back at `image.mr_slave_main_floor_2`
-  (the original entity is untouched).
+- **Roll back:** point the Map tab at `image.miss_slave_map_0` (the original
+  entity is untouched).
 
-### Mop runs, dock visits and recharge pauses (2026-11-04)
+### Job state and recharge pauses (2026-11-04)
 
-Learned from the robot's own "Mopping" routine on 11-04 (5 washes, one
-low-battery pause). The robot's routines leave `select.mr_slave_cleaning_mode`
-at `vac_and_mop` and do not touch `rr_run_phase`, so the page reads the job
-from the robot through four package helpers:
+The page reads the job from the robot through two package helpers:
 
-| Helper | On / value when | Why |
+| Helper | On when | Why |
 |---|---|---|
-| `binary_sensor.rr_job_active` | `cleaning_2` on, or status is a cleaning or dock-visit status (going to wash, washing, emptying, returning); 2 min `delay_off` | `cleaning_2` drops off for ~40-70 s at every wash/empty visit; tiles keyed on it flickered |
-| `binary_sensor.rr_recharge_pause` | status `charging`/`charging_complete` with `cleaning_2` still on and progress > 0, for 1 min | Pauses at ≤ 20 %, resumes by itself at 80 %; shown as "Paused to recharge · X % · resumes at 80 %", never as idle or finished |
-| `sensor.rr_job_washes` | +1 each time status turns `washing_the_mop`; 0 when cleaning starts after ≥ 20 min off | Wash count for the current job. Not reset on `last_clean_begin_2`: that sensor updates when a job **ends** |
-| `binary_sensor.rr_mopping_now` | job active and (dock washing, or washed this job, or cleaning with mop mode + flow + pads and water box attached) | Washes are the proof; pads are always attached on this robot, so they count only with the mop settings |
+| `binary_sensor.rr_job_active` | `binary_sensor.miss_slave_cleaning` on, or status is a cleaning or dock-visit status (emptying, returning); 2 min `delay_off` | the cleaning sensor drops off for ~40-70 s at every dock visit; tiles keyed on it flickered |
+| `binary_sensor.rr_recharge_pause` | status `charging`/`charging_complete` with cleaning still on and progress > 0, for 1 min | pauses at ≤ 20 %, resumes by itself at 80 %; shown as "Paused to recharge · X % · resumes at 80 %", never as idle or finished |
 
-- An app/HomeKit job that is vacuum-only but leaves the select at
-  `vac_and_mop` shows as mopping until it ends; a wash count of 0 is the hint.
-- Node-RED (`f_track`): when the robot starts cleaning outside a daily run or
-  mop pass, the phase becomes "Robot job started outside the daily run", so
-  an old "Stopped by hand" no longer sits on the page. `error → idle` (an error
-  being cleared) is no longer logged as a manual stop.
+- Node-RED (`f_track`): when the robot starts cleaning outside a daily run,
+  the phase becomes "Robot job started outside the daily run", so an old
+  "Stopped by hand" no longer sits on the page. `error → idle` (an error being
+  cleared) is not logged as a manual stop.
 - `rr_off_charger_alert` only runs on docking when an off-charger alert is out
-  (`input_boolean.rr_off_charger_alerted`), so wash visits and the recharge
-  pause no longer show as triggers in the logbook.
+  (`input_boolean.rr_off_charger_alerted`), so dock visits and the recharge
+  pause do not show as triggers in the logbook.
+- **Removed 2026-12-06** with the mop day: `rr_mopping_now`, `rr_job_washes`,
+  the weekly water-tank swap log (`rr_tank_swap_*`, `rr_last_tank_swap`,
+  `rr_clean/dirty_tank_back`, `script.rr_tank_swap_log`, Tanks swapped button)
+  and `rr_water_empty_alert`.
 
-### Weekly water-tank swap (2026-11-19)
+## Main floor run (Miss Slave, 2026-12-06)
 
-A spare clean + dirty tank pair goes in every week so the used pair can dry.
-Before 11-19 the swap was logged only by a tap; nobody tapped, so the 18:00
-reminder said "Last swap 25 days ago" after the 11-15 swap.
+Node-RED drives Miss Slave on the main floor, vacuum only. Schedule:
+**weekdays 08:00** (`i_31`, `0 8 * * 1-5`) and **weekends 09:00** (`i_32`,
+`0 9 * * 0,6`), both through the pause gate `f_pause`
+(`input_boolean.rr_schedules_paused`; while it is on no scheduled run fires).
+The Daily clean button (`t_33`) bypasses the pause. The dashboard's "Next
+clean" badge (`rr_next_run`) ignores the pause: it shows the next slot either
+way. Do-not-disturb is a **robot-side setting** on Miss Slave: 22:00-07:55
+(`time.miss_slave_do_not_disturb_begin` / `_end`, set 2026-12-06 so the 08:00
+weekday start is outside it). Mr Slave's DND is unchanged.
 
-- **Logs itself.** `rr_tank_swap_detect` stamps `input_datetime.rr_clean_tank_back`
-  / `rr_dirty_tank_back` each time a dock tank sensor goes on → off and stays off
-  2 min. When both stamps are within **35 min** of each other, both are newer
-  than the last swap and both tanks are in, it logs the swap. The sensors read
-  ON for "out" *and* "empty/full", so a tank can read out for days before the
-  swap (11-15: clean on since 11-12); only the return counts. One tank alone
-  never logs. Emptying and refilling both tanks in one go looks the same.
-- **Swap logged note.** Passive (no sound) to both phones, tag `rr_tank_swap`,
-  with an **Undo** action (`RR_TANK_SWAP_UNDO`): it puts back the old date from
-  `input_datetime.rr_tank_swap_previous`.
-- **One writer.** `script.rr_tank_swap_log` is the only writer of
-  `rr_last_tank_swap`. The dashboard **Tanks swapped** button and the
-  reminder's **Swapped** action still work and go through it (no note, they
-  clear the reminder).
-- **Reminder.** 18:00 once 6.5 days have passed, then every third day while
-  still overdue (day 0, 3, 6 …), not daily. It counts from `rr_last_tank_swap`,
-  so any logged swap (or Undo) resets it.
-- **Test without waiting a week.** Easiest is the real dock: pull both tanks,
-  put them back. About 2 min after the second one the note arrives and
-  `rr_last_tank_swap` is now; Undo puts the old date back. Pull and reseat one
-  tank alone: no note. Without touching the dock: Developer Tools → States, set
-  `binary_sensor.mr_slave_dock_dirty_water_box` to `on`, then `off`, then the
-  same for the clean one (the integration's next poll may also write `off`;
-  either way counts). Faking the clean tank's return also lets Node-RED
-  complete the Vikunja "Fill water" chore. Reminder: the condition checks the
-  date, not the hour, so set `rr_last_tank_swap` to 08:00 N days ago and
-  trigger `automation.roborock_weekly_water_tank_swap_reminder` with
-  `skip_condition: false`: N = 7 or 10 sends, 6, 8 or 9 does not.
+| Seg | Room (HA area) | `input_button` / stamp key | Run order |
+|--:|---|---|--:|
+| 12 | Laundry Room (`laundry_room`), dock | `rr_clean_laundry_room` | 1 |
+| 10 | Garage Entry (area `garage`) | `rr_clean_garage_entrance` | 2 |
+| 11 | Half Bath (`half_bath`) | `rr_clean_half_bath` | 3 |
+| 3 | Kitchen (`kitchen`) | `rr_clean_kitchen` | 4 |
+| 7 | Living Room (`living_room`), includes the front door entry | `rr_clean_living_room` | 5 |
+| 5 | Hallway (`hallway`) | `rr_clean_hallway` | 6 |
+| 4 | Master Bedroom (`master_bedroom`), two zones | `rr_clean_master_bedroom` | 7 |
+| 2 | Master Closet (`master_closet`) | `rr_clean_master_bedroom_closet` | 8 |
+| 1 | Master Bathroom (`master_bathroom`) | `rr_clean_master_bathroom` | 9 |
+| 9 | Full Bath (`full_bath`) | `rr_clean_bathroom_1` | 10 |
+| 8 | Rachel's Office (`rachels_office`) | `rr_clean_rachels_office` | 11 |
+
+The helper ids keep their old keys (`bathroom_1` = Full Bath, …); only the
+friendly names changed. Spare Bedroom 1 is not on Miss Slave's map: its
+button, stamp and tile are gone. The Front Door Entry button is gone too:
+segment 7 (Living Room) covers the entry. "Garage Entry" is the owner's
+name for segment 10; it maps to the HA area `garage` (#640), whose name is
+just "Garage".
+
+**Stages** (each its own robot job; the flow waits for the dock,
+`sensor.miss_slave_status` = `charging`, before the next):
+
+| # | Phase (`input_text.rr_run_phase`) | Robot job | Dock wait | Stamps |
+|---|---|---|---|---|
+| 1 | Main floor sweep (6 rooms) | vacuum mode, then `app_segment_clean` [12, 10, 11, 3, 7, 5], ordered | 150 min (+ recharge watcher) | the 6 rooms |
+| 2 | Master bedroom — zone A | battery gate ≥ 50 % (120 min, then continue anyway), vacuum mode, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 40 min | — |
+| 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 40 min | master bedroom |
+| 4 | Closet and baths (3 rooms) | vacuum mode, `app_segment_clean` [2, 1, 9], ordered | 60 min | closet, master bath, full bath |
+| 5 | Rachel's office (last) | battery gate ≥ 30 % (90 min, skip on timeout), vacuum mode, `app_segment_clean` [8] | 40 min | Rachel's office |
+
+Between stages the dock empties the bin (8 s settle, best-effort
+`app_start_collect_dust`, 50 s) and the run checks `rr_cancel`.
+
+- **Master bedroom battery gate.** 50 % is measured (owner, two runs): ~0.85 %
+  per m², a full house about 70 %, charging about 2.5 min per 1 %; the tail
+  after the sweep (bedroom, closet, baths, office) is ~25 % plus reserve. If
+  50 % is not reached within 120 min, `f_Abat_to` **continues** with zone A
+  anyway: the robot pauses at ≤ 20 % mid-job, recharges and resumes by itself
+  (`binary_sensor.rr_recharge_pause`). It is never a stall. The office gate
+  (≥ 30 %, 90 min) still skips the office on timeout.
+- **Zones.** Room 4 spans x 11100-15240, y 18662-23250 mm on the map. The
+  zones cover 99.5 % of segment 4 and also take in about 1.3 m² of the master
+  closet and about 1.5 m² of the master bathroom where those rooms meet the
+  bedroom: harmless, both are vacuumed in the next job.
+
+**Room order inside a job.** Stage boundaries guarantee the coarse order
+(sweep → bedroom → closet/baths → office). Inside the two multi-room jobs:
+
+- Evidence. HA's Roborock integration and python-roborock send a plain
+  `app_segment_clean [{"segments": [...], "repeat": n}]`: no order. On 11-05
+  Mr Slave was handed 12 segments in one call and started with Rachel's
+  office, so the robot picks its own order by default. Valetudo's Roborock
+  segment capability sends `"clean_order_mode": 1` with the list when the
+  firmware supports custom order, and Miss Slave's device features (HA's
+  Roborock cache) report `isOrderCleanSupported: true` (python-roborock
+  feature bit 123, `is_order_clean_supported`). `get_clean_sequence` could not
+  be read back through the local server log.
+- Design. `s_49` and `s_R2` send the list with `clean_order_mode: 1`
+  (JSONata, `dataType: jsonata`). A failure cannot tell a refusal of the flag
+  from a blip: HA's Roborock integration wraps every robot error as "Error
+  while calling <command>" (`HomeAssistantError`, `command_failed`), and the
+  Node-RED HA node (v0.80.3) passes that text on in `msg.error.message`. So
+  `cat_ord` → `f_ordfb` ignores the text and, per stage: first failure → wait
+  30 s (`d_ord` → `f_ordgo`, dropped on a hand stop or a newer start, like
+  the start retry) and retry **ordered** once; second failure → send it
+  **plain** once (`msg.rr_noorder`: same rooms, robot's order); plain fails
+  too → the stage's normal path: `s_49` to the start retry (`f_39`, bounded
+  at 8; ordered again), `s_R2` to `f_fail` (alert + cancel). `f_35` (every
+  start or retry) and `f_mv_R2` (before the closet + baths job) delete
+  `rr_noorder` and `rr_ordtry`.
+- Start retry. A hand stop during the 120 s start-retry wait (`f_39` →
+  `d_40` → `f_35`) cancels the retry; so does a newer start (generation
+  `rr_startgen`).
+- Verify on the first run (hand test): watch `sensor.miss_slave_current_room`
+  / the live map during stage 1. Laundry first, then garage entry, half bath,
+  kitchen, living room, hallway. If the order is wrong but the call was
+  accepted, the firmware ignores the flag: split the sweep into more jobs.
+
+**Room buttons** (`t_1` … `t_25` → `f_btn`): each sets vacuum mode first
+(`s_btnmode`, 5 s settle), then `app_segment_clean` with that room's segment
+(`f_btn` `SEG` map, `msg.rr_segments`). The Map tab's own room and zone cleans
+do **not** set vacuum mode: they run in whatever mode the robot is in.
+
+The run ends with the bin empty, then the end-of-run vacuum-mode set (`s_67`)
+and the done event side by side, so a failed mode call can't leave the run
+marked active.
 
 ## Roborock ↔ Vikunja bridge (Node-RED)
 
@@ -295,102 +353,54 @@ booleans in HomeKit + a dashboard card) were removed 2026-09-21. Now:
 - Vikunja project 6 ("Robot Vacuum") holds the recurring chores
   (repeat-from-completion).
 - Node-RED polls the project every 5 min; when a chore is completed in
-  Vikunja it presses the matching consumable-reset buttons (brush/filter/bag).
-- Dock-sensor evidence auto-completes "Fill water" (water-shortage clears /
-  clean tank returns).
-- Node-RED stamps `input_datetime.rr_last_clean_<room>` when it dispatches
-  rooms (it is the sole dispatcher) and `rr_next_run` from the schedule.
+  Vikunja it presses the matching consumable-reset buttons (`f_vk2` `MAP`):
+
+  | Task | Chore | Presses |
+  |--:|---|---|
+  | 42 | Mr Slave: brush | `button.mr_slave_reset_side_brush_consumable_2`, `…main_brush…_2` |
+  | 43 | Mr Slave: bag | `button.mr_slave_dock_reset_strainer_consumable` |
+  | 44 | Mr Slave: sensors | `button.mr_slave_reset_sensor_consumable_2` |
+  | 47 | Mr Slave: filter | `button.mr_slave_reset_air_filter_consumable_2` |
+  | 92 | Miss Slave: Clean sensors | `button.miss_slave_reset_sensor_consumable` |
+  | 94 | Miss Slave: Replace filter | `button.miss_slave_reset_air_filter_consumable` |
+  | 95 | Miss Slave: Clean dock strainer | `button.miss_slave_dock_reset_strainer_consumable` |
+  | 96 | Miss Slave: Replace side brush | `button.miss_slave_reset_side_brush_consumable` |
+  | 97 | Miss Slave: Replace main brush | `button.miss_slave_reset_main_brush_consumable` |
+
+  Task 45 (Mr Slave tray) and 93 (Miss Slave: Change the bag) have no counter
+  and press nothing. 46 and 48 were deleted in Vikunja. Miss Slave's reset
+  buttons ship **disabled by the integration**: enable them once (Settings →
+  Entities) or the presses fail.
+- Node-RED stamps `input_datetime.rr_last_clean_<room>` when a stage finishes
+  (it is the sole dispatcher) and `rr_next_run` from the schedule.
 
 ### Restarts and failures (2026-11-02)
 
-The daily-run flow is hardened against Home Assistant / Node-RED restarts and
-reports a failed mop:
+The daily-run flow is hardened against Home Assistant / Node-RED restarts:
 
 - **HA restart / reconnect.** The `unavailable → X` flap no longer fires the
-  state-change triggers (`t_idle`, `t_86`, `t_dock`, `t_croom` ignore
-  unavailable/unknown previous states), so a reconnect can't cancel a run or
-  falsely complete the "Fill water" chore. The dock-waits
-  (`wait dock (A)/(B)/(rest)/(office)`) only see a state *change*, so a dock that
-  happens during a reconnect would otherwise hang them to timeout; a
-  `home_assistant_client` **ready/states-loaded** handler (`ev_hareconn` →
-  `f_hareconn`) checks, if a run is active and the robot is already
-  docked/charging, which wait is pending and advances it the same way the
-  wait's success output would. Each dock-wait is armed with a generation token
-  (`arm_*` nodes); a guard on both of its outputs drops a stale firing, so the
-  wait that was bypassed on reconnect can't later double-advance the run or trip
-  its timeout into a spurious cancel.
-- **Node-RED restart.** `settings.js` now has a `contextStorage` **file** store
-  (localfilesystem under `/data/context`); the run tracker `rr_run` and the
-  water-refill throttle `vik_fill_last` are written there, so they survive a
-  restart (the rest of the run flags stay in memory by design — a restart ends
-  the run anyway). A startup check (`i_boot` → `f_boot`, ~30 s after start)
-  finds an interrupted run: if the robot is no longer cleaning it marks the run
-  interrupted with **no room stamps** and pushes a *"Run interrupted by a
-  restart — tap Daily clean to resume"* alert. **The file store only exists
-  once `settings.js` is deployed, so deploy the stack before importing a
-  `flows.json` that uses it (see below).**
-- **Mop day, Wednesday only (2026-11-18; catch-up removed).** One rule,
-  `rrMopDue`, sits byte-identical in `f_35`, `f_pre`, `f_58` (the mop gate) and
-  `f_nx` (`rr_next_mop`); the tests fail if the copies drift. One clean tank
-  lasts one mop pass, so at most one a week:
-
-  | Day | Mop? |
-  |---|---|
-  | Wednesday | yes, unless `input_datetime.rr_last_mop_run` is within the last 48 h |
-  | any other day | never. No Thursday/Friday catch-up: a missed or failed Wednesday waits for next Wednesday (or tap **Mop all floors**) |
-
-  Wednesday is **mop only** since 2026-11-12: the run skips stages 1–4 (so the
-  carpet rooms are skipped that day) and goes straight to the mop pass (stage 5),
-  vacuum and mop together in one pass, starting at 08:30 on a full battery. The start-of-run
-  water/dock gate (`f_pre` → `rr_mop_skip`) still applies: if it finds a
-  problem, the day falls back to the normal vacuum run (stages 1–4) and the mop
-  gate sends `rr_mop_failed`. The Daily clean button enters the same way
-  (`f_34` → `f_35` → `f_pre`), so on a mop-due day it also mops only; once
-  `rr_last_mop_run` is within 48 h it vacuums. The 07:45 "needs clean water"
-  nag fires when `rr_next_mop` is today.
-- **Mop steps (2026-11-18): Node-RED owns the mop pass.** Nothing presses
-  `button.mr_slave_mopping` any more: that ran a 7-step routine inside the local
-  Roborock server, which sent the next room 1–5 min after every hand stop
-  (11-18 18:09, 18:25, 18:47, 19:03). `f_59` starts the pass, `f_mstep` sends one
-  step at a time, LVP first, then tile:
-
-  | Step | Rooms (segments) |
-  |---|---|
-  | 1 | Front door entry [11] |
-  | 2 | Hallway [10] |
-  | 3 | Living room [12] |
-  | 4 | Kitchen [13] |
-  | 5 | Bathroom 1 [5] |
-  | 6 | Master bathroom [4] |
-  | 7 | Half bath + Garage entrance + Laundry [7, 6, 8] |
-
-  Each step: cancel guard → `set_custom_mode [102]`, `set_water_box_custom_mode
-  [201]`, `set_mop_mode [300]` (vacuum and mop together; replaces the old
-  "mode: mop" select; `set_mop_template_id` is not supported by this robot) →
-  `app_segment_clean` → `f_mstepchk` polls every 30 s. The phase reads
-  "Mop pass 3/7 — Living room". A step is **finished** when its job closed
-  (`cleaning_2` off) and the robot has been home and quiet for 90 s (status
-  `charging`/`charging_complete` or docked, not `washing_the_mop` /
-  `emptying_the_bin`). A mid-job mop wash (`cleaning_2` stays on), a recharge
-  pause and the wash/empty after the job are neither finished nor a failure. A
-  step whose commands fail (e.g. a transient "Connection lost") or whose job does
-  not start within 5 min is sent again after 60 s (`cat_mstep` / `f_mretry`, up
-  to 4 times). `rr_last_mop_run` is stamped only when all 7 steps finished
-  (`f_64`, the only writer).
-- **Mop failures.** A mid-pass water watch (`t_mopwater` → `f_mopwater`) fires when
-  `binary_sensor.mr_slave_water_shortage_2` turns on during a pass (and `f_59` /
-  `f_mstepchk` check it too). Any mop that does not complete (water ran out,
-  battery timeout, a step that did not finish within 240 min or could not be
-  started after 4 retries, or a start-time skip) sends **one** urgent
-  `rr_mop_failed` alert (`f_mopfail`), does **not** stamp `rr_last_mop_run`, and
-  says the next mop is next Wednesday.
-- **Mop all floors** (`input_button.rr_mop_all_floors` → `f_mopman`) runs the same
-  7 steps on any day, straight away (no battery wait; the robot recharges
-  mid-step by itself), with the same cancel and hand-stop handling. It stamps no
-  room; it does stamp `rr_last_mop_run` after 7/7, so the 48 h rule keeps a
-  Wednesday mop from following it on the same tank. Ignored while a run is live.
-- **Hand stop (2026-11-18).** While a daily run or a mop pass is live, `f_ev_idle`
-  (every `vacuum.mr_slave_2` change, with the change's `context.user_id`) treats
+  state-change triggers (`t_idle`, `t_dock`, `t_croom` ignore
+  unavailable/unknown previous states), so a reconnect can't cancel a run.
+  The dock-waits (`wait dock (A)/(B)/(rest)/(closet + baths)/(office)`) only
+  see a state *change*, so a dock that happens during a reconnect would
+  otherwise hang them to timeout; a `home_assistant_client`
+  **ready/states-loaded** handler (`ev_hareconn` → `f_hareconn`) checks, if a
+  run is active and the robot is already docked/charging, which wait is
+  pending and advances it the same way the wait's success output would (out 4
+  = the closet + baths stage). Each dock-wait is armed with a generation
+  token (`arm_*` nodes); a guard on both of its outputs drops a stale firing,
+  so the wait that was bypassed on reconnect can't later double-advance the
+  run or trip its timeout into a spurious cancel.
+- **Node-RED restart.** `settings.js` has a `contextStorage` **file** store
+  (localfilesystem under `/data/context`); the run tracker `rr_run` is written
+  there, so it survives a restart (the rest of the run flags stay in memory
+  by design — a restart ends the run anyway). A startup check (`i_boot` →
+  `f_boot`, ~30 s after start) finds an interrupted run: if the robot is no
+  longer cleaning it marks the run interrupted with **no room stamps** and
+  pushes a *"Run interrupted by a restart — tap Daily clean to resume"*
+  alert.
+- **Hand stop (2026-11-18).** While a daily run is live, `f_ev_idle` (every
+  `vacuum.miss_slave` change, with the change's `context.user_id`) treats
   these as stopped by hand: a change to paused / idle / returning by a person
   (HA card, HomeKit, dashboard: a user id that is not Node-RED's own; Node-RED's
   id is learned at startup by `a_uid`, websocket `auth/current_user`); paused →
@@ -399,99 +409,48 @@ reports a failed mop:
   dashboard cancel button (`input_button.rr_return_dock`) is a hand stop too.
   A second path (`ev_vaccall` → `f_hcall`) watches HA `call_service` events:
   `vacuum.stop` / `pause` / `return_to_base` / `turn_off` or `send_command`
-  `app_stop` / `app_pause` / `app_charge` for `vacuum.mr_slave_2` whose user is
-  not Node-RED's is a hand stop too. This catches calls with no user id, such as
-  HomeKit (its bridge calls services with an empty context; "off" =
-  `return_to_base`), whose state change looks like a normal job end. Every
-  Node-RED stop/return (`f_hstop`, `f_hs_home`, group 8 `f_own_dock`, group 9
-  `f_dw`) stamps `rr_own_cmd_at` first, the fallback while Node-RED's user id is
-  not known yet.
-  Never: the robot's error recovery (error → paused → cleaning), a natural job
-  end or recharge (cleaning → returning, no user), Node-RED's own return_to_base
-  (cancel, group 8, group 9). `f_hstop` then cancels the rest of the run (drops
-  every pending stage wait and the mop-step poll), sends `vacuum.stop` while a
-  job is open (a paused + docked job otherwise resumes by itself after the
-  recharge, 11-14 15:43, 11-16 16:23), 30 s later `return_to_base` unless it is
-  already home or heading home, restores the vacuum mode once home, and sends
-  **one** quiet note (`rr_hand_stop`, not urgent): *"Stopped by hand — the rest
-  of today's run is cancelled. Tap Daily clean to restart."*
-- **Daily run stages** (since 2026-11-05). Each stage is its own robot job; the
-  flow waits for the dock (`sensor.mr_slave_status_2` = `charging`) before the
-  next, and a wait that runs out is a stall (alert, rest of run cancelled).
-  The dock wait is a cap on the whole stage (cleaning plus the trip home);
-  a robot that is home but not charging is caught much sooner by the stage
-  dock watcher below.
-
-  | # | Stage (`input_text.rr_run_phase`) | Robot job | Dock wait | Stamps |
-  |---|---|---|---|---|
-  | 1 | Master bedroom — zone A | `app_zoned_clean` | 40 min | — |
-  | 2 | Master bedroom — zone B | `app_zoned_clean` | 40 min | master bedroom |
-  | 3 | Main floor sweep (11 rooms) | `app_segment_clean` [1,4,5,3,13,12,11,6,7,8,10] | 150 min (+ recharge watcher) | the 11 rooms |
-  | 4 | Rachel's office (last) | battery gate (≥30 %, 90 min), mode re-set to vacuum (set, 5 s settle, check, one retry), then `app_segment_clean` [9] | 40 min | Rachel's office |
-  | 5 | Mop pass N/7 — <room>, Wednesday only | battery ≥ 80 % (180 min), then the 7 Node-RED mop steps (above) | per step: job closed + 90 s home (`f_mstepchk`), 240 min cap | `rr_last_mop_run` after 7/7 |
-
-  Branch at `f_pre` (2026-11-12):
-
-  | Day | `f_pre` output | Stages run |
-  |---|---|---|
-  | Not mop-due | out 0 (`lo_runA`) | 1 → 2 → 3 → 4 → mop gate `f_58` says no mop → done |
-  | Mop-due, dock/water OK | out 2 (`f_ev_start` + `f_58`) | 5 only; phase "Mop day — mop pass only, starting", then "Mop pass 1/7 — Front door entry" … "7/7"; no room stamps |
-  | Mop-due, dock/water problem | out 0 + preflight notice | 1 → 4, then `f_58` → `rr_mop_failed`, no `rr_last_mop_run` stamp |
-
-  The mop pass has no dock wait: `f_mstepchk` reads HA state every 30 s, so an
-  HA reconnect cannot strand it and `f_hareconn` only recovers stages 1–4.
-
-  Between stages the dock empties the bin (8 s settle, best-effort
-  `app_start_collect_dust`, 50 s) and the run checks `rr_cancel`. The robot
-  ignores the order of a segment list: on 11-05 it was handed all 12 segments
-  in one call, started in Rachel's office, hit `nogo_zone_detected` after
-  25 min and the whole sweep died. The office now goes only after the 11-room
-  job docked normally. An office job back in under 2 min is not stamped
-  (`rr_short_zone` notice, the run moves on). The robot reverts the mode to
-  vac_and_mop after every job, so the office stage sets vacuum again like the
-  sweep does. If the battery does not reach 30 % within 90 min, the office is
-  skipped, not stalled: phase "Rachel's office skipped (battery)", an
-  `rr_office_skipped` notice, no stamp, and the run goes on to the mop gate.
-  A short sweep or a failed recharge-resume skips the office too (straight to
-  the mop gate). The office
-  dock wait has its own HA-reconnect recovery (`f_hareconn` out 4).
-- **Main sweep sanity.** `f_rc` does not stamp the 11 rooms if the sweep came
-  home in under 10 min with progress 0 (11-03: 1.7 min); the run moves on and an
-  `rr_sweep_short` notice goes out. A mid-sweep recharge that fails to
-  resume (progress reset to 0, or charged & full for ~10 min, or 150 min cap) is
-  detected by the recharge watcher (`d_rcpoll` → `f_rcpoll`) and routed to the
-  mop gate **without** stamping the unfinished rooms, with an `rr_no_resume`
-  alert (it no longer waits out a 240-min timeout and then stamps everything).
-- **Stage dock watcher (2026-11-07).** After zone A came home on 11-07, tried
-  to dock for 20 min and gave up idle beside the dock, the 40-min stage wait
-  was the first alert. `f_dw` (group 9, fed by every `sensor.mr_slave_status_2`
-  change `t_dw` and a 30 s tick `i_dw`) watches the zone A, zone B, main sweep
-  and office dock waits:
+  `app_stop` / `app_pause` / `app_charge` for `vacuum.miss_slave` whose user is
+  not Node-RED's is a hand stop too (a call on Mr Slave never cancels her run).
+  Every Node-RED stop/return (`f_hstop`, `f_hs_home`, group 8 `f_own_dock`,
+  group 9 `f_dw`) stamps `rr_own_cmd_at` first, the fallback while Node-RED's
+  user id is not known yet. Never: the robot's error recovery (error → paused
+  → cleaning), a natural job end or recharge (cleaning → returning, no user),
+  Node-RED's own return_to_base. `f_hstop` then cancels the rest of the run
+  (drops every pending stage wait), sends `vacuum.stop` while a job is open,
+  30 s later `return_to_base` unless it is already home or heading home,
+  restores the vacuum mode once home, and sends **one** quiet note
+  (`rr_hand_stop`, not urgent): *"Stopped by hand — the rest of today's run is
+  cancelled. Tap Daily clean to restart."*
+- **Main sweep sanity.** `f_rc` does not stamp the 6 sweep rooms if the sweep
+  came home in under 10 min with progress 0; the run moves on and an
+  `rr_sweep_short` notice goes out. A mid-sweep recharge that fails to resume
+  (progress reset to 0, or charged & full for ~10 min, or 150 min cap) is
+  detected by the recharge watcher (`d_rcpoll` → `f_rcpoll`) and the run moves
+  on **without** stamping the unfinished rooms, with an `rr_no_resume` alert.
+  A closet + baths job back in under 2 min, or an office job, is not stamped
+  (`rr_short_zone` notice, the run moves on).
+- **Stage dock watcher (2026-11-07).** `f_dw` (group 9, fed by every
+  `sensor.miss_slave_status` change `t_dw` and a 30 s tick `i_dw`) watches the
+  zone A, zone B, main sweep, closet + baths and office dock waits:
 
   | Step | When | What happens |
   |---|---|---|
-  | Detect | after `returning_home` the robot is `idle`/`paused` off the dock for **3 min**, or it has been `returning_home` for **6 min** (a normal return takes ~2 min; every return before 11-07 was charging within 90 s) | it takes the stage over from its wait (bumps `rr_waitgen`, clears `rr_pending`; the wait's own success/timeout is then dropped as stale) |
+  | Detect | after `returning_home` the robot is `idle`/`paused` off the dock for **3 min**, or it has been `returning_home` for **6 min** | it takes the stage over from its wait (bumps `rr_waitgen`, clears `rr_pending`; the wait's own success/timeout is then dropped as stale) |
   | Retry | at once | **one** `vacuum.return_to_base`; phase `Docking retry — <stage>` |
   | Alert | not charging **5 min** after the retry | one urgent `rr_dock_failed` alert *"Roborock could not dock after <stage> — needs a hand (battery X %)"*; phase `Could not dock — <stage>` |
   | Hold | up to **30 min** after the alert | the run waits. Charging (owner put it on the dock) → the run carries on to the next stage, plus a non-urgent "back on the dock" note under the same tag |
-  | Cancel | hold ran out | `f_stall`: urgent `rr_run_failed` ("could not dock and was not back on the charger 30 min after the alert"), rest of run cancelled, phase stays `Could not dock — <stage>` |
+  | Cancel | hold ran out | `f_stall`: urgent `rr_run_failed`, rest of run cancelled, phase stays `Could not dock — <stage>` |
 
-  So the alert lands about 8 min after the robot gives up, or 11 min after it
-  started for home when it keeps shuffling at the dock (11-07 replayed: retry
-  18:32:30, alert 18:37:30 instead of the 18:40 stall, with one re-dock tried,
-  a clear message and the run still able to finish). If a stage cap (`f_to_*`) runs
-  out while the robot is heading home or idle after a return, it hands over to
-  the watcher instead of stalling. The recharge pause is home (status
-  `charging`, `binary_sensor.rr_recharge_pause`), so it never trips the watcher;
-  a robot still cleaning when the cap runs out is a plain `Stalled — <stage>`.
-  The mop pass is not watched (wash visits; `f_mopfail` covers it). While a
-  daily-run stage is watched, the any-time dock retry loop (group 8,
-  `f_dockevt`, up to 3 retries) stands aside; outside a run it works as before.
-  Group 8 never ran before the 2026-11-19 fix (`t_dock` passed no `msg.data`, so
-  the old state was unknown). It skips a returning → idle made by a person (a user on the
-  change that is not `rr_nr_uid`) and one during a hand stop (`rr_cancel` and a
-  Node-RED stop / return within 2 min), which `f_hstop` / `f_hs_home` handle.
-  Timings are the `C` constants at the top of `f_dw`.
+  If a stage cap (`f_to_*`) runs out while the robot is heading home or idle
+  after a return, it hands over to the watcher instead of stalling. The
+  recharge pause is home (status `charging`), so it never trips the watcher.
+  The battery waits are not watched. While a daily-run stage is watched, the
+  any-time dock retry loop (group 8, `f_dockevt`, up to 3 retries) stands
+  aside. Timings are the `C` constants at the top of `f_dw`.
+- **Removed 2026-12-06:** the Wednesday mop day (`rrMopDue`, `f_58` mop gate,
+  the 7 Node-RED mop steps, `f_mopfail`, the mid-pass water watch, **Mop all
+  floors**), the Vikunja "Fill water" auto-complete (`t_86`, `f_vk3`/`f_vk4`)
+  and `rr_next_mop` / `rr_last_mop_run`.
 
 Function-node logic has unit tests: `node stacks/home-assistant/node-red/tests/flow-logic.test.js`.
 
@@ -504,19 +463,19 @@ SSHes to kdk-dkr-02 as kdkadmin, `ssh kdkadmin@10.1.30.21`)
 ```sh
 git pull --ff-only
 node stacks/home-assistant/node-red/tests/flow-logic.test.js
+scripts/nodered-flow-sync.sh diff      # shows the change about to go live
 scripts/nodered-flow-sync.sh import
 scripts/nodered-flow-sync.sh diff      # "repo matches live"
 ```
 
 Then watch the next scheduled run's `input_text.rr_run_phase` (dashboard
-Current status, or the HA logbook for that entity): zone A, zone B, emptying
-before main sweep, main floor sweep (11 rooms), emptying before Rachel's
-office, Rachel's office (last), then main sweep complete and complete. On a
-Wednesday: "Mop day — mop pass only, starting", "Mop pass 1/7 — Front door
-entry" through "Mop pass 7/7 — Half bath + Garage entrance + Laundry", then
-complete, with no `rr_last_clean_*` stamps that day and `rr_last_mop_run`
-stamped once. A hand stop shows "Stopped by hand — rest of run cancelled", one
-quiet `rr_hand_stop` note, and the robot ends its job and docks.
+Current status, or the HA logbook for that entity): main floor sweep (6
+rooms), dock — emptying then the master bedroom (battery 50%), master bedroom
+zone A, zone B, dock — emptying before the closet and baths, closet and baths
+(3 rooms), dock — emptying before Rachel's office, Rachel's office (last),
+then all rooms done and complete. A hand stop shows "Stopped by hand — rest
+of run cancelled", one quiet `rr_hand_stop` note, and the robot ends its job
+and docks.
 
 ## 3D printer (P1S) heater watchdog and maintenance (2026-11-29)
 
@@ -878,7 +837,7 @@ curl -s --http1.1 -m 3 -N -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
   for 30 min. Clear whatever is in front of or under the dock (rug edge,
   cable, sock), check the dock's power light, wipe the charging contacts,
   then set the robot on the dock (or press its home button). Once
-  `sensor.mr_slave_status_2` reads `charging` the run carries on by itself and
+  `sensor.miss_slave_status` reads `charging` the run carries on by itself and
   a "back on the dock" note replaces the alert. Not docked within 30 min →
   `rr_run_failed` "daily clean stopped"; the rest of the run is cancelled and
   the next scheduled run (or the Daily clean button) covers the rooms.

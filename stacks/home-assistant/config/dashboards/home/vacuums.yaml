@@ -1,9 +1,10 @@
 # Vacuums tab: PLACEHOLDER (docs/reference/ha-dashboards.md §6). A separate session
 # designs the vacuum controls (the owner is adding a new robot), then redesign step 6
 # rebuilds Roborock (/roborock-vac). Until then this tab keeps the vacuum cards the old
-# Home view had, UNCHANGED (native tile/button cards, old vacuum ids): the "Vacuum"
-# section as it was, and the per-room clean buttons that used to sit in each room
-# section, gathered into "Rooms" so the room sections carry no vacuum cards.
+# Home view had on main after PR #649 (Miss Slave), UNCHANGED (native tile/button
+# cards, vacuum ids not yet renamed to §7): the "Vacuum" section as it was, and the
+# per-room clean buttons that used to sit in each room section, gathered into "Rooms"
+# so the room sections carry no vacuum cards.
 # Do not restyle here; the vacuum session replaces this file.
 title: Vacuums
 path: vacuums
@@ -14,7 +15,7 @@ max_columns: 3
 dense_section_placement: false
 sections:
 
-# --- the old Home view "Vacuum" section, unchanged (links to /roborock-vac) ---
+# --- the "Vacuum" section from main's old Home view (Miss Slave, PR #649), unchanged ---
 - type: grid
   cards:
   - type: heading
@@ -24,8 +25,8 @@ sections:
       action: navigate
       navigation_path: /roborock-vac
   - type: tile
-    entity: vacuum.mr_slave_2
-    name: Mr. Slave
+    entity: vacuum.miss_slave
+    name: Miss Slave
     features:
     - type: vacuum-commands
       commands:
@@ -37,11 +38,11 @@ sections:
     features:
     - type: toggle
   - type: tile
-    entity: sensor.mr_slave_battery_2
+    entity: sensor.miss_slave_battery
     name: Battery
   - type: tile
-    entity: binary_sensor.mr_slave_water_shortage_2
-    name: Clean Water Empty?
+    entity: sensor.rr_vacuum_error
+    name: Error
   - type: button
     name: Map & Schedule
     icon: mdi:robot-vacuum-variant
@@ -54,7 +55,7 @@ sections:
     heading_style: subtitle
     icon: mdi:vacuum
   - type: button
-    name: Bathroom 1
+    name: Full Bath
     icon: mdi:robot-vacuum
     show_state: false
     tap_action:
@@ -98,15 +99,6 @@ sections:
       service: input_button.press
       target:
         entity_id: input_button.rr_clean_hallway
-  - type: button
-    name: Front Door Entry
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_front_door_entry
   - type: button
     name: Cancel / Return to Dock
     icon: mdi:stop-circle-outline
@@ -168,15 +160,6 @@ sections:
       service: input_button.press
       target:
         entity_id: input_button.rr_clean_master_bathroom
-  - type: button
-    name: Vacuum West Bedroom
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_bedroom_1
   - type: button
     name: Vacuum Entrance
     icon: mdi:robot-vacuum

@@ -132,8 +132,8 @@ services:
       - homeassistant
 
   roborock-map:
-    # Recolours HA's Roborock map (image.mr_slave_main_floor_2) into the Kodiak
-    # palette, keeps the path visible and masks the glass-door LiDAR spill.
+    # Recolours HA's Roborock map (Miss Slave's image.miss_slave_map_0, the main
+    # floor since 2026-12-06) into the Kodiak palette and keeps the path visible.
     # Built from ./roborock-map (no registry; resources.toml run_build). HA
     # reads it back through the template image in config/packages/roborock.yaml.
     # See roborock-map/README.md and docs/services/home-assistant.md.
@@ -161,7 +161,7 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       HA_URL: "http://host.docker.internal:8123"
-      SOURCE_ENTITY: "image.mr_slave_main_floor_2"
+      SOURCE_ENTITY: "image.miss_slave_map_0"
       CACHE_SECONDS: "20"
     env_file:
       # HA_TOKEN -- host-managed secret (header). Missing file fails the deploy.
