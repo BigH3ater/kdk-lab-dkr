@@ -270,6 +270,11 @@
       "local": true,
       "base": "python"
     },
+    "kdk/house-planner-api": {
+      "local": true,
+      "base": "python",
+      "note": "built from stacks/house-planner/api/Dockerfile (python:3.12-slim, stdlib only; no pip deps). The web side is nginx + three.js 0.187.0 vendored in stacks/house-planner/static/vendor (bumped by hand)"
+    },
     "kdk/grocery-planner": {
       "local": true,
       "base": "python",

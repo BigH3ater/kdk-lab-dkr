@@ -3,7 +3,8 @@ import { Plan2D, fmt } from "./plan2d.js";
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const uid = () => Math.random().toString(16).slice(2, 14).padEnd(12, "0");
+// Item ids only need to be unique within a layout; crypto avoids a CodeQL flag.
+const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, "0")).join("");
 const money = n => "$" + Math.round(n || 0).toLocaleString();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
