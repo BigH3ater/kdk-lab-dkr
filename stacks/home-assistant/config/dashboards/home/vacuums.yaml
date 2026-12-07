@@ -1,11 +1,32 @@
-# Vacuums tab: PLACEHOLDER (docs/reference/ha-dashboards.md §6). A separate session
-# designs the vacuum controls (the owner is adding a new robot), then redesign step 6
-# rebuilds Roborock (/roborock-vac). Until then this tab keeps the vacuum cards the old
-# Home view had on main after PR #649 (Miss Slave), UNCHANGED (native tile/button
-# cards, vacuum ids not yet renamed to §7): the "Vacuum" section as it was, and the
-# per-room clean buttons that used to sit in each room section, gathered into "Rooms"
-# so the room sections carry no vacuum cards.
-# Do not restyle here; the vacuum session replaces this file.
+# Vacuums tab (docs/reference/ha-dashboards.md §6, redesign step 6): the vacuum page,
+# moved here from /roborock-vac (owner 2026-12-07, Q59-Q66). Style B: Mushroom cards,
+# Bernese theme, no card-mod. The live map is the "vacuum-map" subview
+# (home/vacuum-map.yaml). /roborock-vac stays registered until step 7 retires it;
+# nothing on Home links to it.
+#
+# Sections, in order: Robots (chips, Miss Slave, then a compact Mr Slave), Rooms,
+# Alerts, Maintenance.
+#
+# Sources (logic lives in packages/roborock.yaml and node-red/flows.json; this file
+# only reads them):
+# - rr_run_phase / rr_run_near / rr_last_clean_<room> / rr_next_run are written by
+#   Node-RED. Room stamps land when a stage FINISHES; a cancelled or short sweep
+#   leaves them unchanged.
+# - sensor.rr_room_<room>_cleaned = those stamps as timestamp sensors (attribute
+#   `at` = the exact time; unavailable until a first clean is stamped). Never use
+#   last_changed of a helper for "when": every HA restart resets it.
+# - The robot's own room names (current_room, rr_run_near) are the app's labels
+#   ("Room 12"), not the 11 helper names.
+# - Job / pause state comes from the robot (binary_sensor.rr_job_active,
+#   binary_sensor.rr_recharge_pause in the package), never from the cleaning sensor
+#   alone (it drops off ~1 min at every dock visit).
+# - Miss Slave's consumable *_time_left sensors are in hours.
+# - sensor.miss_slave_dock_dock_error = water_empty is OK (vacuum only, the clean
+#   tank is not used).
+# - Node-RED sets cleaning mode to vacuum before every job and room button.
+# - Mr Slave keeps his HA-generated ids (vacuum.mr_slave_2, *_2 sensors): the rename
+#   is a separate PR (standard §7 exception). He is hand-run, no schedule.
+# Button entities hide their state (secondary_info: none); every clean asks first.
 title: Vacuums
 path: vacuums
 type: sections
@@ -14,157 +35,535 @@ max_columns: 3
 dense_section_placement: false
 sections:
 
-# --- the "Vacuum" section from main's old Home view (Miss Slave, PR #649), unchanged ---
+# --- 1. Robots: chips, Miss Slave, Mr Slave ---
 - type: grid
+  column_span: 1
   cards:
+  - type: custom:mushroom-chips-card
+    grid_options: {columns: 12}
+    chips:
+    - type: entity
+      entity: sensor.miss_slave_battery
+      content_info: state
+    - type: entity
+      entity: input_datetime.rr_next_run
+      icon: mdi:calendar-arrow-right
+      content_info: state
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: input_boolean.rr_schedules_paused
+        state: "on"
+      chip:
+        type: template
+        entity: input_boolean.rr_schedules_paused
+        icon: mdi:robot-vacuum-off
+        icon_color: amber
+        content: Schedules paused
+        tap_action: {action: more-info}
   - type: heading
-    heading: Vacuum
+    heading: Miss Slave
     icon: mdi:robot-vacuum
-    tap_action:
-      action: navigate
-      navigation_path: /roborock-vac
-  - type: tile
+    heading_style: title
+  - type: custom:mushroom-vacuum-card
     entity: vacuum.miss_slave
     name: Miss Slave
-    features:
-    - type: vacuum-commands
-      commands:
-      - start_pause
-      - return_home
-  - type: tile
-    entity: input_boolean.rr_schedules_paused
-    name: Pause Schedules
-    features:
-    - type: toggle
-  - type: tile
+    icon_animation: true
+    commands: [start_pause, stop, return_home, locate]
+    grid_options: {columns: 12}
+  # Run: what she is doing now (problems are in the Alerts section).
+  - type: custom:mushroom-template-card
+    entity: binary_sensor.rr_job_active
+    icon: mdi:progress-clock
+    color: "{{ 'deep-orange' if is_state('binary_sensor.rr_job_active', 'on') else 'disabled' }}"
+    primary: "{{ 'Run' if is_state('binary_sensor.rr_job_active', 'on') else 'Last run' }}"
+    multiline_secondary: true
+    secondary: |-
+      {%- macro hm(t) -%}{{ as_timestamp(t, 0) | timestamp_custom('%a %H:%M') }}{%- endmacro -%}
+      {%- set st = states('sensor.miss_slave_status') -%}
+      {%- set job = is_state('binary_sensor.rr_job_active', 'on') -%}
+      {%- set pause = is_state('binary_sensor.rr_recharge_pause', 'on') -%}
+      {%- set phase = states('input_text.rr_run_phase') -%}
+      {%- set po = states.input_text.rr_run_phase -%}
+      {%- set near = states('input_text.rr_run_near') -%}
+      {%- set room = near if near not in ['', 'unknown', 'unavailable'] else states('sensor.miss_slave_current_room') -%}
+      {%- if phase in ['', 'unknown', 'unavailable'] %}none tracked yet{% else %}{{ phase }}{{ (' · ' ~ hm(po.last_changed)) if po else '' }}{% endif %}
+      {%- if pause %} · on the dock, recharging mid-job
+      {%- elif job and st in ['going_to_wash_the_mop', 'washing_the_mop', 'emptying_the_bin', 'charging'] %} · at the dock mid-job ({{ st | replace('_', ' ') }})
+      {%- elif job and room not in ['unknown', 'unavailable'] %} · near {{ room }} (robot's room name)
+      {%- endif %}
+      {%- set b = states('sensor.miss_slave_last_clean_begin') -%}
+      {%- set e = states('sensor.miss_slave_last_clean_end') -%}
+      {%- if not job and as_timestamp(b, 0) > 0 and as_timestamp(e, 0) >= as_timestamp(b, 0) %}
+      {%- set m = ((as_timestamp(e) - as_timestamp(b)) / 60) | round(0) | int %} · last job {{ hm(b) }} → {{ hm(e) }} ({{ m // 60 }} h {{ m % 60 }} min)
+      {%- endif %}
+    tap_action: {action: none}
+    grid_options: {columns: 12}
+  - type: custom:mushroom-entity-card
     entity: sensor.miss_slave_battery
     name: Battery
-  - type: tile
-    entity: sensor.rr_vacuum_error
-    name: Error
-  - type: button
-    name: Map & Schedule
-    icon: mdi:robot-vacuum-variant
-    show_state: false
+    grid_options: {columns: 6}
+  # Progress while a job runs, the dock otherwise (same logic as /roborock-vac had).
+  - type: custom:mushroom-entity-card
+    entity: sensor.miss_slave_cleaning_progress
+    name: Progress
+    icon: mdi:progress-check
+    grid_options: {columns: 6}
+    visibility:
+    - condition: state
+      entity: binary_sensor.rr_job_active
+      state: "on"
+  - type: custom:mushroom-entity-card
+    entity: sensor.miss_slave_dock_dock_error
+    name: Dock
+    icon: mdi:home-import-outline
+    grid_options: {columns: 6}
+    visibility:
+    - condition: state
+      entity: binary_sensor.rr_job_active
+      state_not: "on"
+  - type: custom:mushroom-entity-card
+    entity: input_button.rr_daily_clean
+    name: Daily clean
+    icon: mdi:broom
+    secondary_info: none
+    grid_options: {columns: 6}
     tap_action:
-      action: navigate
-      navigation_path: /roborock-vac
-  - type: heading
-    heading: Other Areas
-    heading_style: subtitle
-    icon: mdi:vacuum
-  - type: button
-    name: Full Bath
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
+      action: perform-action
+      perform_action: input_button.press
       target:
-        entity_id: input_button.rr_clean_bathroom_1
-  - type: button
-    name: Half Bath
-    icon: mdi:robot-vacuum
-    show_state: false
+        entity_id: input_button.rr_daily_clean
+      confirmation:
+        text: "Start the daily clean now (6-room sweep, master bedroom, closet and baths, then Rachel's office)?"
+  - type: custom:mushroom-entity-card
+    entity: input_button.rr_return_dock
+    name: Return to dock
+    icon: mdi:home-import-outline
+    secondary_info: none
+    grid_options: {columns: 6}
     tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_half_bath
-  - type: button
-    name: Laundry Room
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_laundry_room
-  - type: button
-    name: Rachel's Office
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_rachels_office
-  - type: button
-    name: Hallway
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_hallway
-  - type: button
-    name: Cancel / Return to Dock
-    icon: mdi:stop-circle-outline
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
+      action: perform-action
+      perform_action: input_button.press
       target:
         entity_id: input_button.rr_return_dock
+      confirmation:
+        text: "Send Miss Slave home and cancel the rest of the run?"
+  - type: custom:mushroom-entity-card
+    entity: input_boolean.rr_schedules_paused
+    name: Pause schedules
+    icon: mdi:robot-vacuum-off
+    tap_action: {action: toggle}
+    grid_options: {columns: 6}
+  - type: custom:mushroom-template-card
+    icon: mdi:map
+    primary: Live map
+    secondary: Rooms by number
+    tap_action:
+      action: navigate
+      navigation_path: /home-controls/vacuum-map
+    grid_options: {columns: 6}
 
-# --- the per-room buttons from the old room sections, unchanged, in §2 room order ---
+  # Mr Slave: hand-run, no schedule (PR #649). Start asks first; Dock does not.
+  - type: heading
+    heading: Mr Slave
+    icon: mdi:robot-vacuum-variant
+    heading_style: subtitle
+  - type: custom:mushroom-vacuum-card
+    entity: vacuum.mr_slave_2
+    name: Mr Slave
+    grid_options: {columns: 12}
+  - type: custom:mushroom-entity-card
+    entity: sensor.mr_slave_battery_2
+    name: Battery
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.mr_slave_vacuum_error_2
+    name: Error
+    icon: mdi:robot-vacuum-alert
+    grid_options: {columns: 6}
+  - type: custom:mushroom-template-card
+    entity: vacuum.mr_slave_2
+    icon: mdi:play
+    primary: Start
+    tap_action:
+      action: perform-action
+      perform_action: vacuum.start
+      target:
+        entity_id: vacuum.mr_slave_2
+      confirmation:
+        text: "Start Mr Slave now? He has no schedule; this starts a full clean."
+    hold_action: {action: more-info}
+    grid_options: {columns: 6}
+  - type: custom:mushroom-template-card
+    entity: vacuum.mr_slave_2
+    icon: mdi:home-import-outline
+    primary: Dock
+    tap_action:
+      action: perform-action
+      perform_action: vacuum.return_to_base
+      target:
+        entity_id: vacuum.mr_slave_2
+    hold_action: {action: more-info}
+    grid_options: {columns: 6}
+
+# --- 2. Rooms, in the daily run's order. Tap = clean that room now (asks first;
+# Node-RED sets vacuum mode), hold = more-info (exact time in attribute `at`).
+# "N d ago" counts from when that room's stage of the daily run FINISHED. Icon amber
+# after 2 days, grey before the first stamp. The Living Room includes the front door
+# entry. Keys are the helper keys (garage_entrance, master_bedroom_closet, bathroom_1
+# stay as they are). ---
 - type: grid
+  column_span: 1
   cards:
   - type: heading
     heading: Rooms
     icon: mdi:floor-plan
-  - type: button
-    name: Vacuum Bedroom
-    icon: mdi:robot-vacuum
-    show_state: false
+    heading_style: title
+  - type: markdown
+    grid_options: {columns: 12}
+    content: |-
+      {%- set rooms = [
+        ('Laundry Room', 'laundry_room'), ('Garage Entry', 'garage_entrance'), ('Half Bath', 'half_bath'),
+        ('Kitchen', 'kitchen'), ('Living Room', 'living_room'), ('Hallway', 'hallway'),
+        ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_bedroom_closet'), ('Master Bathroom', 'master_bathroom'),
+        ('Full Bath', 'bathroom_1'), ("Rachel's Office", 'rachels_office')] -%}
+      {%- set ns = namespace(old=[], never=[]) -%}
+      {%- for name, key in rooms -%}
+      {%- set ts = state_attr('input_datetime.rr_last_clean_' ~ key, 'timestamp') | float(0) -%}
+      {%- if ts < 946684800 -%}{% set ns.never = ns.never + [name] %}
+      {%- elif now().timestamp() - ts > 2 * 86400 -%}{% set ns.old = ns.old + [name ~ ' (' ~ ((now().timestamp() - ts) / 86400) | round(0) | int ~ ' d)'] %}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- if ns.old or ns.never -%}
+      <ha-alert alert-type="warning">{% if ns.old %}Not cleaned for 2+ days: {{ ns.old | join(', ') }}.{% endif %}{% if ns.never %} No clean recorded yet: {{ ns.never | join(', ') }}.{% endif %}</ha-alert>
+      {%- else -%}
+      <ha-alert alert-type="success">Every room cleaned in the last 2 days.</ha-alert>
+      {%- endif %}
+
+      Tap a room to send Miss Slave there now (it asks first). The Living Room includes the front door entry.
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_laundry_room_cleaned
+    primary: "Laundry Room"
+    icon: mdi:washing-machine
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
     tap_action:
-      action: call-service
-      service: input_button.press
+      action: perform-action
+      perform_action: input_button.press
       target:
-        entity_id: input_button.rr_clean_master_bedroom
-  - type: button
-    name: Vacuum Living Room
-    icon: mdi:robot-vacuum
-    show_state: false
+        entity_id: input_button.rr_clean_laundry_room
+      confirmation:
+        text: "Send Miss Slave to clean Laundry Room now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_garage_entrance_cleaned
+    primary: "Garage Entry"
+    icon: mdi:garage-variant
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
     tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_living_room
-  - type: button
-    name: Vacuum Kitchen
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_kitchen
-  - type: button
-    name: Vacuum Closet
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_master_bedroom_closet
-  - type: button
-    name: Vacuum Bathroom
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
-      target:
-        entity_id: input_button.rr_clean_master_bathroom
-  - type: button
-    name: Vacuum Entrance
-    icon: mdi:robot-vacuum
-    show_state: false
-    tap_action:
-      action: call-service
-      service: input_button.press
+      action: perform-action
+      perform_action: input_button.press
       target:
         entity_id: input_button.rr_clean_garage_entrance
+      confirmation:
+        text: "Send Miss Slave to clean Garage Entry now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_half_bath_cleaned
+    primary: "Half Bath"
+    icon: mdi:toilet
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_half_bath
+      confirmation:
+        text: "Send Miss Slave to clean Half Bath now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_kitchen_cleaned
+    primary: "Kitchen"
+    icon: mdi:silverware-fork-knife
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_kitchen
+      confirmation:
+        text: "Send Miss Slave to clean Kitchen now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_living_room_cleaned
+    primary: "Living Room"
+    icon: mdi:sofa
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_living_room
+      confirmation:
+        text: "Send Miss Slave to clean Living Room now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_hallway_cleaned
+    primary: "Hallway"
+    icon: mdi:door-open
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_hallway
+      confirmation:
+        text: "Send Miss Slave to clean Hallway now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_master_bedroom_cleaned
+    primary: "Master Bedroom"
+    icon: mdi:bed-king
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_master_bedroom
+      confirmation:
+        text: "Send Miss Slave to clean Master Bedroom now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_master_bedroom_closet_cleaned
+    primary: "Master Closet"
+    icon: mdi:hanger
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_master_bedroom_closet
+      confirmation:
+        text: "Send Miss Slave to clean Master Closet now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_master_bathroom_cleaned
+    primary: "Master Bathroom"
+    icon: mdi:bathtub
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_master_bathroom
+      confirmation:
+        text: "Send Miss Slave to clean Master Bathroom now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_bathroom_1_cleaned
+    primary: "Full Bath"
+    icon: mdi:shower
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_bathroom_1
+      confirmation:
+        text: "Send Miss Slave to clean Full Bath now?"
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
+    entity: sensor.rr_room_rachels_office_cleaned
+    primary: "Rachel's Office"
+    icon: mdi:desk
+    color: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
+    secondary: >-
+      {%- set ts = as_timestamp(states(entity), 0) -%}
+      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+    grid_options: {columns: 6}
+    tap_action:
+      action: perform-action
+      perform_action: input_button.press
+      target:
+        entity_id: input_button.rr_clean_rachels_office
+      confirmation:
+        text: "Send Miss Slave to clean Rachel's Office now?"
+    hold_action: {action: more-info}
+
+# --- 3. Alerts: one block for every active condition (both robots), then 24 h of
+# the error sensors and the rr_* alert automations. ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Alerts
+    icon: mdi:bell-alert-outline
+    heading_style: title
+  - type: markdown
+    grid_options: {columns: 12}
+    content: |-
+      {%- set ns = namespace(n=0) -%}
+      {%- set v = states('vacuum.miss_slave') -%}
+      {%- set st = states('sensor.miss_slave_status') -%}
+      {%- set code = states('sensor.miss_slave_vacuum_error') -%}
+      {%- set adv = state_attr('sensor.rr_vacuum_error', 'advice') or {} -%}
+      {%- if v in ['unavailable', 'unknown'] %}{% set ns.n = ns.n + 1 %}
+      <ha-alert alert-type="error" title="Miss Slave is offline">Scheduled cleans fail until it reconnects: seat it on the dock and press power.</ha-alert>
+      {%- else %}
+      {%- if code not in ['none', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
+      {%- set w = states('sensor.rr_vacuum_error') %}
+      {%- if w in ['unknown', 'unavailable'] %}{% set w = code | replace('_', ' ') %}{% endif %}
+      <ha-alert alert-type="error" title="{{ adv.title | default('Miss Slave has an error') }}">{{ w[:1] | upper }}{{ w[1:] }}. {{ adv.fix | default('') }}</ha-alert>
+      {%- elif st in ['charger_disconnected', 'idle', 'paused', 'charging_problem'] and not is_state('binary_sensor.miss_slave_cleaning', 'on') %}{% set ns.n = ns.n + 1 %}
+      <ha-alert alert-type="warning" title="Off the charger">Status {{ st | replace('_', ' ') }}. It powers off after ~12 h off the dock.</ha-alert>
+      {%- endif %}
+      {%- if is_state('binary_sensor.rr_recharge_pause', 'on') %}{% set ns.n = ns.n + 1 %}
+      <ha-alert alert-type="info" title="Paused to recharge">{{ states('sensor.miss_slave_battery') }} % · resumes at 80 % by itself ({{ states('sensor.miss_slave_cleaning_progress') }} % of the job done). This is not the end of the run.</ha-alert>
+      {%- endif %}
+      {%- endif %}
+      {%- set de = states('sensor.miss_slave_dock_dock_error') %}
+      {%- if de not in ['ok', 'water_empty', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
+      <ha-alert alert-type="error" title="Dock error">{{ de | replace('_', ' ') | capitalize }}.</ha-alert>
+      {%- endif %}
+      {%- set mr = states('sensor.mr_slave_vacuum_error_2') %}
+      {%- if mr not in ['none', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
+      <ha-alert alert-type="error" title="Mr Slave has an error">{{ mr | replace('_', ' ') | capitalize }}.</ha-alert>
+      {%- endif %}
+      {%- set phase = states('input_text.rr_run_phase') %}
+      {%- set po = states.input_text.rr_run_phase %}
+      {%- if po and (phase.startswith('Stopped') or phase.startswith('Failed') or phase.startswith('Stalled') or phase.startswith('Cancelled'))
+            and (now() - po.last_changed).total_seconds() < 86400 %}{% set ns.n = ns.n + 1 %}
+      <ha-alert alert-type="info" title="Last run did not finish">{{ phase }} ({{ as_timestamp(po.last_changed) | timestamp_custom('%a %H:%M') }}).</ha-alert>
+      {%- endif %}
+      {%- set parts = [('Main brush', 'sensor.miss_slave_main_brush_time_left'), ('Side brush', 'sensor.miss_slave_side_brush_time_left'),
+                       ('Filter', 'sensor.miss_slave_filter_time_left'), ('Sensors', 'sensor.miss_slave_sensor_time_left'),
+                       ('Dock strainer', 'sensor.miss_slave_dock_strainer_time_left')] %}
+      {%- for name, ent in parts %}
+      {%- set h = states(ent) | float(-1) %}
+      {%- if 0 <= h < 10 %}{% set ns.n = ns.n + 1 %}
+      <ha-alert alert-type="warning" title="{{ name }}">{{ h | round(0) | int }} h left. Do the chore in Tasks (it resets the counter).</ha-alert>
+      {%- endif %}
+      {%- endfor %}
+      {%- if ns.n == 0 %}
+      <ha-alert alert-type="success">All clear.</ha-alert>
+      {%- endif %}
+  - type: logbook
+    title: Last 24 h
+    hours_to_show: 24
+    grid_options: {columns: 12}
+    target:
+      entity_id:
+      - sensor.miss_slave_vacuum_error
+      - sensor.miss_slave_dock_dock_error
+      - sensor.mr_slave_vacuum_error_2
+      - automation.roborock_stuck_or_error_alert
+      - automation.roborock_dock_error_alert
+      - automation.roborock_off_the_charger_alert
+      - automation.roborock_job_unfinished_before_do_not_disturb
+
+# --- 4. Maintenance: chores live in Vikunja project 6 (no rr_maint_* helpers since
+# 2026-09-21); Miss Slave's parts left as a table. ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Maintenance
+    icon: mdi:wrench-clock
+    heading_style: title
+  - type: markdown
+    grid_options: {columns: 12}
+    content: |-
+      {%- set items = state_attr('sensor.rr_vikunja_chores', 'open') or [] -%}
+      **Chores** (Vikunja, [tasks.kmkdp.com](https://tasks.kmkdp.com/projects/6))
+      {% if states('sensor.rr_vikunja_chores') in ['unknown', 'unavailable'] %}
+      *Chore list unavailable. Check tasks.kmkdp.com.*
+      {% elif items | count == 0 %}
+      ✅ All caught up.
+      {% else %}
+      {%- for t in items %}
+      {%- set due = as_datetime(t.due, none) %}
+      - {% if due is none or due.year < 2000 %}**{{ t.t }}** · no due date{% else %}{{ '⚠️ ' if due < now() else '' }}**{{ t.t }}** · due {{ as_timestamp(due) | timestamp_custom('%a %b %-d') }}{% endif %}
+      {%- endfor %}
+      {% endif %}
+      Completing a chore in Tasks resets the matching counter on that robot (Miss Slave: sensors, filter, dock strainer, side brush, main brush; Mr Slave: brushes, strainer, sensors, filter). "Change the bag" has no counter.
+
+      **Parts left** (Miss Slave)
+
+      | Part | Hours left |
+      |:--|--:|
+      {%- for name, ent in [('Main brush', 'sensor.miss_slave_main_brush_time_left'), ('Side brush', 'sensor.miss_slave_side_brush_time_left'), ('Filter', 'sensor.miss_slave_filter_time_left'), ('Sensors (wipe)', 'sensor.miss_slave_sensor_time_left'), ('Dock strainer', 'sensor.miss_slave_dock_strainer_time_left')] %}
+      {%- set h = states(ent) | float(-1) %}
+      | {{ name }} | {% if h < 0 %}unknown{% else %}{{ '⚠️ ' if h < 10 else '' }}{{ h | round(0) | int }} h{% endif %} |
+      {%- endfor %}

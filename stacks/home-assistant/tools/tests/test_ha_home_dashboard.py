@@ -1,9 +1,10 @@
 """Guards the Home dashboard (dashboards/home.yaml + home/) against the dashboard standard.
 
 docs/reference/ha-dashboards.md: tab order, room order, no vacuum controls or Apple TV /
-HomePod players in the room views (§3, §6), phone pop-ups and footer (§4), and Systems
+HomePod players in the room views (§3, §6), phone pop-ups and footer (§4), Systems
 sections that are label-driven AND render (§5: the 2026.11 entities section strategy shows
-only a "no criteria" note when entity_types is empty).
+only a "no criteria" note when entity_types is empty), and the Vacuums tab + vacuum map
+subview (§6: rooms in run order, every room tap asks first, nothing links /roborock-vac).
 """
 
 import json
@@ -19,6 +20,25 @@ PLAN = HA / "tools" / "registry_plan.json"
 # Phone is a normal icon-only tab after Printer (owner 2026-12-07: the Companion app
 # cannot reach a hidden subview); the kiosk view is deferred until the wall tablets.
 TABS = ["main", "basement", "systems", "vacuums", "printer", "phone"]
+# Hidden subviews (not tabs) -> their back_path. The vacuum map is a panel view (one
+# full-width map card), the only non-sections view besides Printer.
+SUBVIEWS = {"vacuum-map": "/home-controls/vacuums"}
+# Vacuums tab Rooms: Miss Slave's daily run order (PR #649) -> helper key.
+VACUUM_RUN_ORDER = [
+    ("Laundry Room", "laundry_room"),
+    ("Garage Entry", "garage_entrance"),
+    ("Half Bath", "half_bath"),
+    ("Kitchen", "kitchen"),
+    ("Living Room", "living_room"),
+    ("Hallway", "hallway"),
+    ("Master Bedroom", "master_bedroom"),
+    ("Master Closet", "master_bedroom_closet"),
+    ("Master Bathroom", "master_bathroom"),
+    ("Full Bath", "bathroom_1"),
+    ("Rachel's Office", "rachels_office"),
+]
+# Phone pop-ups that are not areas: hash -> name, footer entries after the rooms.
+EXTRA_POPUPS = {"#vacuum": "Vacuum"}
 ROOM_ORDER = {
     "main": [
         "Master Bedroom",
@@ -54,6 +74,7 @@ VACUUM = re.compile(
 )
 MEDIA = re.compile(r"\b(media_player|remote)\.\w+")
 ROOM_VIEWS = ("main", "basement", "phone")
+COMMENT_RE = re.compile(r"(?:^|\s)#\s.*$", re.MULTILINE)  # YAML comments ("#" + space)
 
 
 class _Loader(yaml.SafeLoader):
@@ -93,11 +114,11 @@ def _in_order(seen, order):
 
 def test_view_order_and_tabs():
     views = _home()["views"]
-    assert [v["path"] for v in views] == TABS
-    for v in views:
-        assert not v.get("subview"), v[
-            "path"
-        ]  # every view is reachable from the tab bar
+    tabs = [v for v in views if not v.get("subview")]
+    assert [v["path"] for v in tabs] == TABS  # every tab is reachable from the tab bar
+    subs = {v["path"]: v for v in views if v.get("subview")}
+    assert {p: v.get("back_path") for p, v in subs.items()} == SUBVIEWS
+    for v in tabs:
         # HA shows a view with an icon as icon-only: the new tabs read as words, Phone is
         # the one icon-only tab (Printer keeps whatever the printer session gave it).
         if v["path"] == "phone":
@@ -107,6 +128,18 @@ def test_view_order_and_tabs():
         if v["path"] != "printer":  # printer session owns that view, moved unchanged
             assert v["type"] == "sections", v["path"]
             assert v["theme"] == "Bernese", v["path"]
+    # vacuum map: panel layout, Bernese (map-card-* vars ported from Kodiak, step 6)
+    assert subs["vacuum-map"]["type"] == "panel"
+    assert subs["vacuum-map"]["theme"] == "Bernese"
+
+
+def test_bernese_carries_the_map_card_variables():
+    themes = HA / "config" / "themes"
+    kodiak = yaml.safe_load((themes / "kodiak.yaml").read_text(encoding="utf-8"))
+    bernese = yaml.safe_load((themes / "bernese.yaml").read_text(encoding="utf-8"))
+    want = {k for k in kodiak["Kodiak"]["modes"]["dark"] if k.startswith("map-card-")}
+    have = {k for k in bernese["Bernese"]["modes"]["dark"] if k.startswith("map-card-")}
+    assert want and want == have
 
 
 def test_rooms_in_standard_order_one_section_each():
@@ -120,10 +153,20 @@ def test_rooms_in_standard_order_one_section_each():
         assert views[path]["dense_section_placement"] is False
 
 
+def _without_vacuum_popup(view):
+    """The phone view minus its #vacuum pop-up (the one place it may hold vacuum ids)."""
+    view = dict(view)
+    view["sections"] = [
+        dict(s, cards=[c for c in s["cards"] if c.get("hash") not in EXTRA_POPUPS])
+        for s in view["sections"]
+    ]
+    return view
+
+
 def test_room_views_have_no_vacuum_or_media_controls():
     views = _views()
     for path in ROOM_VIEWS:
-        text = yaml.safe_dump(views[path])
+        text = yaml.safe_dump(_without_vacuum_popup(views[path]))
         assert VACUUM.findall(text) == [], path
         assert MEDIA.findall(text) == [], path
 
@@ -136,18 +179,25 @@ def test_phone_popups_match_area_ids_and_footer_is_last():
         for a in json.loads(PLAN.read_text(encoding="utf-8"))["areas"]
     }
     popups = [c for c in cards if c.get("card_type") == "pop-up"]
-    assert popups
-    for p in popups:
+    rooms = [p for p in popups if p["hash"] not in EXTRA_POPUPS]
+    extras = [p for p in popups if p["hash"] in EXTRA_POPUPS]
+    assert rooms
+    for p in rooms:
         assert p["hash"] == "#" + areas[p["name"]].replace("_", "-"), p["name"]
-    names = [p["name"] for p in popups]
+    for p in extras:
+        assert p["name"] == EXTRA_POPUPS[p["hash"]]
+        assert p["name"] not in areas  # an extra pop-up never shadows an area
+    assert [p["hash"] for p in extras] == list(EXTRA_POPUPS)
+    assert popups == rooms + extras  # extra pop-ups after the rooms
+    names = [p["name"] for p in rooms]
     assert _in_order(names, PHONE_ORDER), names
     buttons = [c["name"] for c in cards if c.get("card_type") == "button"]
-    assert buttons == names
+    assert buttons == names  # room buttons; extras are reached from the footer
     footer = cards[-1]
     assert footer.get("card_type") == "horizontal-buttons-stack"
-    links = [footer[f"{i}_link"] for i in range(1, len(names) + 1)]
+    links = [footer[f"{i}_link"] for i in range(1, len(popups) + 1)]
     assert links == [p["hash"] for p in popups]
-    assert f"{len(names) + 1}_link" not in footer  # no footer entry without a pop-up
+    assert f"{len(popups) + 1}_link" not in footer  # no footer entry without a pop-up
 
 
 def test_systems_sections_are_label_driven_and_render():
@@ -202,4 +252,69 @@ def test_button_cards_hide_state():
                 ok = c.get("show_state") is False or c.get("hide_state") is True
             if not ok:
                 hits.append(f"{v['path']}: {entity}")
+    assert hits == []
+
+
+def _tap_press(card):
+    """(button entity, has confirmation) for a perform-action input_button.press tap."""
+    tap = card.get("tap_action") or {}
+    if tap.get("perform_action") != "input_button.press":
+        return None, False
+    return tap["target"]["entity_id"], bool((tap.get("confirmation") or {}).get("text"))
+
+
+def test_vacuums_rooms_in_run_order_and_every_clean_asks_first():
+    vac = _views()["vacuums"]
+    rooms = next(s for s in vac["sections"] if s["cards"][0].get("heading") == "Rooms")
+    tiles = [c for c in rooms["cards"] if c["type"] == "custom:mushroom-template-card"]
+    assert [(c["primary"], c["entity"]) for c in tiles] == [
+        (name, f"sensor.rr_room_{key}_cleaned") for name, key in VACUUM_RUN_ORDER
+    ]
+    for c, (name, key) in zip(tiles, VACUUM_RUN_ORDER):
+        assert _tap_press(c) == (f"input_button.rr_clean_{key}", True), name
+        assert c["hold_action"] == {"action": "more-info"}, name
+    # every input_button press anywhere on Home asks first (rooms, daily clean, dock)
+    pressed = []
+    for v in _home()["views"]:
+        for c in _cards(v):
+            target, confirmed = _tap_press(c)
+            if target:
+                pressed.append(target)
+                assert confirmed, (v["path"], target)
+    assert {"input_button.rr_daily_clean", "input_button.rr_return_dock"} <= set(
+        pressed
+    )
+
+
+def test_vacuums_sections_and_alerts():
+    vac = _views()["vacuums"]
+    heads = [
+        next(c["heading"] for c in s["cards"] if c.get("type") == "heading")
+        for s in vac["sections"]
+    ]
+    assert heads == ["Miss Slave", "Rooms", "Alerts", "Maintenance"]
+    robots = vac["sections"][0]["cards"]
+    assert robots[0]["type"] == "custom:mushroom-chips-card"  # chip row on top
+    assert "Mr Slave" in [c.get("heading") for c in robots]  # compact, under Miss Slave
+    text = json.dumps(vac)
+    for alert in (
+        "offline",
+        "Off the charger",
+        "Dock error",
+        "Mr Slave has an error",
+        "Last run did not finish",
+        "Paused to recharge",
+        "h left",
+        "Not cleaned for 2+ days",
+    ):
+        assert alert in text, alert
+
+
+def test_no_roborock_vac_links_from_home():
+    """/roborock-vac retires in step 7: nothing on Home may point at it."""
+    hits = [
+        p.relative_to(DASH).as_posix()
+        for p in [DASH / "home.yaml", *sorted((DASH / "home").glob("*.yaml"))]
+        if "/roborock-vac" in COMMENT_RE.sub("", p.read_text(encoding="utf-8"))
+    ]
     assert hits == []

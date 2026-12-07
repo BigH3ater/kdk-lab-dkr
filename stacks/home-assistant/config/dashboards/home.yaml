@@ -7,17 +7,21 @@
 # (mdi:cellphone) so the Companion app reaches it in one tap (owner 2026-12-07: a hidden
 # subview has no way in from the app). The new tabs carry no `icon:` on purpose: HA
 # shows a view with an icon as icon-only (hui-root.ts), these should read as words.
-# Every view except Printer sets type: sections + theme: Bernese; the Printer view is
+# Every tab except Printer sets type: sections + theme: Bernese; the Printer view is
 # owned by the printer session and stays as it was until the owner reworks it.
+# vacuum-map is a hidden subview of Vacuums (panel layout, Bernese, back arrow to the
+# Vacuums tab), reached from the Vacuums tab's "Live map" card.
 # Wall-tablet kiosk view: deferred until the tablets are deployed (standard §4).
 # Split with !include (paths relative to this file); pre_deploy copies the whole
 # config/dashboards/ tree, home/ included.
-# Needs Mushroom + Bubble Card (Settings -> Marketplace, installed for /dash-demo).
+# Needs Mushroom + Bubble Card (Settings -> Marketplace, installed for /dash-demo) and
+# xiaomi-vacuum-map-card (installed for /roborock-vac) for the vacuum map.
 title: Home
 views:
 - !include home/main.yaml
 - !include home/basement.yaml
 - !include home/systems.yaml
 - !include home/vacuums.yaml
+- !include home/vacuum-map.yaml
 - !include home/printer.yaml
 - !include home/phone.yaml
