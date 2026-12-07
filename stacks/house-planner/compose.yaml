@@ -1,0 +1,96 @@
+# house-planner on kdk-dkr-01: household furniture-layout planner with a 3D
+# walk-through at house.kmkdp.com (docs/services/house-planner.md).
+# LAN + Tailscale ONLY (internal Traefik; never the tunnel or the DMZ).
+# Auth = Authelia forwardauth@file (two_factor, group dashboard-users).
+#
+# web: nginx serves static/ (plain ES modules, vendored three.js) and proxies
+#      /api/ to the api. It is the only service on the `proxy` network.
+# api: stdlib Python + SQLite. It trusts the Remote-User header ONLY because its
+#      sole route is Traefik forwardauth -> web: it publishes no port, has no
+#      Traefik labels and is not on `proxy`. Keep it that way.
+#
+# Data: /opt/kdk-lab/house-planner/data (uid 1000) -> /data. plan.json is the
+# owner's hand-copied export (never in this public repo; read-only in code);
+# layouts.db is the app's SQLite. Backed up by backup-dkr-01 (all of /opt/kdk-lab).
+# No secrets, so no .env.tpl; the Komodo pre_deploy writes .env with the nginx
+# config hash only.
+name: house-planner
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  restart: unless-stopped
+  pids_limit: 128
+  mem_limit: 256m
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  web:
+    <<: *hardened
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    container_name: house-planner-web
+    # master runs as root and drops workers to `nginx` (same set as dashboard-guides).
+    cap_add:
+      - CHOWN     # chown of the client/proxy temp dirs under /var/cache/nginx at start
+      - SETUID    # drop worker processes to the nginx user
+      - SETGID    # same, group
+    tmpfs: [/tmp, /var/cache/nginx, /run]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/index.html"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    volumes:
+      - ./static:/usr/share/nginx/html:ro
+      # Single-file bind mount, read at start only: the kdk.config-sha label
+      # (HOUSE_PLANNER_NGINX_SHA from the Komodo pre_deploy) recreates the
+      # container when the file changes.
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      # first start only; nginx.conf re-resolves `api` per request, so a later
+      # api-only recreate (new IP) does not break /api/.
+      api: { condition: service_healthy }
+    networks: [default, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.house-planner.rule: "Host(`house.kmkdp.com`)"
+      traefik.http.routers.house-planner.entrypoints: "websecure"
+      traefik.http.routers.house-planner.middlewares: "forwardauth@file"
+      traefik.http.services.house-planner.loadbalancer.server.port: "80"
+      kdk.config-sha: "${HOUSE_PLANNER_NGINX_SHA:-unset}"
+
+  api:
+    <<: *hardened
+    # provenance off: stable image ID for cached builds (same as dashboard-mealplan),
+    # so a gitops redeploy with no change does not recreate the container.
+    build:
+      context: ./api
+      provenance: false
+    image: kdk/house-planner-api:latest
+    container_name: house-planner-api
+    init: true                # python as PID 1 ignores SIGTERM otherwise
+    user: "1000:1000"
+    # Writes: /data/layouts.db (+ its -journal while a write is open). Nothing else.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      TZ: America/Chicago
+    volumes:
+      - /opt/kdk-lab/house-planner/data:/data
+    networks: [default]
+
+networks:
+  default: {}
+  proxy:
+    external: true

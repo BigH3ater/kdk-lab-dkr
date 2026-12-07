@@ -19,6 +19,7 @@ Stack definitions live in `stacks/` in the repo; Komodo deploys them from git. O
 | [Actual Budget](actual.md) | kdk-dkr-01 | https://budget.kmkdp.com (LAN + tailnet) | actual |
 | [wger](wger.md) | kdk-dkr-01 | https://wger.kmkdp.com (LAN + tailnet; pilot) | wger |
 | [SearXNG](searxng.md) | kdk-dkr-01 | https://search.kmkdp.com (LAN + tailnet) | searxng |
+| [House planner](house-planner.md) | kdk-dkr-01 | https://house.kmkdp.com (LAN + tailnet) | house-planner |
 | [Jellystat](jellystat.md) | kdk-dkr-01 | https://jellystat.kmkdp.com | jellystat |
 | [net-exporters](net-exporters.md) | kdk-dkr-01 | — (scraped by kdk-mon-01) | net-exporters |
 | [insta360-flat](insta360-flat.md) | kdk-dkr-04 | — (nightly one-shot; Insta360 raws → flat stills for Immich) | insta360-flat |

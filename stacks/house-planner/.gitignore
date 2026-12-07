@@ -1,0 +1,8 @@
+# The real house plan never enters this public repo: it lives only on the host
+# at /opt/kdk-lab/house-planner/data/plan.json. Only sample/plan.json (synthetic)
+# is tracked.
+data/
+plan.json
+!sample/plan.json
+*.db
+screens/

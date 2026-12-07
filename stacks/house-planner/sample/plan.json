@@ -1,0 +1,597 @@
+{
+ "format": "house-planner/plan@1",
+ "units": "inches",
+ "levels": {
+  "basement": {
+   "z": 0,
+   "wall_h": 96
+  },
+  "ground": {
+   "z": 108,
+   "wall_h": 96
+  },
+  "carport": {
+   "z": 90,
+   "wall_h": 114
+  }
+ },
+ "views": [
+  {
+   "id": "ground",
+   "label": "Ground floor + carport",
+   "levels": [
+    "ground",
+    "carport"
+   ]
+  },
+  {
+   "id": "basement",
+   "label": "Basement",
+   "levels": [
+    "basement"
+   ]
+  }
+ ],
+ "walls": [
+  {
+   "id": "main-front",
+   "level": "ground",
+   "kind": "ext",
+   "inferred": false,
+   "p0": [
+    0,
+    0
+   ],
+   "p1": [
+    360,
+    0
+   ],
+   "t": 6,
+   "z0": 108,
+   "h": 96,
+   "openings": [
+    {
+     "s0": 60,
+     "s1": 120,
+     "sill": 30,
+     "head": 84,
+     "type": "window",
+     "label": "sample window"
+    },
+    {
+     "s0": 250,
+     "s1": 286,
+     "sill": 0,
+     "head": 80,
+     "type": "door",
+     "label": "front door"
+    }
+   ]
+  },
+  {
+   "id": "main-left",
+   "level": "ground",
+   "kind": "ext",
+   "inferred": false,
+   "p0": [
+    0,
+    0
+   ],
+   "p1": [
+    0,
+    300
+   ],
+   "t": 6,
+   "z0": 108,
+   "h": 96,
+   "openings": []
+  },
+  {
+   "id": "main-rear",
+   "level": "ground",
+   "kind": "ext",
+   "inferred": false,
+   "p0": [
+    0,
+    300
+   ],
+   "p1": [
+    360,
+    300
+   ],
+   "t": 6,
+   "z0": 108,
+   "h": 96,
+   "openings": [
+    {
+     "s0": 230,
+     "s1": 302,
+     "sill": 0,
+     "head": 80,
+     "type": "slider",
+     "label": "rear slider"
+    }
+   ]
+  },
+  {
+   "id": "main-mid",
+   "level": "ground",
+   "kind": "int",
+   "inferred": false,
+   "p0": [
+    200,
+    0
+   ],
+   "p1": [
+    200,
+    240
+   ],
+   "t": 4,
+   "z0": 108,
+   "h": 96,
+   "openings": [
+    {
+     "s0": 150,
+     "s1": 182,
+     "sill": 0,
+     "head": 80,
+     "type": "door",
+     "label": "bedroom door"
+    }
+   ]
+  },
+  {
+   "id": "main-bed-closet",
+   "level": "ground",
+   "kind": "int",
+   "inferred": false,
+   "p0": [
+    300,
+    240
+   ],
+   "p1": [
+    360,
+    240
+   ],
+   "t": 4,
+   "z0": 108,
+   "h": 96,
+   "openings": [
+    {
+     "s0": 10,
+     "s1": 50,
+     "sill": 0,
+     "head": 80,
+     "type": "closet",
+     "label": "closet"
+    }
+   ]
+  },
+  {
+   "id": "gar-house",
+   "level": "carport",
+   "kind": "garage",
+   "inferred": false,
+   "p0": [
+    360,
+    0
+   ],
+   "p1": [
+    360,
+    300
+   ],
+   "t": 6,
+   "z0": 90,
+   "h": 114,
+   "openings": [
+    {
+     "s0": 120,
+     "s1": 152,
+     "sill": 18,
+     "head": 98,
+     "type": "door",
+     "label": "garage entry"
+    }
+   ]
+  },
+  {
+   "id": "gar-front",
+   "level": "carport",
+   "kind": "garage",
+   "inferred": false,
+   "p0": [
+    360,
+    0
+   ],
+   "p1": [
+    600,
+    0
+   ],
+   "t": 6,
+   "z0": 90,
+   "h": 114,
+   "openings": [
+    {
+     "s0": 36,
+     "s1": 204,
+     "sill": 0,
+     "head": 84,
+     "type": "garage",
+     "label": "garage door"
+    }
+   ]
+  },
+  {
+   "id": "gar-right",
+   "level": "carport",
+   "kind": "garage",
+   "inferred": false,
+   "p0": [
+    600,
+    0
+   ],
+   "p1": [
+    600,
+    300
+   ],
+   "t": 6,
+   "z0": 90,
+   "h": 114,
+   "openings": []
+  },
+  {
+   "id": "gar-rear",
+   "level": "carport",
+   "kind": "garage",
+   "inferred": false,
+   "p0": [
+    360,
+    300
+   ],
+   "p1": [
+    600,
+    300
+   ],
+   "t": 6,
+   "z0": 90,
+   "h": 114,
+   "openings": []
+  },
+  {
+   "id": "low-front",
+   "level": "basement",
+   "kind": "found",
+   "inferred": false,
+   "p0": [
+    0,
+    0
+   ],
+   "p1": [
+    360,
+    0
+   ],
+   "t": 8,
+   "z0": 0,
+   "h": 108,
+   "openings": [
+    {
+     "s0": 140,
+     "s1": 176,
+     "sill": 54,
+     "head": 90,
+     "type": "window",
+     "label": "egress window"
+    }
+   ]
+  },
+  {
+   "id": "low-left",
+   "level": "basement",
+   "kind": "found",
+   "inferred": false,
+   "p0": [
+    0,
+    0
+   ],
+   "p1": [
+    0,
+    300
+   ],
+   "t": 8,
+   "z0": 0,
+   "h": 108,
+   "openings": []
+  },
+  {
+   "id": "low-rear",
+   "level": "basement",
+   "kind": "found",
+   "inferred": false,
+   "p0": [
+    0,
+    300
+   ],
+   "p1": [
+    360,
+    300
+   ],
+   "t": 8,
+   "z0": 0,
+   "h": 108,
+   "openings": []
+  },
+  {
+   "id": "low-right",
+   "level": "basement",
+   "kind": "found",
+   "inferred": false,
+   "p0": [
+    360,
+    0
+   ],
+   "p1": [
+    360,
+    300
+   ],
+   "t": 8,
+   "z0": 0,
+   "h": 108,
+   "openings": []
+  },
+  {
+   "id": "low-mid",
+   "level": "basement",
+   "kind": "int",
+   "inferred": true,
+   "p0": [
+    240,
+    0
+   ],
+   "p1": [
+    240,
+    220
+   ],
+   "t": 4,
+   "z0": 0,
+   "h": 96,
+   "openings": [
+    {
+     "s0": 180,
+     "s1": 212,
+     "sill": 0,
+     "head": 80,
+     "type": "opening",
+     "label": "cased opening"
+    }
+   ]
+  }
+ ],
+ "floors": [
+  {
+   "id": "floor-lower",
+   "level": "basement",
+   "z": 0,
+   "poly": [
+    [
+     0,
+     0
+    ],
+    [
+     360,
+     0
+    ],
+    [
+     360,
+     300
+    ],
+    [
+     0,
+     300
+    ]
+   ],
+   "holes": []
+  },
+  {
+   "id": "floor-main",
+   "level": "ground",
+   "z": 108,
+   "poly": [
+    [
+     0,
+     0
+    ],
+    [
+     360,
+     0
+    ],
+    [
+     360,
+     300
+    ],
+    [
+     0,
+     300
+    ]
+   ],
+   "holes": [
+    [
+     [
+      60,
+      248
+     ],
+     [
+      200,
+      248
+     ],
+     [
+      200,
+      292
+     ],
+     [
+      60,
+      292
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "floor-carport",
+   "level": "carport",
+   "z": 90,
+   "poly": [
+    [
+     360,
+     0
+    ],
+    [
+     600,
+     0
+    ],
+    [
+     600,
+     300
+    ],
+    [
+     360,
+     300
+    ]
+   ],
+   "holes": []
+  },
+  {
+   "id": "floor-porch",
+   "level": "ground",
+   "z": 102,
+   "poly": [
+    [
+     220,
+     -60
+    ],
+    [
+     320,
+     -60
+    ],
+    [
+     320,
+     0
+    ],
+    [
+     220,
+     0
+    ]
+   ],
+   "holes": []
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "fx-counter",
+   "level": "ground",
+   "box": [
+    3,
+    120,
+    27,
+    230
+   ],
+   "z0": 108,
+   "h": 36,
+   "cat": "cabinet"
+  },
+  {
+   "id": "fx-fridge",
+   "level": "ground",
+   "box": [
+    3,
+    232,
+    33,
+    248
+   ],
+   "z0": 108,
+   "h": 70,
+   "cat": "appliance"
+  },
+  {
+   "id": "fx-heater",
+   "level": "basement",
+   "box": [
+    320,
+    260,
+    350,
+    290
+   ],
+   "z0": 0,
+   "h": 60,
+   "cat": "mech"
+  }
+ ],
+ "stairs": [
+  {
+   "top": [
+    60,
+    270
+   ],
+   "width": 36,
+   "risers": 14,
+   "tread": 10,
+   "landing_to": 200,
+   "z_top": 108,
+   "z_bottom": 0
+  }
+ ],
+ "rooms": [
+  {
+   "level": "ground",
+   "name": "Living room",
+   "at": [
+    100,
+    130
+   ]
+  },
+  {
+   "level": "ground",
+   "name": "Bedroom",
+   "at": [
+    280,
+    120
+   ]
+  },
+  {
+   "level": "carport",
+   "name": "Carport",
+   "at": [
+    480,
+    150
+   ]
+  },
+  {
+   "level": "basement",
+   "name": "Family room",
+   "at": [
+    120,
+    120
+   ]
+  },
+  {
+   "level": "basement",
+   "name": "Workshop",
+   "at": [
+    300,
+    100
+   ]
+  }
+ ],
+ "railings": [
+  {
+   "level": "ground",
+   "from": [
+    60,
+    250
+   ],
+   "to": [
+    200,
+    250
+   ],
+   "h": 36
+  }
+ ]
+}
