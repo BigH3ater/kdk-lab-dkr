@@ -55,17 +55,21 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.md)
 (tab order, room order, section anatomy, naming, reviewer checklist).
 
-- **Home** (`/home-controls`) — sections per room (Living Room, Kitchen,
-  Dishwasher, Master Bedroom, Master Bathroom, Bedrooms, Theater, Basement,
-  Garage, Vacuum), tile cards with features, emulating the iOS Home app.
+- **Home** (`/home-controls`, `dashboards/home.yaml` + `dashboards/home/`, rebuilt
+  to the standard 2026-12) — tabs Main · Basement · Systems · Vacuums · Printer: one
+  section per room in standard order (Mushroom cards, Bubble Card nav, Bernese theme),
+  Systems = Water/Air/Energy label sections, Vacuums = the old vacuum cards unchanged
+  until the vacuum session replaces them. Subviews out of the tab bar: phones bookmark
+  `/home-controls/phone` (room buttons, pop-ups, bottom nav), wall tablets open
+  `/home-controls/kiosk`. Apple TV / HomePod players are off it until the voice pilot.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
 - **Roborock** (`/roborock-vac`) — sections *Current status*, *Rooms*, *Mop run*,
   *Alerts*, *Maintenance*, plus the **Map** tab (Marketplace
   `lovelace-xiaomi-vacuum-map-card`, manual calibration — do not re-derive;
   rooms numbered by segment id with a Key card below). See
   [Roborock dashboard](#roborock-dashboard-2026-11-04).
-- **3D Printer** (`/home-controls/printer`, a second view on the Home dashboard,
-  not linked from the Home view) — watchdog on/latched/reset, heater plugs and
+- **3D Printer** (`/home-controls/printer`, the Printer tab of the Home dashboard,
+  `dashboards/home/printer.yaml`) — watchdog on/latched/reset, heater plugs and
   power, chamber temp, run-time counters, maintenance due tiles (tap = mark done).
   See [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29).
 - **Homelab** (`/homelab-hw`) — iDRAC gauges for [[kdk-hyp-01]] and

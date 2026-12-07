@@ -1,0 +1,65 @@
+# Basement tab: one section per Basement room (docs/reference/ha-dashboards.md §2, §3).
+# Room order: Theater, Guest Room, Jacob's Office, Basement Bathroom, Mechanical Room.
+# Only the Theater has house devices today; the others get a section with their first
+# device. Mechanical Room shows house devices only: homelab telemetry (UPS, Pi, iDRAC)
+# is Grafana's job and the P1S is on the Printer tab.
+# The old "Basement" section (air sensor tiles) is now the Theater heading badges: the
+# air sensor's area is the Theater since the 2026-12-06 registry pass.
+# No Apple TV / HomePod players (off dashboards until the voice pilot).
+title: Basement
+path: basement
+icon: mdi:home-floor-negative-1
+type: sections
+theme: Bernese
+max_columns: 3
+dense_section_placement: false
+sections:
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Theater
+    icon: mdi:theater
+    heading_style: title
+    badges:
+    - type: entity
+      entity: sensor.theater_air_sensor_temperature
+    - type: entity
+      entity: sensor.theater_air_sensor_humidity
+    - type: entity
+      entity: binary_sensor.theater_air_sensor_motion
+    - type: entity                          # alert: only while the air sensor battery is low
+      entity: binary_sensor.theater_air_sensor_battery_low
+      color: amber
+      visibility:
+      - condition: state
+        entity: binary_sensor.theater_air_sensor_battery_low
+        state: "on"
+  # lights: the group first, then the pairs
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights
+    name: All lights
+    show_brightness_control: true
+    use_light_color: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights_1_2
+    name: Lights 1 & 2
+    show_brightness_control: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights_3_4
+    name: Lights 3 & 4
+    show_brightness_control: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights_5_6
+    name: Lights 5 & 6
+    show_brightness_control: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights_7_8
+    name: Lights 7 & 8
+    show_brightness_control: true
+    grid_options: {columns: 12}

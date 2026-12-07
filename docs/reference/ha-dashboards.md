@@ -253,16 +253,22 @@ device joins by getting the label and the dashboard needs no edit
     title: Water
     target:
       label_id: [water]
+    entity_types: [binary_sensor, sensor, valve, switch]
     group_by: area
 ```
 
-`entity_types` (as in `patterns.yaml`) narrows a section; step 5 confirms the live
-frontend accepts a label target with no `entity_types`.
+`entity_types` is **required**: the 2026.11 frontend (20261028.8,
+`entities-section-strategy.ts`) draws only a "no criteria" note when it is empty, label
+target or not (checked in source in step 5). List plain domains (a domain without
+`/device_class` matches all of that domain inside the label), wide enough that a newly
+labelled device shows with no edit; `tools/tests/test_ha_home_dashboard.py` fails when a
+labelled entity's domain is missing.
 
 Labels: `water`, `air`, `energy`, `battery` (battery feeds alerts, not a section). The
-2026-12-06 pass put labels on entities. Step 5 confirms in the live 2026.11 frontend
-whether a label set on a device (not its entities) also matches; until then label the
-entities.
+2026-12-06 pass put labels on entities. A label on a device also matches in the same
+source (the target expands label → devices → their entities; config and diagnostic
+entities show only when labelled directly); confirm on the live Systems tab before
+relying on device labels.
 
 ## 6. Owned elsewhere: vacuums and the printer
 

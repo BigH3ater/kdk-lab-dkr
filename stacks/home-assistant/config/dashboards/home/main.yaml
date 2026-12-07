@@ -1,0 +1,282 @@
+# Main tab: one section per Main-floor room (docs/reference/ha-dashboards.md §2, §3).
+# Room order: Master Bedroom, Living Room, Kitchen, Master Closet, Master Bathroom,
+# Rachel's Office, Spare Bedroom 1, Full Bath, Half Bath, Laundry Room, Entry, Hallway,
+# Garage. Rooms with no devices (Master Closet, Full Bath, Half Bath, Laundry Room,
+# Entry, Hallway) get no section until their first device lands.
+# Card order per room: lights -> shades -> climate/fan -> media -> vacuum. No vacuum
+# cards here (§6: vacuum controls live on the Vacuums tab until the vacuum session
+# designs them); no Apple TV / HomePod players (§3: off dashboards until the voice pilot).
+# Keep each room's phone pop-up (home/phone.yaml) in step with its section here.
+title: Main
+path: main
+icon: mdi:home-floor-0
+type: sections
+theme: Bernese
+max_columns: 3
+dense_section_placement: false     # keep room order; do not back-fill gaps
+sections:
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Master Bedroom
+    icon: mdi:bed-king
+    heading_style: title
+    badges:
+    - type: entity
+      entity: sensor.master_bedroom_north_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.master_bedroom_north_shade_battery
+        below: 20
+    - type: entity
+      entity: sensor.master_bedroom_south_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.master_bedroom_south_shade_battery
+        below: 20
+  # lights
+  - type: custom:mushroom-light-card
+    entity: light.master_bedroom_ceiling_fan_light
+    name: Fan Light
+    grid_options: {columns: 6}
+  # shades
+  - type: custom:mushroom-cover-card
+    entity: cover.master_bedroom_north_shade
+    name: North Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-cover-card
+    entity: cover.master_bedroom_south_shade
+    name: South Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+  # climate / fan
+  - type: custom:mushroom-fan-card
+    entity: fan.master_bedroom_ceiling_fan
+    name: Ceiling Fan
+    show_percentage_control: true
+    icon_animation: true
+    grid_options: {columns: 12}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Living Room
+    icon: mdi:sofa
+    heading_style: title
+    badges:
+    - type: entity
+      entity: sensor.living_room_thermostat_temperature
+    - type: entity
+      entity: sensor.living_room_thermostat_humidity
+    - type: entity
+      entity: sensor.living_room_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.living_room_shade_battery
+        below: 20
+  # lights
+  - type: custom:mushroom-entity-card
+    entity: switch.living_room_outlet
+    name: Lamp
+    icon: mdi:lamp
+    tap_action: {action: toggle}
+    grid_options: {columns: 6}
+  # shades
+  - type: custom:mushroom-cover-card
+    entity: cover.living_room_shade
+    name: Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+  # climate / fan
+  - type: custom:mushroom-climate-card
+    entity: climate.living_room_thermostat
+    name: Thermostat
+    show_temperature_control: true
+    hvac_modes: [heat, cool, heat_cool, "off"]
+    grid_options: {columns: 12}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Kitchen
+    icon: mdi:silverware-fork-knife
+    heading_style: title
+    badges:
+    - type: entity                          # alert: dishwasher water-leak guard tripped
+      entity: binary_sensor.kitchen_dishwasher_aquastop
+      color: red
+      visibility:
+      - condition: state
+        entity: binary_sensor.kitchen_dishwasher_aquastop
+        state: "on"
+    - type: entity
+      entity: sensor.kitchen_north_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.kitchen_north_shade_battery
+        below: 20
+    - type: entity
+      entity: sensor.kitchen_south_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.kitchen_south_shade_battery
+        below: 20
+  # lights
+  - type: custom:mushroom-entity-card
+    entity: switch.kitchen_outlet
+    name: Outlet
+    icon: mdi:power-socket-us
+    tap_action: {action: toggle}
+    grid_options: {columns: 6}
+  # shades
+  - type: custom:mushroom-cover-card
+    entity: cover.kitchen_north_shade
+    name: North Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-cover-card
+    entity: cover.kitchen_south_shade
+    name: South Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+  # appliance: dishwasher (every control the old Dishwasher section had)
+  - type: heading
+    heading: Dishwasher
+    icon: mdi:dishwasher
+    heading_style: subtitle
+  - type: custom:mushroom-entity-card
+    entity: sensor.kitchen_dishwasher_operation_state
+    name: Status
+    icon: mdi:dishwasher
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.kitchen_dishwasher_remaining_program_time
+    name: Time Remaining
+    icon: mdi:timer-outline
+    grid_options: {columns: 6}
+  - type: custom:mushroom-select-card
+    entity: select.kitchen_dishwasher_selected_program
+    name: Program
+    grid_options: {columns: 12}
+  - type: custom:mushroom-entity-card
+    entity: button.kitchen_dishwasher_start
+    name: Start
+    icon: mdi:play
+    icon_color: green
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target: {entity_id: button.kitchen_dishwasher_start}
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: button.kitchen_dishwasher_abort
+    name: Stop
+    icon: mdi:stop
+    icon_color: red
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target: {entity_id: button.kitchen_dishwasher_abort}
+      confirmation:
+        text: "Stop the dishwasher program?"
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: switch.kitchen_dishwasher_power
+    name: Power
+    tap_action: {action: toggle}
+    grid_options: {columns: 6}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Master Bathroom
+    icon: mdi:shower
+    heading_style: title
+    badges:
+    - type: entity
+      entity: sensor.master_bathroom_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.master_bathroom_shade_battery
+        below: 20
+  - type: custom:mushroom-cover-card
+    entity: cover.master_bathroom_shade
+    name: Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Rachel's Office
+    icon: mdi:desk
+    heading_style: title
+    badges:
+    - type: entity
+      entity: sensor.rachels_office_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.rachels_office_shade_battery
+        below: 20
+  - type: custom:mushroom-cover-card
+    entity: cover.rachels_office_shade
+    name: Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Spare Bedroom 1
+    icon: mdi:bed
+    heading_style: title
+    badges:
+    - type: entity
+      entity: sensor.spare_bedroom_1_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.spare_bedroom_1_shade_battery
+        below: 20
+  - type: custom:mushroom-cover-card
+    entity: cover.spare_bedroom_1_shade
+    name: Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Garage
+    icon: mdi:garage
+    heading_style: title
+  - type: custom:mushroom-entity-card
+    entity: switch.garage_spot_lights
+    name: Can Lights
+    icon: mdi:light-recessed
+    tap_action: {action: toggle}
+    grid_options: {columns: 6}

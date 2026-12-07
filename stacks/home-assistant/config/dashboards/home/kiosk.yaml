@@ -1,0 +1,73 @@
+# Wall-tablet page (docs/reference/ha-dashboards.md §4), from dash-demo/kiosk.yaml with the
+# controls switched to Mushroom (layout: vertical, 2-3 rows each).
+# subview: true keeps it out of the tab bar (proposed default, owner confirms in step 5):
+# the tablet's browser or kiosk app opens /home-controls/kiosk. A subview shows a back
+# arrow until the HA chrome is hidden; kiosk-mode / browser_mod, per-tablet sign-in and
+# screen dimming are decided when the two tablets are bought.
+# Which rooms a tablet serves is not decided yet: this carries the demo kiosk's set
+# (Living Room, Kitchen, Theater), rooms in §2 order. No vacuum tile (§6).
+title: Kiosk
+path: kiosk
+icon: mdi:tablet-dashboard
+subview: true
+back_path: /home-controls/main
+type: sections
+theme: Bernese
+max_columns: 2
+dense_section_placement: false
+sections:
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: clock
+    clock_size: large
+    grid_options: {columns: 12}
+  - type: weather-forecast
+    entity: weather.forecast_home
+    forecast_type: hourly
+    show_current: true
+    show_forecast: true
+    grid_options: {columns: 12}
+
+- type: grid
+  column_span: 1
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: switch.living_room_outlet
+    name: Living Room Lamp
+    icon: mdi:lamp
+    layout: vertical
+    fill_container: true
+    tap_action: {action: toggle}
+    grid_options: {columns: 6, rows: 2}
+  - type: custom:mushroom-climate-card
+    entity: climate.living_room_thermostat
+    name: Thermostat
+    layout: vertical
+    fill_container: true
+    show_temperature_control: true
+    hvac_modes: [heat, cool, heat_cool, "off"]
+    grid_options: {columns: 6, rows: 3}
+  - type: custom:mushroom-cover-card
+    entity: cover.kitchen_north_shade
+    name: Kitchen North Shade
+    layout: vertical
+    fill_container: true
+    show_buttons_control: true
+    grid_options: {columns: 6, rows: 3}
+  - type: custom:mushroom-cover-card
+    entity: cover.kitchen_south_shade
+    name: Kitchen South Shade
+    layout: vertical
+    fill_container: true
+    show_buttons_control: true
+    grid_options: {columns: 6, rows: 3}
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights
+    name: Theater Lights
+    layout: vertical
+    fill_container: true
+    show_brightness_control: true
+    use_light_color: true
+    grid_options: {columns: 12, rows: 3}

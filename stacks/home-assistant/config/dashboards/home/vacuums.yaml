@@ -1,0 +1,188 @@
+# Vacuums tab: PLACEHOLDER (docs/reference/ha-dashboards.md §6). A separate session
+# designs the vacuum controls (the owner is adding a new robot), then redesign step 6
+# rebuilds Roborock (/roborock-vac). Until then this tab keeps the vacuum cards the old
+# Home view had, UNCHANGED (native tile/button cards, old vacuum ids): the "Vacuum"
+# section as it was, and the per-room clean buttons that used to sit in each room
+# section, gathered into "Rooms" so the room sections carry no vacuum cards.
+# Do not restyle here; the vacuum session replaces this file.
+title: Vacuums
+path: vacuums
+icon: mdi:robot-vacuum
+type: sections
+theme: Bernese
+max_columns: 3
+dense_section_placement: false
+sections:
+
+# --- the old Home view "Vacuum" section, unchanged (links to /roborock-vac) ---
+- type: grid
+  cards:
+  - type: heading
+    heading: Vacuum
+    icon: mdi:robot-vacuum
+    tap_action:
+      action: navigate
+      navigation_path: /roborock-vac
+  - type: tile
+    entity: vacuum.mr_slave_2
+    name: Mr. Slave
+    features:
+    - type: vacuum-commands
+      commands:
+      - start_pause
+      - return_home
+  - type: tile
+    entity: input_boolean.rr_schedules_paused
+    name: Pause Schedules
+    features:
+    - type: toggle
+  - type: tile
+    entity: sensor.mr_slave_battery_2
+    name: Battery
+  - type: tile
+    entity: binary_sensor.mr_slave_water_shortage_2
+    name: Clean Water Empty?
+  - type: button
+    name: Map & Schedule
+    icon: mdi:robot-vacuum-variant
+    show_state: false
+    tap_action:
+      action: navigate
+      navigation_path: /roborock-vac
+  - type: heading
+    heading: Other Areas
+    heading_style: subtitle
+    icon: mdi:vacuum
+  - type: button
+    name: Bathroom 1
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_bathroom_1
+  - type: button
+    name: Half Bath
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_half_bath
+  - type: button
+    name: Laundry Room
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_laundry_room
+  - type: button
+    name: Rachel's Office
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_rachels_office
+  - type: button
+    name: Hallway
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_hallway
+  - type: button
+    name: Front Door Entry
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_front_door_entry
+  - type: button
+    name: Cancel / Return to Dock
+    icon: mdi:stop-circle-outline
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_return_dock
+
+# --- the per-room buttons from the old room sections, unchanged, in §2 room order ---
+- type: grid
+  cards:
+  - type: heading
+    heading: Rooms
+    icon: mdi:floor-plan
+  - type: button
+    name: Vacuum Bedroom
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_master_bedroom
+  - type: button
+    name: Vacuum Living Room
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_living_room
+  - type: button
+    name: Vacuum Kitchen
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_kitchen
+  - type: button
+    name: Vacuum Closet
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_master_bedroom_closet
+  - type: button
+    name: Vacuum Bathroom
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_master_bathroom
+  - type: button
+    name: Vacuum West Bedroom
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_bedroom_1
+  - type: button
+    name: Vacuum Entrance
+    icon: mdi:robot-vacuum
+    show_state: false
+    tap_action:
+      action: call-service
+      service: input_button.press
+      target:
+        entity_id: input_button.rr_clean_garage_entrance
