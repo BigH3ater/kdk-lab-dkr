@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS revisions (
   layout_id TEXT NOT NULL, rev INTEGER NOT NULL, version INTEGER NOT NULL,
   who TEXT, who_name TEXT, at REAL, note TEXT, kind TEXT NOT NULL,
   name TEXT NOT NULL, item_count INTEGER NOT NULL, data TEXT NOT NULL,
+  started_at REAL,
   PRIMARY KEY (layout_id, rev));
 CREATE TABLE IF NOT EXISTS custom_catalog (
   key TEXT PRIMARY KEY, data TEXT NOT NULL, created_by TEXT, created_at REAL,
@@ -65,7 +66,7 @@ LIMITS = {
 }
 TEXT_LIMITS = {"name": 120, "note": 2000, "url": 1000, "layout_name": 80}
 HISTORY_LIMIT = 200          # revisions returned by /history (newest first)
-COALESCE_SECONDS = 600       # autosaves by one person within 10 min share a revision
+COALESCE_SECONDS = 600       # autosaves by one person share a revision for at most 10 min
 
 STATUSES = ("owned", "considering", "bought")
 SHAPES = ("box", "sofa", "sectional-L", "chair", "table", "bed", "rug", "tv",
@@ -92,6 +93,17 @@ def db():
 def init_db():
     con = db()
     con.executescript(SCHEMA)
+    # Migration (idempotent): PR #646 created `revisions` without started_at.
+    # Adding a nullable column keeps every row, and the old code still runs
+    # against the new table (it names its columns and never reads this one).
+    cols = [r["name"] for r in con.execute("PRAGMA table_info(revisions)")]
+    if "started_at" not in cols:
+        try:
+            con.execute("ALTER TABLE revisions ADD COLUMN started_at REAL")
+        except sqlite3.OperationalError as e:   # another start added it first
+            if "duplicate column" not in str(e):
+                raise
+    con.execute("UPDATE revisions SET started_at = at WHERE started_at IS NULL")
     con.close()
 
 
@@ -256,23 +268,36 @@ def add_revision(con, lid, version, who, who_name, name, items, note, kind):
     """Append a revision. kind: create | save | auto | rename | restore.
 
     An autosave folds into the newest revision when that one is also an
-    autosave by the same person and less than COALESCE_SECONDS old, so a long
-    editing session does not leave hundreds of revisions. Explicit saves,
-    renames and restores always append."""
+    autosave by the same person that STARTED less than COALESCE_SECONDS ago
+    (started_at stays fixed, `at` moves), so a long editing session leaves one
+    revision per 10 minutes instead of hundreds. Explicit saves, renames and
+    restores always append (an explicit save that changes nothing never gets
+    here: save_layout calls checkpoint() instead). started_at is NULL on a row the PR #646 code wrote
+    after the migration ran; `at` stands in for it then."""
     t, data = now(), json.dumps({"name": name, "items": items})
-    last = con.execute("SELECT rev, who, at, kind FROM revisions WHERE layout_id=? "
-                       "ORDER BY rev DESC LIMIT 1", (lid,)).fetchone()
+    last = con.execute("SELECT rev, who, kind, COALESCE(started_at, at) AS started "
+                       "FROM revisions WHERE layout_id=? ORDER BY rev DESC LIMIT 1",
+                       (lid,)).fetchone()
     if (kind == "auto" and last and last["kind"] == "auto" and last["who"] == who
-            and t - last["at"] < COALESCE_SECONDS):
+            and t - last["started"] < COALESCE_SECONDS):
         con.execute("UPDATE revisions SET version=?, who_name=?, at=?, note=?, name=?, "
                     "item_count=?, data=? WHERE layout_id=? AND rev=?",
                     (version, who_name, t, note, name, len(items), data, lid, last["rev"]))
         return last["rev"]
     rev = (last["rev"] if last else 0) + 1
     con.execute("INSERT INTO revisions (layout_id, rev, version, who, who_name, at, note, "
-                "kind, name, item_count, data) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (lid, rev, version, who, who_name, t, note, kind, name, len(items), data))
+                "kind, name, item_count, data, started_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (lid, rev, version, who, who_name, t, note, kind, name, len(items), data, t))
     return rev
+
+
+def checkpoint(con, lid):
+    """Explicit save of an unchanged layout: make the newest revision a restore
+    point. Its data already equals the layout (every write adds or folds a
+    revision), so an autosave revision is promoted to kind "save" and no later
+    autosave can fold into it. Any other kind already never folds: no-op."""
+    con.execute("UPDATE revisions SET kind='save', note='saved' WHERE layout_id=? AND kind='auto' "
+                "AND rev=(SELECT MAX(rev) FROM revisions WHERE layout_id=?)", (lid, lid))
 
 
 def create_layout(con, user, name, items, note="created"):
@@ -300,9 +325,15 @@ def save_layout(con, user, lid, name, items, expected_version, note, kind):
             raise ApiError(409, "layout changed since you loaded it", {
                 "current_version": r["version"], "updated_by": r["updated_by"],
                 "updated_name": r["updated_name"], "updated_at": r["updated_at"]})
-        v = r["version"] + 1
         name = name if name is not None else r["name"]
         items = items if items is not None else json.loads(r["items"])
+        if kind == "save" and name == r["name"] and items == json.loads(r["items"]):
+            # Nothing changed (the autosave got there first): keep the version,
+            # so the other person's next save does not get a needless 409.
+            checkpoint(con, lid)
+            con.execute("COMMIT")
+            return layout_row(r)
+        v = r["version"] + 1
         con.execute("UPDATE layouts SET name=?, version=?, items=?, updated_by=?, "
                     "updated_name=?, updated_at=? WHERE id=?",
                     (name, v, json.dumps(items), user["user"], user["name"], now(), lid))
@@ -318,6 +349,7 @@ def save_layout(con, user, lid, name, items, expected_version, note, kind):
 
 PLAN_MISSING = ("plan.json not found: copy it to the data dir "
                 "(/opt/kdk-lab/house-planner/data/plan.json)")
+PLAN_INVALID = "plan.json is not a valid house-planner plan"
 
 
 def read_plan():
@@ -328,10 +360,10 @@ def read_plan():
         raise ApiError(503, PLAN_MISSING)
     try:
         plan = json.loads(raw)
-    except ValueError:
-        raise ApiError(503, "plan.json is not valid JSON")
+    except ValueError:   # includes a UnicodeDecodeError
+        raise ApiError(503, PLAN_INVALID + " (not valid JSON)")
     if not isinstance(plan, dict):
-        raise ApiError(503, PLAN_MISSING)
+        raise ApiError(503, PLAN_INVALID + " (top level is not an object)")
     if plan.get("format") != "house-planner/plan@1":
         raise ApiError(503, "plan.json format must be house-planner/plan@1")
     return raw

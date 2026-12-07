@@ -52,6 +52,9 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 
 ## Dashboards
 
+Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.md)
+(tab order, room order, section anatomy, naming, reviewer checklist).
+
 - **Home** (`/home-controls`) — sections per room (Living Room, Kitchen,
   Dishwasher, Master Bedroom, Master Bathroom, Bedrooms, Theater, Basement,
   Garage, Vacuum), tile cards with features, emulating the iOS Home app.
