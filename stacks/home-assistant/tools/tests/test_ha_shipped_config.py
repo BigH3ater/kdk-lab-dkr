@@ -54,10 +54,10 @@ def test_main_floor_vacuum_is_miss_slave():
     """2026-12-06: Miss Slave cleans the main floor. Mr Slave may only appear in
     the two-robot stuck alert (his error + battery), the Roborock dashboard's
     Mr Slave error line and the vacuum-only guard (his cleaning mode + mop
-    intensity selects); image.mr_slave_map_kodiak is the template image's
+    intensity selects and vacuum.mr_slave_2); image.mr_slave_map_kodiak is the template image's
     registered id (unique_id rr_map_kodiak)."""
     allowed = {"sensor.mr_slave_vacuum_error_2", "sensor.mr_slave_battery_2", "image.mr_slave_map_kodiak",
-               "select.mr_slave_cleaning_mode", "select.mr_slave_mop_intensity_2"}
+               "select.mr_slave_cleaning_mode", "select.mr_slave_mop_intensity_2", "vacuum.mr_slave_2"}
     hits = {f"{p.name}: {m}" for d in (DASH, PKG) for p in d.rglob("*.yaml")
             for m in re.findall(r"\b[a-z_]+\.mr_slave\w*", p.read_text(encoding="utf-8")) if m not in allowed}
     assert hits == set()
@@ -85,8 +85,10 @@ def _walk(node):
 
 def test_force_vacuum_only_covers_both_robots():
     """rr_force_vacuum_only watches all four mode/intensity selects, only writes vacuum / off,
-    re-asserts on HA start and on comeback, and cannot retrigger itself (the drift trigger
-    excludes the targets it writes and waits a few seconds)."""
+    re-asserts on HA start and when either vacuum entity comes back, and cannot retrigger
+    itself (the drift trigger excludes the targets it writes and waits a few seconds).
+    unknown is OFF-TARGET (review of #651): Miss Slave's mode select shows unknown for the
+    custom preset she ends every job on, so only unavailable may be skipped."""
     import yaml
 
     pkg = yaml.safe_load((PKG / "roborock.yaml").read_text(encoding="utf-8"))
@@ -95,14 +97,22 @@ def test_force_vacuum_only_covers_both_robots():
     trig = {t["id"]: t for t in auto["triggers"]}
     assert set(trig) == {"drift", "start", "comeback"}
     assert trig["start"]["trigger"] == "homeassistant" and trig["start"]["event"] == "start"
-    for tid in ("drift", "comeback"):
-        assert set(trig[tid]["entity_id"]) == set(VAC_ONLY), tid
     drift = trig["drift"]
-    assert {"vacuum", "off", "unknown", "unavailable"} <= set(drift["not_to"])
+    assert set(drift["entity_id"]) == set(VAC_ONLY)
+    assert {"vacuum", "off", "unavailable"} <= set(drift["not_to"])
+    assert "unknown" not in drift["not_to"] and "unknown" not in drift.get("not_from", [])
     assert drift["for"] not in (None, "", "00:00:00")
-    assert set(trig["comeback"]["from"]) == {"unknown", "unavailable"}
+    assert set(trig["comeback"]["entity_id"]) == {"vacuum.miss_slave", "vacuum.mr_slave_2"}
+    assert "unavailable" in trig["comeback"]["from"]
     items = next(n["for_each"] for n in _walk(auto["actions"]) if isinstance(n, dict) and "for_each" in n)
     assert {i["mode"]: "vacuum" for i in items} | {i["water"]: "off" for i in items} == VAC_ONLY
+    assert {i["vac"] for i in items} == {"vacuum.miss_slave", "vacuum.mr_slave_2"}
+    gates = [n["if"] for n in _walk(auto["actions"]) if isinstance(n, dict) and "if" in n and "repeat.item" in str(n["if"])]
+    assert len(gates) == 2
+    for g in gates:
+        target_skip = re.search(r"states\(repeat\.item\.(?:mode|water)\) not in (\[[^]]*\])", g).group(1)
+        assert "unavailable" in target_skip and "unknown" not in target_skip, g
+        assert "repeat.item.vac" in g, g
     writes = [n for n in _walk(auto["actions"]) if isinstance(n, dict) and n.get("action") == "select.select_option"]
     assert sorted(w["data"]["option"] for w in writes) == ["off", "vacuum"]
     assert all(w.get("continue_on_error") for w in writes)

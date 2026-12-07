@@ -260,17 +260,29 @@ weekday start is outside it). Mr Slave's DND is unchanged.
 ### Vacuum only, both robots (2026-12-06)
 
 Owner decision: neither robot ever mops, no water goes into either unit and
-the docks stay dry. No firmware setting removes the mop modes, and the robots
-put the cleaning mode back to `vac_and_mop` at the end of a job; the LocalRock
-app, map-card room/zone cleans (they send no mode) and the robot buttons can
-leave it set too. So the HA automation `rr_force_vacuum_only`
-(`config/packages/roborock.yaml`) sets `select.*_cleaning_mode` back to
-`vacuum` and `select.*_mop_intensity*` back to `off` on both robots when
-either holds another value for 5 s, 30 s after HA starts, and when the
-selects come back from unavailable. It writes only off-target selects, only
-the target value, and logs to the logbook (no phone alert), so it cannot
-retrigger itself. Node-RED already sets `vacuum` before every stage; no flow
-node sets a mop mode (asserted in `node-red/tests/flow-logic.test.js`).
+the docks stay dry. No firmware setting removes the mop modes, and both
+robots change the mode on their own. Miss Slave ends each job on a custom
+preset with medium water. Her mode select has no `custom` option, so HA shows
+it as `unknown`, and her intensity also reads `unknown` for water codes
+outside her list. Mr Slave goes to `vac_and_mop` / low while returning and is
+back at vacuum 2-4 min later. The LocalRock app, map-card room/zone cleans
+(they send no mode) and the robot buttons use whatever is set.
+
+So the HA automation `rr_force_vacuum_only` (`config/packages/roborock.yaml`)
+sets `select.*_cleaning_mode` back to `vacuum` and `select.*_mop_intensity*`
+back to `off` on both robots. It runs when a select holds another value for
+5 s, 30 s after HA starts, and when `vacuum.miss_slave` / `vacuum.mr_slave_2`
+come back from unavailable. **`unknown` counts as off-target** whenever the
+robot's vacuum entity is available; only `unavailable` is skipped. Writing
+`vacuum` sends fan Balanced, water off and mop route Standard, which clears a
+custom preset. Mode and intensity are one robot setting, so intensity drops
+to `off` within the HA refresh; the 5 s intensity re-read is a safety net.
+The automation writes only off-target selects and only the target value, and
+it logs to the logbook (no phone alert), so it cannot retrigger itself. Side
+effect: every write resets suction to Balanced, including mid-job and 5 s
+into each of Mr Slave's returns. Node-RED already sets `vacuum` before every
+stage; no flow node sets a mop mode (asserted in
+`node-red/tests/flow-logic.test.js`).
 
 | Seg | Room (HA area) | `input_button` / stamp key | Run order |
 |--:|---|---|--:|

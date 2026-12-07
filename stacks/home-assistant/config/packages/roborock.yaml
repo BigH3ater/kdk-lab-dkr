@@ -598,28 +598,40 @@ automation:
 
   # Vacuum only, both robots. Owner decision 2026-12-06: "Vac & Mop should be
   # disabled". Neither robot ever mops; no water goes into either unit and the
-  # docks stay dry. No firmware setting removes the mode, and the robots (the
-  # Curv at least) put the cleaning mode back to vac_and_mop at the end of each
-  # job. The LocalRock app, map-card room/zone cleans (they send no mode) and
-  # the robot's own buttons can all leave a mop mode set. Node-RED sets vacuum
-  # before every stage too, so the two agree. Quiet: logbook only, no phone.
+  # docks stay dry. No firmware setting removes the mode, and both robots
+  # change it on their own:
+  # - Miss Slave (Qrevo Edge) ends a job on a custom preset with medium water.
+  #   Her mode select has no "custom" option, so HA shows it as unknown
+  #   (02:25 job end: vac_and_mop for 15 s, then unknown / medium). Her mop
+  #   intensity also reads unknown for water codes outside her list. The
+  #   LocalRock app can leave her on custom (unknown) too.
+  # - Mr Slave (Qrevo Curv) goes to vac_and_mop / low while returning and is
+  #   back at vacuum 2-4 min later.
+  # Map-card room/zone cleans send no mode, and the robot buttons use whatever
+  # is set. So unknown is treated as OFF-TARGET on every select whenever that
+  # robot's vacuum entity is available; only unavailable is skipped. Writing
+  # vacuum sends fan Balanced, water off, mop route Standard, which clears a
+  # custom preset (and resets suction to Balanced). Node-RED sets vacuum before
+  # every stage too, so the two agree. Quiet: logbook only, no phone.
   #
   # Loop safety:
-  # - the drift trigger fires only on a change INTO a non-target state that
-  #   then holds for 5 s (a transient during the robot's end-of-job update
-  #   that settles back to vacuum never fires it);
+  # - the drift trigger fires only on a change INTO a non-target state
+  #   (anything but vacuum / off / unavailable) that holds for 5 s;
   # - the action only ever writes the target (vacuum / off), and only when the
-  #   live state is off-target, so its own writes cannot retrigger it;
-  # - a refused write leaves the state unchanged: no state change, no retrigger
-  #   (continue_on_error keeps one refusal from stopping the other robot);
+  #   live state is off-target and the robot is available, so its own writes
+  #   cannot retrigger it;
+  # - a refused write (or one HA cannot map, select still unknown) leaves the
+  #   state unchanged: no state change, no retrigger (continue_on_error keeps
+  #   one refusal from stopping the other robot);
   # - the only ping-pong left is the robot or app actively reverting, which
   #   costs one write per revert; max 5 queued runs, extras dropped silently.
   # Every run checks all four selects (not just trigger.entity_id), so the
-  # start and comeback triggers reuse the same action. Mode is written first:
-  # vacuum usually drops the mop intensity to off by itself, so intensity is
-  # read again live after a 5 s wait. The drift trigger ignores changes from
-  # unknown/unavailable; the comeback trigger owns a robot that reconnects
-  # already in a mop mode.
+  # start and comeback triggers reuse the same action. Mode and intensity are
+  # one robot setting: writing vacuum also makes intensity off within the HA
+  # refresh, so the intensity re-read after 5 s is a safety net. The drift
+  # trigger ignores changes from unavailable; the comeback trigger (the two
+  # vacuum entities reconnecting) owns a robot that comes back on a mop or
+  # custom preset, one run per robot instead of one per select.
   - id: rr_force_vacuum_only
     alias: "Roborock: force vacuum only"
     mode: queued
@@ -633,8 +645,8 @@ automation:
           - select.mr_slave_cleaning_mode
           - select.miss_slave_mop_intensity
           - select.mr_slave_mop_intensity_2
-        not_from: [unknown, unavailable]
-        not_to: [vacuum, "off", unknown, unavailable]
+        not_from: [unavailable]
+        not_to: [vacuum, "off", unavailable]
         for: "00:00:05"
       - trigger: homeassistant
         id: start
@@ -642,13 +654,11 @@ automation:
       - trigger: state
         id: comeback
         entity_id:
-          - select.miss_slave_cleaning_mode
-          - select.mr_slave_cleaning_mode
-          - select.miss_slave_mop_intensity
-          - select.mr_slave_mop_intensity_2
+          - vacuum.miss_slave
+          - vacuum.mr_slave_2
         from: [unknown, unavailable]
         not_to: [unknown, unavailable]
-        for: "00:00:10"
+        for: "00:00:30"
     actions:
       - if: "{{ trigger.id == 'start' }}"
         then:
@@ -656,25 +666,35 @@ automation:
       - repeat:
           for_each:
             - robot: Miss Slave
+              vac: vacuum.miss_slave
               mode: select.miss_slave_cleaning_mode
               water: select.miss_slave_mop_intensity
             - robot: Mr Slave
+              vac: vacuum.mr_slave_2
               mode: select.mr_slave_cleaning_mode
               water: select.mr_slave_mop_intensity_2
           sequence:
-            - if: "{{ states(repeat.item.mode) not in ['vacuum', 'unknown', 'unavailable'] }}"
+            # unknown = custom preset (not in the option list): off-target
+            - if: >-
+                {{ states(repeat.item.vac) not in ['unknown', 'unavailable']
+                   and states(repeat.item.mode) not in ['vacuum', 'unavailable'] }}
               then:
                 - action: logbook.log
                   data:
                     name: "{{ repeat.item.robot }}"
-                    message: "cleaning mode was {{ states(repeat.item.mode) }}; set back to vacuum (vacuum only since 2026-12-06)"
+                    message: >-
+                      cleaning mode was {{ 'custom (app preset)' if is_state(repeat.item.mode, 'unknown')
+                      else states(repeat.item.mode) }}; set back to vacuum (vacuum only since 2026-12-06)
                     entity_id: "{{ repeat.item.mode }}"
                 - action: select.select_option
                   continue_on_error: true
                   target: { entity_id: "{{ repeat.item.mode }}" }
                   data: { option: vacuum }
                 - delay: "00:00:05"
-            - if: "{{ states(repeat.item.water) not in ['off', 'unknown', 'unavailable'] }}"
+            # safety net: the mode write normally turns intensity off already
+            - if: >-
+                {{ states(repeat.item.vac) not in ['unknown', 'unavailable']
+                   and states(repeat.item.water) not in ['off', 'unavailable'] }}
               then:
                 - action: logbook.log
                   data:
