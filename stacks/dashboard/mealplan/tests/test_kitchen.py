@@ -120,10 +120,10 @@ HA_STATES = {
     "sensor.rr_room_hallway_cleaned": {"state": "2026-11-09T19:32:13+00:00", "attributes": {"at": "Mon Nov 9 13:32"}},
     "sensor.rr_room_garage_entrance_cleaned": {"state": "2026-11-07T19:32:13+00:00", "attributes": {"at": "Sat Nov 7 13:32"}},
     "input_datetime.rr_next_run": {"state": "2026-11-10 08:30:00", "attributes": {}},
-    "binary_sensor.mr_slave_water_shortage_2": {"state": "on", "attributes": {}},
-    "sensor.rr_vacuum_error": {"state": "no error", "attributes": {"advice": {"title": "Mr. Slave is OK"}}},
-    "sensor.mr_slave_side_brush_time_left_2": {"state": "-11085", "attributes": {"friendly_name": "Mr. Slave Side brush time left"}},
-    "sensor.mr_slave_filter_time_left_2": {"state": "540000", "attributes": {"friendly_name": "Mr. Slave Filter time left"}},
+    "binary_sensor.miss_slave_water_shortage": {"state": "on", "attributes": {}},   # ignored: vacuum only
+    "sensor.rr_vacuum_error": {"state": "no error", "attributes": {"advice": {"title": "Miss Slave is OK"}}},
+    "sensor.miss_slave_side_brush_time_left": {"state": "-3.1", "attributes": {"friendly_name": "Miss Slave Side brush time left"}},
+    "sensor.miss_slave_filter_time_left": {"state": "148.9", "attributes": {"friendly_name": "Miss Slave Filter time left"}},
 }
 
 PROJECTS = {4: "Cleaning", 5: "Dogs", 12: "Approvals"}
@@ -249,7 +249,7 @@ def test_kitchen_board_renders_from_fixtures(home):
     assert html.count("action='/meal/tasks/complete'") == 4
     # vacuum line
     assert "2 of 3 rooms cleaned today · next run tomorrow 8:30 AM" in html
-    assert "water tank empty" in html and "side brush due" in html and "filter due" not in html
+    assert "water tank empty" not in html and "side brush due" in html and "filter due" not in html
     # kiosk bits
     assert "manifest.webmanifest" in html and "apple-mobile-web-app-capable" in html
     assert "black-translucent" in html and "icon-180.png" in html

@@ -96,11 +96,25 @@ def test_render_bytes_roundtrip():
 
 def test_shipped_config_is_valid():
     cfg = render.load_config(Path(__file__).resolve().parents[1] / "config.json")
-    assert len(cfg["rooms"]) == 13
+    # Miss Slave's map (2026-12-06): segments 1-5 and 7-12, no 6
+    assert sorted(int(k) for k in cfg["rooms"]) == [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]
     fills = [r["fill"].lower() for r in cfg["rooms"].values()]
-    assert len(set(fills)) == 13
+    assert len(set(fills)) == 11
     for poly in cfg["mask"]["polygons"]:
         assert len(poly) >= 3
+    for spec in cfg["rooms"].values():
+        x, y = spec["seed"]
+        assert 0 <= x < 1204 and 0 <= y < 1308   # inside image.miss_slave_map_0
+
+
+def test_source_entity_is_miss_slave():
+    """app.py's default and the compose env both point at Miss Slave's map."""
+    here = Path(__file__).resolve().parents[1]
+    app_src = (here / "app.py").read_text(encoding="utf-8")
+    compose = (here.parent / "compose.yaml").read_text(encoding="utf-8")
+    assert '"SOURCE_ENTITY", "image.miss_slave_map_0"' in app_src
+    assert 'SOURCE_ENTITY: "image.miss_slave_map_0"' in compose
+    assert "image.mr_slave_main_floor_2" not in app_src + compose
 
 
 

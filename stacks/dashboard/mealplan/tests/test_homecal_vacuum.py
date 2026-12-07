@@ -151,15 +151,14 @@ def test_vacuum_summary_and_line():
     v = vacuum.summary(HA_STATES, NOW, TZ)
     assert (v["rooms_total"], v["rooms_today"]) == (3, 2)
     assert v["next_run"] == datetime.datetime(2026, 11, 10, 8, 30)
-    assert v["alerts"] == ["water tank empty", "side brush due"]
+    assert v["alerts"] == ["side brush due"]          # no water-tank alert (vacuum only)
     text, alerts = vacuum.line_parts(v, MON)
     assert text == "2 of 3 rooms cleaned today · next run tomorrow 8:30 AM"
 
 
 def test_vacuum_all_rooms_and_no_alerts():
     st = {k: v for k, v in HA_STATES.items() if "garage" not in k}
-    st["binary_sensor.mr_slave_water_shortage_2"] = {"state": "off", "attributes": {}}
-    st["sensor.mr_slave_side_brush_time_left_2"] = {"state": "100", "attributes": {}}
+    st["sensor.miss_slave_side_brush_time_left"] = {"state": "100", "attributes": {}}
     st["input_datetime.rr_next_run"] = {"state": "2026-11-11 10:00:00", "attributes": {}}
     v = vacuum.summary(st, NOW, TZ)
     assert vacuum.line_parts(v, MON) == ("all 2 rooms cleaned today · next run Wed 10 AM", [])
@@ -168,15 +167,19 @@ def test_vacuum_all_rooms_and_no_alerts():
 def test_vacuum_error_and_room_from_state_when_no_at():
     st = {"sensor.rr_room_kitchen_cleaned": {"state": "2026-11-09T19:32:13+00:00", "attributes": {}},
           "sensor.rr_vacuum_error": {"state": "brush jammed", "attributes": {"advice": {"title": "Clear the main brush"}}},
-          "sensor.mr_slave_dock_strainer_time_left": {"state": "unavailable", "attributes": {}}}
+          "sensor.miss_slave_dock_strainer_time_left": {"state": "unavailable", "attributes": {}}}
     v = vacuum.summary(st, NOW, TZ)
     assert v["rooms_today"] == 1 and v["alerts"] == ["Clear the main brush"] and v["next_run"] is None
 
 
 def test_vacuum_entity_filter():
     assert vacuum.wanted("sensor.rr_room_hallway_cleaned")
-    assert vacuum.wanted("sensor.mr_slave_filter_time_left_2")
-    assert not vacuum.wanted("sensor.mr_slave_battery")
+    assert vacuum.wanted("sensor.miss_slave_filter_time_left")
+    assert not vacuum.wanted("sensor.miss_slave_battery")
+    # Mr Slave no longer cleans the main floor; the water sensors are not read
+    assert not vacuum.wanted("sensor.mr_slave_filter_time_left_2")
+    assert not vacuum.wanted("binary_sensor.miss_slave_water_shortage")
+    assert not vacuum.wanted("sensor.miss_slave_dock_dock_error")
     assert not vacuum.wanted("light.kitchen")
 
 
@@ -185,44 +188,12 @@ def test_fetch_states_requires_token():
         vacuum.fetch_states("http://ha.example:8123", "")
 
 
-# ---- water tank: same rule as HA's rr_water_empty_alert ---------------------------
-FLAG, BOX, DOCK = ("binary_sensor.mr_slave_water_shortage_2",
-                   "binary_sensor.mr_slave_dock_clean_water_box", "sensor.mr_slave_dock_dock_error")
-
-
-def _st(state, changed="2026-11-09T19:14:00+00:00"):
-    return {"state": state, "attributes": {}, "last_changed": changed}
-
-
-def test_water_flag_stale_after_refill_is_not_empty():
-    """Live 2026-11-10: flag on since 19:14Z, box off and changed at 01:45Z the
-    next day (refilled after the flag) -> no alert."""
-    st = {FLAG: _st("on", "2026-11-09T19:14:00.123456+00:00"),
-          BOX: _st("off", "2026-11-10T01:45:00.5+00:00"), DOCK: _st("ok")}
-    assert vacuum.water_empty(st) is False
-    assert "water tank empty" not in vacuum.summary(st, NOW, TZ)["alerts"]
-
-
-def test_water_flag_on_and_box_unchanged_since_is_empty():
-    st = {FLAG: _st("on", "2026-11-09T19:14:00+00:00"), BOX: _st("off", "2026-11-08T10:00:00+00:00")}
-    assert vacuum.water_empty(st) is True
-
-
-def test_water_flag_on_and_box_missing_is_empty():
-    assert vacuum.water_empty({FLAG: _st("on")}) is True
-
-
-def test_water_box_on_is_empty_even_without_flag():
-    assert vacuum.water_empty({FLAG: _st("off"), BOX: _st("on", "2026-11-10T01:45:00+00:00")}) is True
-
-
-def test_water_dock_error_is_empty():
-    assert vacuum.water_empty({DOCK: _st("water_empty"), FLAG: _st("off"), BOX: _st("off")}) is True
-
-
-def test_water_all_clear():
-    assert vacuum.water_empty({FLAG: _st("off"), BOX: _st("off"), DOCK: _st("ok")}) is False
-    assert vacuum.water_empty({}) is False
+# ---- no water-tank alert (2026-12-06: Miss Slave, vacuum only) ------------------
+def test_no_water_alert_even_when_dock_reports_water_empty():
+    st = {"binary_sensor.miss_slave_water_shortage": {"state": "on", "attributes": {}},
+          "sensor.miss_slave_dock_dock_error": {"state": "water_empty", "attributes": {}}}
+    assert vacuum.summary(st, NOW, TZ)["alerts"] == []
+    assert not hasattr(vacuum, "water_empty")
 
 
 def test_fetch_states_keeps_last_changed(monkeypatch):
@@ -231,9 +202,11 @@ def test_fetch_states_keeps_last_changed(monkeypatch):
             pass
 
         def json(self):
-            return [{"entity_id": BOX, "state": "off", "attributes": {}, "last_changed": "2026-11-10T01:45:00+00:00"},
-                    {"entity_id": DOCK, "state": "ok", "attributes": {}, "last_changed": "x"},
+            return [{"entity_id": ERR, "state": "no error", "attributes": {}, "last_changed": "2026-11-10T01:45:00+00:00"},
+                    {"entity_id": NXT, "state": "2026-11-10 08:00:00", "attributes": {}, "last_changed": "x"},
+                    {"entity_id": "binary_sensor.miss_slave_water_shortage", "state": "on"},
                     {"entity_id": "light.kitchen", "state": "on"}]
+    ERR, NXT = "sensor.rr_vacuum_error", "input_datetime.rr_next_run"
     monkeypatch.setattr(vacuum.requests, "get", lambda *a, **k: R())
     got = vacuum.fetch_states("http://ha", "tok")
-    assert set(got) == {BOX, DOCK} and got[BOX]["last_changed"] == "2026-11-10T01:45:00+00:00"
+    assert set(got) == {ERR, NXT} and got[ERR]["last_changed"] == "2026-11-10T01:45:00+00:00"

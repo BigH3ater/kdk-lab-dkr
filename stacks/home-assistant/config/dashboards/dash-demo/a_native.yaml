@@ -33,15 +33,6 @@ badges:
   name: Outside
   state_content: [state, temperature]
 - type: alert
-  entity: binary_sensor.mr_slave_water_shortage_2
-  name: Vacuum water empty
-  icon: mdi:water-off
-  alert_color: amber
-  visibility:
-  - condition: state
-    entity: binary_sensor.mr_slave_water_shortage_2
-    state: "on"
-- type: alert
   entity: binary_sensor.p1s_smoke
   name: Printer smoke
   icon: mdi:smoke-detector-variant-alert
@@ -87,7 +78,6 @@ sections:
   - type: home-summary
     summary: alerts
     alert_entities:
-    - entity: binary_sensor.mr_slave_water_shortage_2
     - entity: binary_sensor.p1s_smoke
     - entity: binary_sensor.p1s_hms_serious
     - entity: input_boolean.p1s_panda_tripped
