@@ -9,7 +9,6 @@
 # Keep each room's phone pop-up (home/phone.yaml) in step with its section here.
 title: Main
 path: main
-icon: mdi:home-floor-0
 type: sections
 theme: Bernese
 max_columns: 3
@@ -86,8 +85,8 @@ sections:
   # lights
   - type: custom:mushroom-entity-card
     entity: switch.living_room_outlet
-    name: Lamp
-    icon: mdi:lamp
+    name: Outlet
+    icon: mdi:power-socket-us
     tap_action: {action: toggle}
     grid_options: {columns: 6}
   # shades
@@ -175,6 +174,7 @@ sections:
     grid_options: {columns: 12}
   - type: custom:mushroom-entity-card
     entity: button.kitchen_dishwasher_start
+    secondary_info: none            # a button's state is its last-press time
     name: Start
     icon: mdi:play
     icon_color: green
@@ -185,6 +185,7 @@ sections:
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
     entity: button.kitchen_dishwasher_abort
+    secondary_info: none            # a button's state is its last-press time
     name: Stop
     icon: mdi:stop
     icon_color: red

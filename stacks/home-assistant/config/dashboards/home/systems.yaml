@@ -13,7 +13,6 @@
 # entities, same source), config/diagnostic entities only when labelled directly.
 title: Systems
 path: systems
-icon: mdi:home-analytics
 type: sections
 theme: Bernese
 max_columns: 3

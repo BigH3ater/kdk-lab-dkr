@@ -3,12 +3,13 @@
 # registered in config/packages/lovelace.yaml (keep the url path: bookmarks and the
 # Bambu dashboard link to /home-controls/...). Edits apply on a browser refresh.
 #
-# Tabs (computers): Main · Basement · Systems · Vacuums · Printer.
-# Then two subviews out of the tab bar, reached by URL:
-#   /home-controls/phone  phones (Bubble pop-ups + bottom nav)
-#   /home-controls/kiosk  wall tablets
+# Tabs: Main · Basement · Systems · Vacuums · Printer, then Phone as an icon-only tab
+# (mdi:cellphone) so the Companion app reaches it in one tap (owner 2026-12-07: a hidden
+# subview has no way in from the app). The new tabs carry no `icon:` on purpose: HA
+# shows a view with an icon as icon-only (hui-root.ts), these should read as words.
 # Every view except Printer sets type: sections + theme: Bernese; the Printer view is
-# owned by the printer session and moved here unchanged.
+# owned by the printer session and stays as it was until the owner reworks it.
+# Wall-tablet kiosk view: deferred until the tablets are deployed (standard §4).
 # Split with !include (paths relative to this file); pre_deploy copies the whole
 # config/dashboards/ tree, home/ included.
 # Needs Mushroom + Bubble Card (Settings -> Marketplace, installed for /dash-demo).
@@ -20,4 +21,3 @@ views:
 - !include home/vacuums.yaml
 - !include home/printer.yaml
 - !include home/phone.yaml
-- !include home/kiosk.yaml

@@ -8,7 +8,6 @@
 # Do not restyle here; the vacuum session replaces this file.
 title: Vacuums
 path: vacuums
-icon: mdi:robot-vacuum
 type: sections
 theme: Bernese
 max_columns: 3

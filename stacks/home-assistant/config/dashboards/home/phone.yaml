@@ -1,6 +1,6 @@
 # Phone page (docs/reference/ha-dashboards.md §4), style B from dash-demo/b_mushroom_bubble.yaml.
-# subview: true keeps it out of the tab bar (proposed default, owner confirms in step 5):
-# phones open it from a home-screen bookmark / Companion shortcut to /home-controls/phone.
+# A normal tab after Printer, icon only (mdi:cellphone), so the Companion app reaches it
+# in one tap from the tab bar (owner 2026-12-07; a subview had no way in from the app).
 # Top: chips (weather, inside temperature, alert chips only while on), then one Bubble
 # button per room in phone order (Theater, Master Bedroom, Living Room, rest of Main,
 # rest of Basement), then one pop-up per room with that room's cards from main.yaml /
@@ -11,8 +11,6 @@
 title: Phone
 path: phone
 icon: mdi:cellphone
-subview: true
-back_path: /home-controls/main
 type: sections
 theme: Bernese
 max_columns: 3
@@ -217,8 +215,8 @@ sections:
     cards:
     - type: custom:mushroom-entity-card
       entity: switch.living_room_outlet
-      name: Lamp
-      icon: mdi:lamp
+      name: Outlet
+      icon: mdi:power-socket-us
       tap_action: {action: toggle}
     - type: custom:mushroom-cover-card
       entity: cover.living_room_shade
@@ -270,6 +268,7 @@ sections:
       name: Program
     - type: custom:mushroom-entity-card
       entity: button.kitchen_dishwasher_start
+      secondary_info: none            # a button's state is its last-press time
       name: Start
       icon: mdi:play
       icon_color: green
@@ -279,6 +278,7 @@ sections:
         target: {entity_id: button.kitchen_dishwasher_start}
     - type: custom:mushroom-entity-card
       entity: button.kitchen_dishwasher_abort
+      secondary_info: none            # a button's state is its last-press time
       name: Stop
       icon: mdi:stop
       icon_color: red

@@ -8,7 +8,6 @@
 # No Apple TV / HomePod players (off dashboards until the voice pilot).
 title: Basement
 path: basement
-icon: mdi:home-floor-negative-1
 type: sections
 theme: Bernese
 max_columns: 3

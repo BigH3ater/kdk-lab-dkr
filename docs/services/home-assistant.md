@@ -56,12 +56,13 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
 (tab order, room order, section anatomy, naming, reviewer checklist).
 
 - **Home** (`/home-controls`, `dashboards/home.yaml` + `dashboards/home/`, rebuilt
-  to the standard 2026-12) — tabs Main · Basement · Systems · Vacuums · Printer: one
-  section per room in standard order (Mushroom cards, Bubble Card nav, Bernese theme),
-  Systems = Water/Air/Energy label sections, Vacuums = the old vacuum cards unchanged
-  until the vacuum session replaces them. Subviews out of the tab bar: phones bookmark
-  `/home-controls/phone` (room buttons, pop-ups, bottom nav), wall tablets open
-  `/home-controls/kiosk`. Apple TV / HomePod players are off it until the voice pilot.
+  to the standard 2026-12) — tabs Main · Basement · Systems · Vacuums · Printer, then an
+  icon-only Phone tab (room buttons, Bubble pop-ups, bottom nav; one tap in the
+  Companion app). One section per room in standard order (Mushroom cards, Bernese
+  theme), Systems = Water/Air/Energy label sections, Vacuums = the Miss Slave vacuum
+  cards unchanged until the vacuum session replaces them. The wall-tablet kiosk view is
+  deferred until the tablets are deployed. Apple TV / HomePod players are off it until
+  the voice pilot.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
 - **Roborock** (`/roborock-vac`) — Miss Slave (main floor, vacuum only since
   2026-12-06): sections *Current status*, *Rooms*, *Alerts*, *Maintenance*,
