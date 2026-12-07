@@ -144,7 +144,7 @@ dialog h3 { margin: 0 0 10px; }
   #top .row { flex-wrap: nowrap; gap: 4px; }
   #top .row select { flex: 1 1 0; min-width: 0; max-width: none; font-size: 15px; padding: 4px; }
   #save-btn { padding: 4px 8px; }
-  .save-state { min-width: 0; font-size: 12px; }
+  .save-state { min-width: 0; max-width: 84px; font-size: 12px; line-height: 1.15; }
   .me { font-size: 12px; max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; }
   .tabs { width: 100%; }
   .tabs button { flex: 1; min-height: 38px; }
