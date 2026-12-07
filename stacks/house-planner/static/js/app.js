@@ -8,6 +8,27 @@ const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.t
 const money = n => "$" + Math.round(n || 0).toLocaleString();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// three.js needs WebGL 2. The probe context is released straight away.
+function hasWebGL2() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
+  } catch { return false; }
+}
+
+const GL_HELP = `<h3>3D needs WebGL 2 / graphics acceleration</h3>
+<p class="gl-why"></p>
+<p>The plan, layouts, saving and Shopping still work. To get 3D back:</p>
+<ul>
+<li><b>Chrome / Edge:</b> Settings → System → turn on “Use graphics acceleration when available”, then restart the browser. <code>chrome://gpu</code> shows whether WebGL 2 is on.</li>
+<li><b>Firefox:</b> in <code>about:config</code> set <code>webgl.disabled</code> to <code>false</code>. <code>about:support</code> (Graphics) says why it is off.</li>
+<li><b>Safari / iPhone / iPad:</b> needs iOS or macOS 15 or later. Lockdown Mode blocks it.</li>
+<li><b>Remote desktop or a VM:</b> open the planner on the device itself.</li>
+</ul>
+<p>Check this browser: <a href="https://get.webgl.org/webgl2/" target="_blank" rel="noopener noreferrer">get.webgl.org/webgl2</a></p>
+<button id="gl-retry" class="primary">Try again</button>`;
+
 async function api(method, path, body) {
   const r = await fetch(path, {
     method, headers: body ? { "Content-Type": "application/json" } : {},
@@ -51,6 +72,7 @@ class App {
     if (!this.plan.views.some(v => v.id === this.viewId)) this.viewId = this.plan.views[0].id;
     $("#me").textContent = this.me.name;
     $("#me").title = this.me.user;
+    this.mark3D(hasWebGL2());
     this.p2d = new Plan2D($("#plan"), this);
     this.bindUI();
     this.renderViews();
@@ -138,12 +160,15 @@ class App {
     this.changed();
   }
 
-  // explicit = Save button / Ctrl+S (always a new revision); the 2 s timer sends
-  // autosave: true, which the api folds into the person's last autosave revision.
-  async save(explicit = false) {
+  // explicit: a real save, not an autosave (the 2 s timer sends autosave: true,
+  // which the api folds into the person's last autosave revision for up to 10 min).
+  // checkpoint: Save button / Ctrl+S. Sent even when nothing is dirty, because the
+  // autosave usually got there first: the api then turns that autosave revision
+  // into a restore point (same version, still checked, so 409 still works).
+  async save(explicit = false, checkpoint = false) {
     clearTimeout(this.saveTimer);
-    if (!this.dirty || this.conflict) return;
-    if (this.saving) { this.saveTimer = setTimeout(() => this.save(explicit), 500); return; }
+    if (this.conflict || (!this.dirty && !checkpoint)) return;
+    if (this.saving) { this.saveTimer = setTimeout(() => this.save(explicit, checkpoint), 500); return; }
     this.saving = true; this.setSave("Saving…");
     const sent = this.snapshot();
     try {
@@ -152,7 +177,7 @@ class App {
       this.layout.version = r.version;
       if (this.saveError) { this.saveError = null; this.hideBanner(); }
       this.dirty = this.snapshot() !== sent;
-      this.setSave(this.dirty ? "Unsaved" : "Saved");
+      this.setSave(this.dirty ? "Unsaved" : explicit ? "Saved (restore point)" : "Saved");
       if (this.dirty) this.saveTimer = setTimeout(() => this.save(), 2000);
     } catch (e) {
       if (e.status === 409) this.onConflict(e.data);
@@ -164,7 +189,7 @@ class App {
         this.setSave("Not saved");
         this.banner(`Not saved: ${esc(e.message)}. Fix the value and it saves again.`,
           [["Dismiss", () => this.hideBanner()]]);
-      } else { this.setSave("Save failed, retrying"); this.saveTimer = setTimeout(() => this.save(explicit), 10000); }
+      } else { this.setSave("Save failed, retrying"); this.saveTimer = setTimeout(() => this.save(explicit, checkpoint), 10000); }
     } finally { this.saving = false; }
   }
 
@@ -348,23 +373,60 @@ class App {
     if (t === "plan") requestAnimationFrame(() => this.p2d.applyVB());
   }
 
+  // Never throws: without WebGL 2 the 3D pane shows help and the rest of the app
+  // carries on. Also the "Try again" button.
   async ensure3D() {
-    if (!this.v3d) {
-      $("#gl-wrap").innerHTML = `<p class="muted pad">Loading 3D…</p>`;
+    if (!this.v3d && !this.loading3D) {
+      const wrap = $("#gl-wrap");
+      if (!hasWebGL2()) { this.show3DHelp("This browser did not give the page a WebGL 2 context."); return; }
+      this.loading3D = true;
+      wrap.innerHTML = `<p class="muted pad">Loading 3D…</p>`;
       try {
         const { View3D } = await import("./view3d.js");
-        $("#gl-wrap").innerHTML = "";
-        this.v3d = new View3D($("#gl-wrap"), this);
+        wrap.innerHTML = "";
+        this.v3d = new View3D(wrap, this);
+        this.v3d.hiddenLevels = new Set(Object.keys(this.plan.levels).filter(l => !this.view().levels.includes(l)));
+        this.v3d.buildHouse(); this.v3d.buildFurniture();
       } catch (e) {
-        $("#gl-wrap").innerHTML = `<p class="muted pad">3D is not available here: ${esc(e.message)}</p>`;
+        console.warn("3D unavailable:", e);
+        this.drop3D();
+        this.show3DHelp(`3D could not start: ${e.message}`);
         return;
-      }
-      this.v3d.hiddenLevels = new Set(Object.keys(this.plan.levels).filter(l => !this.view().levels.includes(l)));
-      this.v3d.buildHouse(); this.v3d.buildFurniture();
+      } finally { this.loading3D = false; }
+      $("#pane-3d").classList.remove("no-gl");
+      this.mark3D(true);
       this.renderLevelToggles();
-      this.v3d.setMode("orbit");
+      this.set3DMode("orbit");
     }
-    this.v3d.show(true);
+    this.v3d?.show(this.tab === "3d");
+  }
+
+  drop3D() {
+    const v = this.v3d; this.v3d = null;
+    try { v?.dispose(); } catch (e) { console.warn("3D dispose:", e); }
+  }
+
+  // webglcontextlost (GPU reset, driver update, too many 3D tabs): drop the view;
+  // "Try again" builds a new one.
+  on3DLost() {
+    this.drop3D();
+    this.show3DHelp("The graphics context was lost (GPU reset or too many 3D pages open).");
+  }
+
+  show3DHelp(why) {
+    $("#pane-3d").classList.add("no-gl");
+    const wrap = $("#gl-wrap");
+    wrap.innerHTML = `<div class="gl-help">${GL_HELP}</div>`;
+    wrap.querySelector(".gl-why").textContent = why;
+    $("#gl-retry").onclick = () => this.ensure3D();
+    this.mark3D(false);
+  }
+
+  // The 3D tab stays; without WebGL 2 it gets a mark and a tooltip.
+  mark3D(ok) {
+    const b = $('.tabs button[data-tab="3d"]');
+    b.classList.toggle("warn", !ok);
+    b.title = ok ? "" : "3D unavailable: WebGL 2 / graphics acceleration is off in this browser";
   }
 
   renderLevelToggles() {
@@ -376,7 +438,7 @@ class App {
     $("#orbit-btn").classList.toggle("on", m === "orbit");
     $("#walk-btn").classList.toggle("on", m === "walk");
     document.body.dataset.mode3d = m;
-    this.v3d.setMode(m);
+    this.v3d?.setMode(m);
     const help = $("#walk-help");
     help.hidden = m !== "walk";
     help.textContent = matchMedia("(pointer: coarse)").matches
@@ -479,7 +541,7 @@ class App {
     $("#view-select").onchange = e => this.setView(e.target.value);
     $("#layout-select").onchange = async e => { await this.save(true); await this.openLayout(e.target.value); };
     $("#layout-menu-btn").onclick = () => this.layoutMenu();
-    $("#save-btn").onclick = () => this.save(true);
+    $("#save-btn").onclick = () => this.save(true, true);
     $$(".tabs button").forEach(b => b.onclick = () => this.setTab(b.dataset.tab));
     $("#search").oninput = () => this.renderPalette();
     $("#palette-list").onclick = e => {
@@ -518,7 +580,7 @@ class App {
     $("#walk-btn").onclick = () => this.set3DMode("walk");
     $("#cut-chk").onchange = e => this.v3d?.setCut(e.target.checked);
     $("#level-toggles").onchange = e => {
-      const l = e.target.dataset.level; if (!l) return;
+      const l = e.target.dataset.level; if (!l || !this.v3d) return;
       if (e.target.checked) this.v3d.hiddenLevels.delete(l); else this.v3d.hiddenLevels.add(l);
       this.v3d.applyLevelVisibility();
     };
@@ -531,7 +593,7 @@ class App {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
     if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); this.redo(); return; }
-    if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); this.save(true); return; }
+    if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); this.save(true, true); return; }
     if (this.tab !== "plan") return;
     if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); this.duplicate(); return; }
     if (e.key === "r" || e.key === "R") { this.rotate(e.shiftKey ? 15 : -15); return; }

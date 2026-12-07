@@ -23,12 +23,19 @@ function box(sx, sy, h, material) {
 function place(m, lx, ly, lz, h) { m.position.set(lx, lz + h / 2, -ly); return m; }
 
 export class View3D {
+  // Throws when no WebGL context can be made; app.ensure3D shows the help panel.
   constructor(container, app) {
     this.app = app; this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.domElement.className = "gl";
     container.appendChild(this.renderer.domElement);
+    // Every listener is tied to this signal, so dispose() removes them all.
+    this.abort = new AbortController();
+    this.renderer.domElement.addEventListener("webglcontextlost", e => {
+      e.preventDefault();
+      this.app.on3DLost();
+    }, { signal: this.abort.signal });
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xdfe6ec);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.3));
@@ -49,9 +56,27 @@ export class View3D {
     this.walk = { yaw: 0, pitch: 0, pos: null, feet: 0, joy: null, look: null };
     this.clock = new THREE.Clock();
     this.bindInput();
-    new ResizeObserver(() => this.resize()).observe(container);
-    const loop = () => { requestAnimationFrame(loop); if (this.visible) this.frame(); };
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(container);
+    const loop = () => { this.raf = requestAnimationFrame(loop); if (this.visible) this.frame(); };
     loop();
+  }
+
+  // Stop the loop, drop listeners and GPU objects, remove the canvas.
+  dispose() {
+    this.visible = false;
+    cancelAnimationFrame(this.raf);
+    this.abort.abort();
+    this.observer.disconnect();
+    if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
+    this.controls.dispose();
+    this.scene.traverse(o => {
+      o.geometry?.dispose();
+      for (const m of [o.material].flat()) m?.dispose();
+    });
+    this.renderer.dispose();
+    try { this.renderer.forceContextLoss(); } catch { /* context already lost */ }
+    this.renderer.domElement.remove();
   }
 
   resize() {
@@ -271,18 +296,18 @@ export class View3D {
 
   // ---- input (walk) ----------------------------------------------------
   bindInput() {
-    const c = this.renderer.domElement;
-    addEventListener("keydown", e => { if (this.visible && this.mode === "walk" && !isTyping(e)) { this.keys.add(e.code); if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault(); } });
-    addEventListener("keyup", e => this.keys.delete(e.code));
-    addEventListener("blur", () => this.keys.clear());
+    const c = this.renderer.domElement, opt = { signal: this.abort.signal };
+    addEventListener("keydown", e => { if (this.visible && this.mode === "walk" && !isTyping(e)) { this.keys.add(e.code); if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault(); } }, opt);
+    addEventListener("keyup", e => this.keys.delete(e.code), opt);
+    addEventListener("blur", () => this.keys.clear(), opt);
     c.addEventListener("click", () => {
       if (this.mode === "walk" && matchMedia("(pointer: fine)").matches && !document.pointerLockElement) {
         try { const r = c.requestPointerLock?.(); r?.catch?.(() => {}); } catch { /* drag-to-look still works */ }
       }
-    });
+    }, opt);
     document.addEventListener("mousemove", e => {
       if (document.pointerLockElement === c) this.look(e.movementX, e.movementY, 0.0025);
-    });
+    }, opt);
     c.addEventListener("pointerdown", e => {
       if (this.mode !== "walk") return;
       const r = c.getBoundingClientRect();
@@ -293,7 +318,7 @@ export class View3D {
         this.walk.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
       }
       try { c.setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
-    });
+    }, opt);
     c.addEventListener("pointermove", e => {
       const w = this.walk;
       if (w.joy && e.pointerId === w.joy.id) {
@@ -305,14 +330,14 @@ export class View3D {
         this.look(e.clientX - w.look.x, e.clientY - w.look.y, e.pointerType === "touch" ? 0.006 : 0.004);
         w.look.x = e.clientX; w.look.y = e.clientY;
       }
-    });
+    }, opt);
     const up = e => {
       const w = this.walk;
       if (w.joy && e.pointerId === w.joy.id) { w.joy = null; this.app.showJoystick(null); }
       if (w.look && e.pointerId === w.look.id) w.look = null;
     };
-    c.addEventListener("pointerup", up);
-    c.addEventListener("pointercancel", up);
+    c.addEventListener("pointerup", up, opt);
+    c.addEventListener("pointercancel", up, opt);
   }
 
   look(dx, dy, k) {
