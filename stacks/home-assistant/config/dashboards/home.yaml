@@ -317,6 +317,11 @@ views:
         - start_pause
         - return_home
     - type: tile
+      entity: input_boolean.rr_schedules_paused
+      name: Pause Schedules
+      features:
+      - type: toggle
+    - type: tile
       entity: sensor.mr_slave_battery_2
       name: Battery
     - type: tile

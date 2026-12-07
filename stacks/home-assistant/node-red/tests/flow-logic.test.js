@@ -756,8 +756,9 @@ console.log("F -- mop day: mop pass only, no vacuum stages");
   eq(byId["f_pre"].outputs, 3, "f_pre has 3 outputs");
   eq(byId["f_pre"].wires, [["lo_runA", "f_ev_start"], ["lo_n_pre"], ["f_ev_start", "f_58"]],
      "f_pre out0 -> vacuum run, out1 -> notify, out2 -> evt start + f_58 mop gate");
-  ok(byId["i_31"].wires[0].includes("f_34") && byId["t_33"].wires[0].includes("f_34"),
-     "8:30 inject and Daily clean button both enter via f_34");
+  ok(byId["i_31"].wires[0].includes("f_pause") && byId["f_pause"].wires[0].includes("f_34") &&
+     byId["t_33"].wires[0].includes("f_34"),
+     "schedule inject (via the f_pause gate) and Daily clean button both enter via f_34");
   eq(byId["f_34"].wires, [["f_35"]], "f_34 -> f_35");
   eq(byId["f_35"].wires, [["f_pre"]], "f_35 -> f_pre");
   const mopPath = reach(byId["f_pre"].wires[2]);
@@ -1320,6 +1321,25 @@ console.log("I -- group 8 dock retry (f_dockevt)");
   ok(o[0], "f_hstop on a returning robot sends vacuum.stop");
   eq(withDate(T + 5e3, () => run("f_dockevt", chg("returning", "idle", NR), fh)), null, "its returning -> idle -> group 8 stands aside");
   ok(!fh.get("rr_dock"), "no group 8 loop state");
+}
+
+// ===========================================================================
+// 2026-12-06 (feat/vacuum-schedule-pause, owner: one toggle for guests + vacation)
+console.log("P -- schedule pause (input_boolean.rr_schedules_paused)");
+{
+  for (const id of ["i_31", "i_32"]) {
+    eq(byId[id].wires, [["f_pause", "f_nx"]], `${id} -> f_pause (gate) + f_nx`);
+  }
+  eq(byId["f_pause"].wires, [["f_34"]], "f_pause -> f_34 (reset retry -> start)");
+  ok(!byId["t_33"].wires.flat().includes("f_pause"), "Daily Clean button (t_33) bypasses the pause");
+  const msg = { payload: 1 };
+  eq(run("f_pause", msg, mkFlow({}), mkGlobal(state({ "input_boolean.rr_schedules_paused": "on" }))), null,
+    "paused -> scheduled run dropped");
+  for (const v of ["off", "unknown", "unavailable"]) {
+    ok(run("f_pause", msg, mkFlow({}), mkGlobal(state({ "input_boolean.rr_schedules_paused": v }))) === msg,
+      `state ${v} -> run goes ahead`);
+  }
+  ok(run("f_pause", msg, mkFlow({}), mkGlobal({})) === msg, "helper missing -> run goes ahead");
 }
 
 // ===========================================================================

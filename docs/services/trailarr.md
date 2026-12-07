@@ -27,7 +27,7 @@ ForwardAuth** — and Trailarr keeps its own web login as well.
 | URL | https://trailarr.kmkdp.com (internal Traefik + Authelia; own login too) |
 | Host | [[kdk-dkr-01]] |
 | Stack | `stacks/trailarr` |
-| Image | `nandyalu/trailarr:0.14.3` (digest-pinned) |
+| Image | `nandyalu/trailarr:0.14.5` (digest-pinned) |
 | Policy | **new titles only** — connections added `monitor=none`, synced, then switched to `new`, so only newly added movies/shows get trailers (Trailarr's large-library advice) |
 | Paths | the same single `/mnt/media:/data/media` mount as Radarr/Sonarr, so their paths resolve unchanged (no Trailarr path mappings); config at `/opt/kdk-lab/trailarr:/config` |
 | Deploy | Komodo stack `trailarr` (`deploy = true`), webhook + 15-min poll |
@@ -92,7 +92,7 @@ Loki (`{container="trailarr"}`) via the observability agent.
 
 ## Architecture
 
-Single container `trailarr` (`nandyalu/trailarr:0.14.3`) on `default` + the
+Single container `trailarr` (`nandyalu/trailarr:0.14.5`) on `default` + the
 external `proxy` network, port `7889`, `forwardauth@file` in front. It mounts the
 same `/mnt/media:/data/media` as the arr apps so paths resolve without mappings,
 and holds its own copies of the Radarr/Sonarr API keys in connections 1 and 2.
