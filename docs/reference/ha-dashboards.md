@@ -1,0 +1,323 @@
+---
+title: Home Assistant dashboard standard
+status: active
+tier: apps
+tags: [home-assistant, dashboards, lovelace, naming]
+updated: 2026-12-06
+---
+
+# Home Assistant dashboard standard
+
+The contract every Home Assistant dashboard PR follows (redesign step 4, owner-approved
+2026-11-30 to 2026-12-06). It is built from the working `/dash-demo` dashboard
+(`stacks/home-assistant/config/dashboards/dash-demo/`): style B
+(`b_mushroom_bubble.yaml`) for cards and the phone page, `floors.yaml` for the per-floor
+layout, `kiosk.yaml` for wall tablets, `patterns.yaml` for the automatic sections.
+Names, areas, floors and labels are the ones applied on 2026-12-06
+([Areas, floors and naming](../services/home-assistant.md#areas-floors-and-naming-2026-12),
+`stacks/home-assistant/tools/registry_plan.json`). When this page and a dashboard
+disagree, the dashboard is wrong.
+
+Steps 5 to 7 build on this page: 5 rebuild Home, 6 rebuild Roborock, 7 retire the
+Homelab dashboard and the empty storage Map dashboard.
+
+## 1. One dashboard, one tab order
+
+Home (`/home-controls`, `dashboards/home.yaml`, registered in `config/packages/lovelace.yaml`)
+is the one household dashboard. The family reaches it from the home.kmkdp.com sidebar;
+keep the url path.
+
+| # | Tab | `path` | Content |
+|---|---|---|---|
+| 1 | Main | `main` | per-floor sections view, Main rooms (§2, §3) |
+| 2 | Basement | `basement` | per-floor sections view, Basement rooms |
+| 3 | Systems | `systems` | Water, Air, Energy sections, label-driven (§5) |
+| 4 | Vacuums | `vacuums` | placeholder (§6) |
+| 5 | Printer | `printer` | the existing 3D Printer view, moved as-is, plus a link to `/printer-bambu` (§6) |
+
+Two more views sit after the five tabs, one per device class:
+
+- **Phones**: `path: phone`, the style B page: room buttons, one Bubble Card pop-up per
+  room, a Bubble `horizontal-buttons-stack` as bottom navigation (§4).
+- **Wall tablets**: `path: kiosk`, the dedicated kiosk view (§4).
+
+Computers use tabs 1 to 5. Every view sets `type: sections` and `theme: Bernese`
+(`config/themes/bernese.yaml`; Kodiak stays the backend default). Split the file with
+`!include` the way `dash-demo.yaml` does; `pre_deploy` copies the whole
+`config/dashboards/` tree.
+
+```yaml
+# dashboards/home.yaml
+title: Home
+views:
+- !include home/main.yaml
+- !include home/basement.yaml
+- !include home/systems.yaml
+- !include home/vacuums.yaml
+- !include home/printer.yaml
+- !include home/phone.yaml
+- !include home/kiosk.yaml
+```
+
+## 2. Room order
+
+One order everywhere a floor's rooms are listed (computer tabs, kiosk, phone footer).
+Rooms with nothing to show get no section; add one when the first device lands.
+
+| Floor | Order |
+|---|---|
+| Main (`main`) | Master Bedroom, Living Room, Kitchen, Master Closet, Master Bathroom, Rachel's Office, Spare Bedroom 1, Full Bath, Half Bath, Laundry Room, Entry, Hallway, Garage |
+| Basement (`basement`) | Theater, Guest Room, Jacob's Office, Basement Bathroom, Mechanical Room |
+
+The phone page lists both floors in one run: Theater, Master Bedroom, Living Room, then
+the rest of Main, then the rest of Basement, in the order above. The Mechanical Room
+shows house devices only; homelab telemetry (UPS, Pi, iDRAC) belongs in Grafana.
+
+## 3. Room section anatomy
+
+- **One section per room**, `type: grid`, `column_span: 1` for every room (equal widths).
+  View: `max_columns: 3`, `dense_section_placement: false` so room order holds.
+- **Heading**: native `heading` card (the only card with badges): room name, the area
+  icon from the registry, badges for temperature, humidity and alerts. Alert badges carry
+  a `visibility` condition so they appear only while true.
+- **Card order**: lights → shades → climate/fan → media → vacuum.
+- **Sizes**: on/off tiles half width, one row (`grid_options: {columns: 6}`); cards with
+  a slider, position control or graph full width (`columns: 12`).
+- **Sensors are badges**, not cards: temperature, humidity, battery, leak, door.
+- **Card style B**: control cards are Mushroom (`custom:mushroom-*`), pop-ups,
+  separators and nav are Bubble Card (`custom:bubble-card`). Native cards only where
+  Mushroom has no equivalent: `heading`, `clock`, `weather-forecast` and strategy
+  sections. Colour and shape come from the Bernese theme. **No card-mod**, no `mod-card`.
+- **Names on cards** drop the room (the heading says it): `Shade`, `North Shade`,
+  `Thermostat`, `Lights 1 & 2`. No brand names on cards either.
+
+Computer tab section, assembled from `floors.yaml` (layout) and
+`b_mushroom_bubble.yaml` (cards):
+
+```yaml
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Living Room
+    icon: mdi:sofa
+    heading_style: title
+    badges:
+    - type: entity
+      entity: sensor.living_room_thermostat_temperature
+    - type: entity
+      entity: sensor.living_room_thermostat_humidity
+    - type: entity                          # alert: only while the shade battery is low
+      entity: sensor.living_room_shade_battery
+      color: amber
+      visibility:
+      - condition: numeric_state
+        entity: sensor.living_room_shade_battery
+        below: 20
+  # lights
+  - type: custom:mushroom-entity-card
+    entity: switch.living_room_outlet
+    name: Lamp
+    icon: mdi:lamp
+    tap_action: {action: toggle}
+    grid_options: {columns: 6}
+  # shades
+  - type: custom:mushroom-cover-card
+    entity: cover.living_room_shade
+    name: Shade
+    show_position_control: true
+    show_buttons_control: true
+    grid_options: {columns: 12}
+  # climate / fan
+  - type: custom:mushroom-climate-card
+    entity: climate.living_room_thermostat
+    name: Thermostat
+    show_temperature_control: true
+    hvac_modes: [heat, cool, heat_cool, "off"]
+    grid_options: {columns: 12}
+```
+
+Numbered sets: the group first, then the pairs (Theater, from the style B pop-up):
+
+```yaml
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights
+    name: All lights
+    show_brightness_control: true
+    use_light_color: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-light-card
+    entity: light.theater_lights_1_2
+    name: Lights 1 & 2
+    show_brightness_control: true
+    grid_options: {columns: 12}
+```
+
+Media: Apple TVs and HomePods stay off dashboards until the HA voice pilot (owner
+2026-12-06); the media slot is for players that are kept on purpose.
+
+## 4. Phones and wall tablets
+
+**Phone page** (`path: phone`). Top: a `mushroom-chips-card` for weather, inside
+temperature and alert chips (conditional, only while on). Then one Bubble button per
+room in §2 phone order, then one pop-up per room holding that room's §3 cards in the
+same order. The `horizontal-buttons-stack` must be the **last card of the view**.
+Pop-up hash = area id with `-` for `_` (`#living-room`, `#master-bedroom`). Pop-ups do not
+show in the visual editor: edit them in YAML.
+
+```yaml
+- type: custom:bubble-card
+  card_type: button
+  button_type: name
+  name: Living Room
+  icon: mdi:sofa
+  grid_options: {columns: 6}
+  button_action:
+    tap_action:
+      action: navigate
+      navigation_path: '#living-room'
+
+- type: custom:bubble-card
+  card_type: pop-up
+  hash: '#living-room'
+  name: Living Room
+  icon: mdi:sofa
+  entity: switch.living_room_outlet
+  cards:
+  - type: custom:mushroom-entity-card
+    entity: switch.living_room_outlet
+    name: Lamp
+    icon: mdi:lamp
+    tap_action: {action: toggle}
+
+# last card of the view
+- type: custom:bubble-card
+  card_type: horizontal-buttons-stack
+  auto_order: false
+  highlight_current_view: true
+  1_name: Theater
+  1_icon: mdi:theater
+  1_link: '#theater'
+  1_entity: light.theater_lights
+  2_name: Master Bedroom
+  2_icon: mdi:bed-king
+  2_link: '#master-bedroom'
+  3_name: Living Room
+  3_icon: mdi:sofa
+  3_link: '#living-room'
+```
+
+`auto_order` stays off until rooms have motion sensors.
+
+**Kiosk** (`path: kiosk`): `max_columns: 2`, a native `clock` (`clock_size: large`) and
+`weather-forecast` in the first section, then large controls (2 to 3 rows each, vertical
+layout) for the rooms the tablet serves, in §2 order. The demo kiosk used native vertical
+tiles; the kiosk PR switches the controls to Mushroom (`layout: vertical`). Hiding the
+HA chrome (kiosk-mode or browser_mod), per-tablet sign-in and screen dimming are decided
+when the two tablets are bought.
+
+```yaml
+max_columns: 2
+sections:
+- type: grid
+  column_span: 1
+  cards:
+  - type: clock
+    clock_size: large
+    grid_options: {columns: 12}
+  - type: weather-forecast
+    entity: weather.forecast_home
+    forecast_type: hourly
+    show_current: true
+    show_forecast: true
+    grid_options: {columns: 12}
+```
+
+## 5. Systems tab: label-driven
+
+Water, Air and Energy are `entities` strategy sections with a **label** target, so a
+device joins by getting the label and the dashboard needs no edit
+(`patterns.yaml` shows the area-targeted form this replaces):
+
+```yaml
+- type: grid
+  column_span: 1
+  strategy:
+    type: entities
+    title: Water
+    target:
+      label_id: [water]
+    group_by: area
+```
+
+`entity_types` (as in `patterns.yaml`) narrows a section; step 5 confirms the live
+frontend accepts a label target with no `entity_types`.
+
+Labels: `water`, `air`, `energy`, `battery` (battery feeds alerts, not a section). The
+2026-12-06 pass put labels on entities. Step 5 confirms in the live 2026.11 frontend
+whether a label set on a device (not its entities) also matches; until then label the
+entities.
+
+## 6. Owned elsewhere: vacuums and the printer
+
+- **Vacuums**: placeholder only. The owner is adding a new robot; vacuum controls (the
+  Vacuums tab, the room-section vacuum slot, the phone pop-up vacuum button, the kiosk
+  vacuum tile, Roborock entity names) are designed by a separate session **after** this
+  standard, then step 6 rebuilds Roborock. Until then the tab holds one card linking to
+  `/roborock-vac` and room sections carry no vacuum cards. Vacuum ids
+  (`vacuum.*`, `input_button.rr_*`, `binary_sensor.mr_slave_*`) were out of scope of the
+  2026-12 rename and do not yet meet §7.
+- **Printer**: Bambu (`/printer-bambu`, `dashboards/bambu.yaml`) and the 3D Printer view
+  belong to the printer session. The Printer tab moves the existing view unchanged and
+  links to Bambu; do not restyle either, and `p1s_*` ids keep their names.
+
+## 7. Naming
+
+| Thing | Rule | Examples |
+|---|---|---|
+| entity_id | `<domain>.<room>_<thing>[_<qualifier>]`, room = area id | `cover.kitchen_north_shade`, `sensor.living_room_thermostat_humidity`, `binary_sensor.kitchen_dishwasher_aquastop` |
+| device name | `<Room> <Thing>` | `Kitchen North Shade`, `Theater Air Sensor`, `Rachel's Office Printer` |
+| numbered set | `<room>_<thing>_<n>`, group plural | `light.theater_light_1` … `_8`, groups `light.theater_lights`, `light.theater_lights_1_2` |
+| things | generic words | TV, Speaker, Shade, Thermostat, Printer, Air Sensor, Outlet |
+
+Never: hex/IEEE ids, `_2` suffixes, brand or model names (Bosch, Apple TV, HomePod,
+T9), the area twice (`theater_theater_…`).
+
+Floors `main` (level 0) and `basement` (level -1); the 18 areas in §2, each on its
+floor; area ids drop apostrophes (`rachels_office`, `jacobs_office`). Areas, not names,
+place a device on a floor.
+
+**Adding a device**
+
+1. Zigbee: pair in Zigbee2MQTT, rename to `<Room> <Thing>` with Home Assistant
+   renaming **off** (`homeassistant_rename: false`); the z2m name becomes the HA device
+   name. Other integrations: rename the device in HA to `<Room> <Thing>`.
+2. Rename each entity_id in HA (Settings → Entities) to the §7 pattern. z2m ids are
+   IEEE based and never follow a z2m rename; the registry rename keeps history.
+3. Set the device's area (that sets the floor).
+4. Add the `water` / `air` / `energy` / `battery` label where it applies.
+5. Add the cards to the room section in §3 order (and to the room's phone pop-up). If
+   the entity is bridged to HomeKit, add the new id to the bridge's include list.
+6. Run `python -m pytest -q stacks/home-assistant/tools/tests` (no hex/brand ids, no
+   card-mod, custom cards limited to style B).
+
+## 8. Out of scope
+
+- **Guest QR control**: dropped 2026-12-06. Guest Wi-Fi stays isolated; HA has no
+  per-entity ACLs. The Guest Room gets physical wall buttons instead.
+- **Homelab HA dashboard**: dropped, Grafana covers it; retired in step 7 with the empty
+  storage Map dashboard.
+- **Dashboard Demo** (`/dash-demo`): throwaway, removed once Home is rebuilt.
+
+## 9. Reviewer checklist
+
+- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer, then `phone`, `kiosk`; every view `type: sections`, `theme: Bernese`.
+- [ ] Rooms in §2 order; Basement starts Theater, Main starts Master Bedroom then Living Room; no empty room sections.
+- [ ] One section per room, all `column_span: 1`; heading card with temperature/humidity and conditional alert badges.
+- [ ] Cards in order lights → shades → climate/fan → media → vacuum; on/off half width, sliders/graphs full width; sensors as badges.
+- [ ] Control cards Mushroom, pop-ups/nav Bubble Card; no card-mod; no new custom card without an owner decision.
+- [ ] Every entity id follows §7 (no hex, `_2`, brand); card names drop the room and brands.
+- [ ] New devices have area and labels; Systems sections target labels, not entity lists.
+- [ ] No vacuum controls designed and the Bambu / 3D Printer views untouched (§6).
+- [ ] Phone page: pop-up hashes match area ids, `horizontal-buttons-stack` is the last card.
+- [ ] `stacks/home-assistant/tools/tests` green; `lovelace.yaml` changed only if a dashboard is added or removed (needs an HA restart).

@@ -6,7 +6,7 @@ tier: apps
 status: live
 storage: yes
 secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals]
-updated: 2026-12-03
+updated: 2026-12-06
 tags: [homelab/stack, tier/apps, status/live]
 ---
 
@@ -51,6 +51,9 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | Scrypted | on [[kdk-dkr-03]], v0.148.14 (`-noble-full`); UI ports 10443/11080 are reachable from VLAN 30 (the planned UniFi rule was dropped 2026-10-28: dkr-02 and dkr-03 share VLAN 30, so the gateway cannot filter that path; the 0.147 upgrade is the fix). Cameras reach HA only via HomeKit today (no video); the `koush/ha_scrypted` HACS integration was never configured and was removed 2026-11-07 |
 
 ## Dashboards
+
+Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.md)
+(tab order, room order, section anatomy, naming, reviewer checklist).
 
 - **Home** (`/home-controls`) — sections per room (Living Room, Kitchen,
   Dishwasher, Master Bedroom, Master Bathroom, Bedrooms, Theater, Basement,
