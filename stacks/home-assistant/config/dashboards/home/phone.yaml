@@ -6,8 +6,10 @@
 # rest of Basement), then one pop-up per room with that room's cards from main.yaml /
 # basement.yaml in the same order. Pop-up hash = area id with "-" for "_".
 # The horizontal-buttons-stack MUST stay the last card of the view.
+# After the room pop-ups: the Vacuum pop-up (#vacuum, not an area; footer entry last),
+# Miss Slave's quick controls only. Room pop-ups carry no vacuum ids (§6).
 # Pop-ups do not show in the visual editor: edit them here.
-# No vacuum controls (§6) and no Apple TV / HomePod players (§3).
+# No Apple TV / HomePod players (§3).
 title: Phone
 path: phone
 icon: mdi:cellphone
@@ -342,6 +344,97 @@ sections:
       icon: mdi:light-recessed
       tap_action: {action: toggle}
 
+  # Vacuum pop-up: not an area, so its hash is plain '#vacuum'. Miss Slave only; room
+  # cleans, Mr Slave, alerts and the map stay on the Vacuums tab (one tap away).
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#vacuum'
+    name: Vacuum
+    icon: mdi:robot-vacuum
+    # no entity: Bubble's default button_type (switch) would toggle the vacuum
+    # from the pop-up header with no confirmation
+    button_type: name
+    cards:
+    - type: custom:mushroom-vacuum-card
+      entity: vacuum.miss_slave
+      name: Miss Slave
+      icon_animation: true
+      commands: [start_pause, stop, return_home, locate]
+    - type: custom:mushroom-chips-card
+      chips:
+      - type: entity
+        entity: sensor.miss_slave_battery
+        content_info: state
+      - type: entity
+        entity: input_datetime.rr_next_run
+        icon: mdi:calendar-arrow-right
+        content_info: state
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: input_boolean.rr_schedules_paused
+          state: "on"
+        chip:
+          type: template
+          entity: input_boolean.rr_schedules_paused
+          icon: mdi:robot-vacuum-off
+          icon_color: amber
+          content: Schedules paused
+          tap_action: {action: more-info}
+    - type: horizontal-stack
+      cards:
+      - type: custom:mushroom-entity-card
+        entity: input_button.rr_daily_clean
+        name: Daily clean
+        icon: mdi:broom
+        secondary_info: none
+        tap_action:
+          action: perform-action
+          perform_action: input_button.press
+          target:
+            entity_id: input_button.rr_daily_clean
+          confirmation:
+            text: "Start the daily clean now (6-room sweep, master bedroom, closet and baths, then Rachel's office)?"
+      - type: custom:mushroom-entity-card
+        entity: input_button.rr_return_dock
+        name: Return to dock
+        icon: mdi:home-import-outline
+        secondary_info: none
+        tap_action:
+          action: perform-action
+          perform_action: input_button.press
+          target:
+            entity_id: input_button.rr_return_dock
+          confirmation:
+            text: "Send Miss Slave home and cancel the rest of the run?"
+    # rooms not cleaned for 2+ days (same rule as the Vacuums tab's Rooms banner)
+    - type: markdown
+      content: |-
+        {%- set rooms = [
+          ('Laundry Room', 'laundry_room'), ('Garage Entry', 'garage_entrance'), ('Half Bath', 'half_bath'),
+          ('Kitchen', 'kitchen'), ('Living Room', 'living_room'), ('Hallway', 'hallway'),
+          ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_bedroom_closet'), ('Master Bathroom', 'master_bathroom'),
+          ('Full Bath', 'bathroom_1'), ("Rachel's Office", 'rachels_office')] -%}
+        {%- set ns = namespace(old=[], never=[]) -%}
+        {%- for name, key in rooms -%}
+        {%- set ts = state_attr('input_datetime.rr_last_clean_' ~ key, 'timestamp') | float(0) -%}
+        {%- if ts < 946684800 -%}{% set ns.never = ns.never + [name] %}
+        {%- elif now().timestamp() - ts > 2 * 86400 -%}{% set ns.old = ns.old + [name ~ ' (' ~ ((now().timestamp() - ts) / 86400) | round(0) | int ~ ' d)'] %}
+        {%- endif -%}
+        {%- endfor -%}
+        {%- if ns.old or ns.never -%}
+        <ha-alert alert-type="warning">{% if ns.old %}Not cleaned for 2+ days: {{ ns.old | join(', ') }}.{% endif %}{% if ns.never %} No clean recorded yet: {{ ns.never | join(', ') }}.{% endif %}</ha-alert>
+        {%- else -%}
+        <ha-alert alert-type="success">Every room cleaned in the last 2 days.</ha-alert>
+        {%- endif %}
+    - type: custom:mushroom-template-card
+      icon: mdi:robot-vacuum-variant
+      primary: All vacuum controls
+      secondary: Rooms, Mr Slave, alerts, map
+      tap_action:
+        action: navigate
+        navigation_path: /home-controls/vacuums
+
   # Footer nav, LAST card of the view. auto_order stays off until rooms have motion sensors.
   - type: custom:bubble-card
     card_type: horizontal-buttons-stack
@@ -372,3 +465,6 @@ sections:
     8_name: Garage
     8_icon: mdi:garage
     8_link: '#garage'
+    9_name: Vacuum
+    9_icon: mdi:robot-vacuum
+    9_link: '#vacuum'

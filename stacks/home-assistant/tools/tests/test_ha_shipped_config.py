@@ -53,13 +53,24 @@ def test_no_hex_or_brand_entity_ids():
 def test_main_floor_vacuum_is_miss_slave():
     """2026-12-06: Miss Slave cleans the main floor. Mr Slave may only appear in
     the two-robot stuck alert (his error + battery), the Roborock dashboard's
-    Mr Slave error line and the vacuum-only guard (his cleaning mode + mop
-    intensity selects and vacuum.mr_slave_2); image.mr_slave_map_kodiak is the template image's
-    registered id (unique_id rr_map_kodiak)."""
-    allowed = {"sensor.mr_slave_vacuum_error_2", "sensor.mr_slave_battery_2", "image.mr_slave_map_kodiak",
-               "select.mr_slave_cleaning_mode", "select.mr_slave_mop_intensity_2", "vacuum.mr_slave_2"}
-    hits = {f"{p.name}: {m}" for d in (DASH, PKG) for p in d.rglob("*.yaml")
-            for m in re.findall(r"\b[a-z_]+\.mr_slave\w*", p.read_text(encoding="utf-8")) if m not in allowed}
+    Mr Slave error line, the Vacuums tab's compact hand-run Mr Slave section
+    (redesign step 6: status, start, dock; ids keep their _2 suffix until the rename
+    PR) and the vacuum-only guard in the package (his cleaning mode + mop intensity
+    selects and vacuum.mr_slave_2); image.mr_slave_map_kodiak is the template image's
+    registered id (unique_id rr_map_kodiak). Per-file allowances are keyed by the
+    path relative to config/ so the two roborock.yaml files stay distinct."""
+    allowed = {"sensor.mr_slave_vacuum_error_2", "sensor.mr_slave_battery_2", "image.mr_slave_map_kodiak"}
+    per_file = {
+        "dashboards/home/vacuums.yaml": {"vacuum.mr_slave_2"},
+        "packages/roborock.yaml": {"select.mr_slave_cleaning_mode", "select.mr_slave_mop_intensity_2",
+                                   "vacuum.mr_slave_2"},
+    }
+    hits = set()
+    for d in (DASH, PKG):
+        for p in d.rglob("*.yaml"):
+            ok = allowed | per_file.get(p.relative_to(d.parent).as_posix(), set())
+            hits |= {f"{p.name}: {m}" for m in re.findall(r"\b[a-z_]+\.mr_slave\w*", p.read_text(encoding="utf-8"))
+                     if m not in ok}
     assert hits == set()
 
 
@@ -131,7 +142,8 @@ CARD_OWNERS = {
     "button-card": "dash-demo/",                 # demo view C; retired with the demo
     "ha-bambulab-ams-card": "bambu.yaml",         # printer session owns Bambu
     "ha-bambulab-print": "bambu.yaml",
-    "xiaomi-vacuum-map-card": "roborock.yaml",    # vacuum session owns the map
+    # the vacuum map: Home's vacuum-map subview (step 6) and /roborock-vac until step 7
+    "xiaomi-vacuum-map-card": ("roborock.yaml", "home/vacuum-map.yaml"),
 }
 
 

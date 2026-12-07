@@ -9,8 +9,9 @@
 # selected-item fill is a rust tint, not solid rust.
 # Token coverage mirrors themes/kodiak.yaml (incl. the MD3 / 2026.x tokens). Colors +
 # shape only: HA cannot load web fonts from a theme, and we do not use card-mod.
-# Left out on purpose: kodiak's map-card-* tokens (the Roborock Map view pins
-# `theme: Kodiak`; add them here when the Roborock rebuild moves to Bernese).
+# map-card-* tokens: ported from kodiak.yaml in redesign step 6 for the Home vacuum map
+# (dashboards/home/vacuum-map.yaml); /roborock-vac's Map view keeps `theme: Kodiak`
+# until step 7 retires it.
 # NOT the backend default: Kodiak stays default (packages/home.yaml); dashboards opt
 # in per view with `theme: Bernese` (dashboards/dash-demo).
 # Dark-only MODES theme: a theme with modes.dark and no modes.light is always applied
@@ -161,3 +162,14 @@ Bernese:
       bubble-icon-background-color: "#2A221E"
       bubble-pop-up-background-color: "#100D0B"
       bubble-border-radius: "16px"
+      # --- xiaomi-vacuum-map-card (Home vacuum map, dashboards/home/vacuum-map.yaml),
+      #     ported from kodiak.yaml: each room's label is its segment number, drawn
+      #     centred on the room's tap bubble; the robot glyph in the bubble is hidden
+      #     (size 0) so the number reads. The bubble stays the tap target. ---
+      map-card-room-icon-size: "0px"
+      map-card-room-icon-wrapper-size: "38px"
+      map-card-room-icon-background-color: "#100D0B"            # ground (readable on every room colour)
+      map-card-room-icon-background-color-selected: "#D0703A"   # rust
+      map-card-room-label-font-size: "20px"
+      map-card-room-label-color: "#F5EEE6"                      # cream (16.8:1 on ground)
+      map-card-room-label-color-selected: "#100D0B"             # ground on rust (5.6:1)
