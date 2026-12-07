@@ -98,7 +98,11 @@ def init_db():
     # against the new table (it names its columns and never reads this one).
     cols = [r["name"] for r in con.execute("PRAGMA table_info(revisions)")]
     if "started_at" not in cols:
-        con.execute("ALTER TABLE revisions ADD COLUMN started_at REAL")
+        try:
+            con.execute("ALTER TABLE revisions ADD COLUMN started_at REAL")
+        except sqlite3.OperationalError as e:   # another start added it first
+            if "duplicate column" not in str(e):
+                raise
     con.execute("UPDATE revisions SET started_at = at WHERE started_at IS NULL")
     con.close()
 

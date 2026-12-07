@@ -286,7 +286,8 @@ def no_webgl(browser, label, size):
     tab.click()
     page.wait_for_selector("#gl-wrap .gl-help", timeout=5000)
     text = page.inner_text("#gl-wrap .gl-help")
-    check("WebGL 2" in text and "Try again" in text and "get.webgl.org" in text,
+    href = page.get_attribute("#gl-wrap .gl-help a[href]", "href")
+    check("WebGL 2" in text and "Try again" in text and href == "https://get.webgl.org/webgl2/",
           f"[{label} no-webgl] help panel shows")
     check(page.is_hidden("#orbit-btn"), f"[{label} no-webgl] 3D toolbar hidden")
     page.screenshot(path=f"{OUT}/{label}-no-webgl.png")
