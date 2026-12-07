@@ -138,6 +138,7 @@ def test_phone_popups_match_area_ids_and_footer_is_last():
     assert footer.get("card_type") == "horizontal-buttons-stack"
     links = [footer[f"{i}_link"] for i in range(1, len(names) + 1)]
     assert links == [p["hash"] for p in popups]
+    assert f"{len(names) + 1}_link" not in footer  # no footer entry without a pop-up
 
 
 def test_systems_sections_are_label_driven_and_render():

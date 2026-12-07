@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply the HA area / floor / label / name cleanup in registry_plan.json.
 
-Standard library only (CI and the laptop have no websockets/PyYAML).
+Standard library only (the laptop has no websockets/PyYAML).
 
   ha_registry.py snapshot            read registries + HomeKit include list -> snapshot JSON
   ha_registry.py plan                dry-run: validate the plan against live HA, print every call

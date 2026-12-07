@@ -275,8 +275,10 @@ relying on device labels.
 - **Vacuums**: placeholder only. The owner is adding a new robot; vacuum controls (the
   Vacuums tab, the room-section vacuum slot, the phone pop-up vacuum button, the kiosk
   vacuum tile, Roborock entity names) are designed by a separate session **after** this
-  standard, then step 6 rebuilds Roborock. Until then the tab holds one card linking to
-  `/roborock-vac` and room sections carry no vacuum cards. Vacuum ids
+  standard, then step 6 rebuilds Roborock. Until then the tab links to
+  `/roborock-vac` and room sections carry no vacuum cards. The vacuum cards Home already
+  had (the old Vacuum section and the per-room clean buttons) stay on the tab unchanged
+  until the vacuum session replaces them. Vacuum ids
   (`vacuum.*`, `input_button.rr_*`, `binary_sensor.mr_slave_*`) were out of scope of the
   2026-12 rename and do not yet meet §7.
 - **Printer**: Bambu (`/printer-bambu`, `dashboards/bambu.yaml`) and the 3D Printer view
@@ -310,7 +312,7 @@ place a device on a floor.
 4. Add the `water` / `air` / `energy` / `battery` label where it applies.
 5. Add the cards to the room section in §3 order (and to the room's phone pop-up). If
    the entity is bridged to HomeKit, add the new id to the bridge's include list.
-6. Run `python -m pytest -q stacks/home-assistant/tools/tests` (no hex/brand ids, no
+6. Run `uvx --with requests==2.32.3 --with pyyaml==6.0.2 pytest -q stacks/home-assistant/tools/tests` (no hex/brand ids, no
    card-mod, custom cards limited to style B).
 
 ## 8. Out of scope
@@ -330,6 +332,6 @@ place a device on a floor.
 - [ ] Control cards Mushroom, pop-ups/nav Bubble Card; no card-mod; no new custom card without an owner decision.
 - [ ] Every entity id follows §7 (no hex, `_2`, brand); card names drop the room and brands.
 - [ ] New devices have area and labels; Systems sections target labels, not entity lists.
-- [ ] No vacuum controls designed and the Bambu / 3D Printer views untouched (§6).
+- [ ] No new vacuum controls designed (the existing vacuum cards stay unchanged on the Vacuums tab) and the Bambu / 3D Printer views untouched (§6).
 - [ ] Phone page: pop-up hashes match area ids, `horizontal-buttons-stack` is the last card.
 - [ ] `stacks/home-assistant/tools/tests` green; `lovelace.yaml` changed only if a dashboard is added or removed (needs an HA restart).

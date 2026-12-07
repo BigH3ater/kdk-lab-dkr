@@ -70,7 +70,7 @@ owner's 2026-11-14 decision). No pain notes, no medical history.
 2. **Test, PR, merge.**
    **Laptop, repo root**
    ```bash
-   python3 -m pytest -q stacks/home-assistant/tools/tests
+   uvx --with requests==2.32.3 --with pyyaml==6.0.2 pytest -q stacks/home-assistant/tools/tests
    python3 stacks/home-assistant/tools/gen_wger.py --check-videos     # every video answers YouTube oEmbed
    ```
    CI (`workout-generated`) runs the tests. Nothing deploys: wger is loaded from the laptop.
