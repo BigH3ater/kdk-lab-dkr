@@ -48,12 +48,24 @@ CREATE TABLE IF NOT EXISTS layouts (
   updated_by TEXT, updated_name TEXT, updated_at REAL, deleted_at REAL);
 CREATE TABLE IF NOT EXISTS revisions (
   layout_id TEXT NOT NULL, rev INTEGER NOT NULL, version INTEGER NOT NULL,
-  who TEXT, who_name TEXT, at REAL, note TEXT, data TEXT NOT NULL,
+  who TEXT, who_name TEXT, at REAL, note TEXT, kind TEXT NOT NULL,
+  name TEXT NOT NULL, item_count INTEGER NOT NULL, data TEXT NOT NULL,
   PRIMARY KEY (layout_id, rev));
 CREATE TABLE IF NOT EXISTS custom_catalog (
   key TEXT PRIMARY KEY, data TEXT NOT NULL, created_by TEXT, created_at REAL,
   updated_at REAL, deleted_at REAL);
 """
+
+# Numeric limits for item and catalog fields: the one source of truth. The
+# frontend gets them from GET /api/catalog ("limits") and clamps to them.
+LIMITS = {
+    "x": [-100000, 100000], "y": [-100000, 100000], "rot_deg": [-3600, 3600],
+    "w": [0.5, 2000], "d": [0.5, 2000], "h": [0.1, 400], "z": [0, 400],
+    "clearance": [0, 400], "price": [0, 10_000_000], "params": [0, 2000],
+}
+TEXT_LIMITS = {"name": 120, "note": 2000, "url": 1000, "layout_name": 80}
+HISTORY_LIMIT = 200          # revisions returned by /history (newest first)
+COALESCE_SECONDS = 600       # autosaves by one person within 10 min share a revision
 
 STATUSES = ("owned", "considering", "bought")
 SHAPES = ("box", "sofa", "sectional-L", "chair", "table", "bed", "rug", "tv",
@@ -89,6 +101,11 @@ def now():
 
 # ---- validation ----------------------------------------------------------
 
+def _lim(v, name, default=None):
+    lo, hi = LIMITS[name.split(".")[0]]
+    return _num(v, name, lo, hi, default)
+
+
 def _num(v, name, lo, hi, default=None):
     if v is None or v == "":
         if default is not None:
@@ -110,7 +127,7 @@ def _str(v, name, maxlen, default=""):
 
 
 def _url(v):
-    v = _str(v, "url", 1000)
+    v = _str(v, "url", TEXT_LIMITS["url"])
     if v and not re.match(r"^https?://", v):
         raise ApiError(400, "url must start with http:// or https://")
     return v
@@ -135,28 +152,28 @@ def clean_item(it):
     out = {
         "uid": _str(it.get("uid"), "uid", 64) or uuid.uuid4().hex[:12],
         "catalog_key": _str(it.get("catalog_key"), "catalog_key", 80),
-        "name": _str(it.get("name"), "name", 120) or "Item",
+        "name": _str(it.get("name"), "name", TEXT_LIMITS["name"]) or "Item",
         "shape": shape,
         "level": _str(it.get("level"), "level", 40),
-        "x": _num(it.get("x"), "x", -100000, 100000),
-        "y": _num(it.get("y"), "y", -100000, 100000),
-        "rot_deg": _num(it.get("rot_deg"), "rot_deg", -3600, 3600, 0.0) % 360,
-        "w": _num(it.get("w"), "w", 0.5, 2000),
-        "d": _num(it.get("d"), "d", 0.5, 2000),
-        "h": _num(it.get("h"), "h", 0.1, 400),
-        "z": _num(it.get("z"), "z", 0, 400, 0.0),
-        "clearance": _num(it.get("clearance"), "clearance", 0, 400, 0.0),
+        "x": _lim(it.get("x"), "x"),
+        "y": _lim(it.get("y"), "y"),
+        "rot_deg": _lim(it.get("rot_deg"), "rot_deg", 0.0) % 360,
+        "w": _lim(it.get("w"), "w"),
+        "d": _lim(it.get("d"), "d"),
+        "h": _lim(it.get("h"), "h"),
+        "z": _lim(it.get("z"), "z", 0.0),
+        "clearance": _lim(it.get("clearance"), "clearance", 0.0),
         "color": _color(it.get("color")),
-        "price": _num(it.get("price"), "price", 0, 10_000_000, 0.0),
+        "price": _lim(it.get("price"), "price", 0.0),
         "url": _url(it.get("url")),
         "status": status,
-        "note": _str(it.get("note"), "note", 2000),
+        "note": _str(it.get("note"), "note", TEXT_LIMITS["note"]),
     }
     # Shape parameters copied from the catalog (seat depth, leg width, ...).
     params = it.get("params") or {}
     if not isinstance(params, dict):
         raise ApiError(400, "params must be an object")
-    out["params"] = {str(k)[:20]: _num(v, f"params.{k}", 0, 2000)
+    out["params"] = {str(k)[:20]: _lim(v, f"params.{k}")
                      for k, v in list(params.items())[:10]}
     if not out["level"]:
         raise ApiError(400, "level is required")
@@ -178,6 +195,14 @@ def clean_items(items):
     return out
 
 
+def version_of(b):
+    """`version` is required and must be an integer: no unconditional writes."""
+    v = b.get("version")
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise ApiError(400, "version (integer) is required")
+    return v
+
+
 def clean_custom(c):
     if not isinstance(c, dict):
         raise ApiError(400, "body must be an object")
@@ -187,19 +212,19 @@ def clean_custom(c):
     status = c.get("status") or "considering"
     if status not in STATUSES:
         raise ApiError(400, "status must be owned, considering or bought")
-    name = _str(c.get("name"), "name", 120)
+    name = _str(c.get("name"), "name", TEXT_LIMITS["name"])
     if not name:
         raise ApiError(400, "name is required")
     return {
         "name": name,
         "category": _str(c.get("category"), "category", 40) or "Custom",
         "shape": shape,
-        "w": _num(c.get("w"), "w", 0.5, 2000),
-        "d": _num(c.get("d"), "d", 0.5, 2000),
-        "h": _num(c.get("h"), "h", 0.1, 400),
-        "z": _num(c.get("z"), "z", 0, 400, 0.0),
+        "w": _lim(c.get("w"), "w"),
+        "d": _lim(c.get("d"), "d"),
+        "h": _lim(c.get("h"), "h"),
+        "z": _lim(c.get("z"), "z", 0.0),
         "color": _color(c.get("color")),
-        "price": _num(c.get("price"), "price", 0, 10_000_000, 0.0),
+        "price": _lim(c.get("price"), "price", 0.0),
         "url": _url(c.get("url")),
         "status": status,
     }
@@ -227,12 +252,26 @@ def get_layout_row(con, lid):
     return r
 
 
-def add_revision(con, lid, version, who, who_name, name, items, note):
-    rev = con.execute("SELECT COALESCE(MAX(rev),0)+1 FROM revisions WHERE layout_id=?",
-                      (lid,)).fetchone()[0]
-    con.execute("INSERT INTO revisions VALUES (?,?,?,?,?,?,?,?)",
-                (lid, rev, version, who, who_name, now(), note,
-                 json.dumps({"name": name, "items": items})))
+def add_revision(con, lid, version, who, who_name, name, items, note, kind):
+    """Append a revision. kind: create | save | auto | rename | restore.
+
+    An autosave folds into the newest revision when that one is also an
+    autosave by the same person and less than COALESCE_SECONDS old, so a long
+    editing session does not leave hundreds of revisions. Explicit saves,
+    renames and restores always append."""
+    t, data = now(), json.dumps({"name": name, "items": items})
+    last = con.execute("SELECT rev, who, at, kind FROM revisions WHERE layout_id=? "
+                       "ORDER BY rev DESC LIMIT 1", (lid,)).fetchone()
+    if (kind == "auto" and last and last["kind"] == "auto" and last["who"] == who
+            and t - last["at"] < COALESCE_SECONDS):
+        con.execute("UPDATE revisions SET version=?, who_name=?, at=?, note=?, name=?, "
+                    "item_count=?, data=? WHERE layout_id=? AND rev=?",
+                    (version, who_name, t, note, name, len(items), data, lid, last["rev"]))
+        return last["rev"]
+    rev = (last["rev"] if last else 0) + 1
+    con.execute("INSERT INTO revisions (layout_id, rev, version, who, who_name, at, note, "
+                "kind, name, item_count, data) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (lid, rev, version, who, who_name, t, note, kind, name, len(items), data))
     return rev
 
 
@@ -244,7 +283,7 @@ def create_layout(con, user, name, items, note="created"):
         con.execute("INSERT INTO layouts VALUES (?,?,?,?,?,?,?,?,?,NULL)",
                     (lid, name, 1, json.dumps(items), user["user"], t,
                      user["user"], user["name"], t))
-        add_revision(con, lid, 1, user["user"], user["name"], name, items, note)
+        add_revision(con, lid, 1, user["user"], user["name"], name, items, note, "create")
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")
@@ -252,12 +291,12 @@ def create_layout(con, user, name, items, note="created"):
     return layout_row(get_layout_row(con, lid))
 
 
-def save_layout(con, user, lid, name, items, expected_version, note):
+def save_layout(con, user, lid, name, items, expected_version, note, kind):
     """Write a new version if expected_version is current, else 409."""
     con.execute("BEGIN IMMEDIATE")
     try:
         r = get_layout_row(con, lid)
-        if expected_version is not None and int(expected_version) != r["version"]:
+        if expected_version != r["version"]:
             raise ApiError(409, "layout changed since you loaded it", {
                 "current_version": r["version"], "updated_by": r["updated_by"],
                 "updated_name": r["updated_name"], "updated_at": r["updated_at"]})
@@ -267,7 +306,7 @@ def save_layout(con, user, lid, name, items, expected_version, note):
         con.execute("UPDATE layouts SET name=?, version=?, items=?, updated_by=?, "
                     "updated_name=?, updated_at=? WHERE id=?",
                     (name, v, json.dumps(items), user["user"], user["name"], now(), lid))
-        add_revision(con, lid, v, user["user"], user["name"], name, items, note)
+        add_revision(con, lid, v, user["user"], user["name"], name, items, note, kind)
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")
@@ -277,17 +316,22 @@ def save_layout(con, user, lid, name, items, expected_version, note):
 
 # ---- plan + catalog ------------------------------------------------------
 
+PLAN_MISSING = ("plan.json not found: copy it to the data dir "
+                "(/opt/kdk-lab/house-planner/data/plan.json)")
+
+
 def read_plan():
     try:
         with open(PLAN_PATH, "rb") as f:   # read-only; the owner copies it in by hand
             raw = f.read()
     except FileNotFoundError:
-        raise ApiError(503, "plan.json not found: copy it to the data dir "
-                            "(/opt/kdk-lab/house-planner/data/plan.json)")
+        raise ApiError(503, PLAN_MISSING)
     try:
         plan = json.loads(raw)
     except ValueError:
         raise ApiError(503, "plan.json is not valid JSON")
+    if not isinstance(plan, dict):
+        raise ApiError(503, PLAN_MISSING)
     if plan.get("format") != "house-planner/plan@1":
         raise ApiError(503, "plan.json format must be house-planner/plan@1")
     return raw
@@ -339,7 +383,7 @@ def h_plan(h, con, user):
 
 @route("GET", "/api/catalog")
 def h_catalog(h, con, user):
-    return 200, {"items": full_catalog(con)}
+    return 200, {"items": full_catalog(con), "limits": LIMITS, "text_limits": TEXT_LIMITS}
 
 
 @route("POST", "/api/catalog/custom")
@@ -380,7 +424,7 @@ def h_layouts(h, con, user):
 @route("POST", "/api/layouts")
 def h_layout_new(h, con, user):
     b = h.json_body()
-    name = _str(b.get("name"), "name", 80) or "Option A"
+    name = _str(b.get("name"), "name", TEXT_LIMITS["layout_name"]) or "Option A"
     items = clean_items(b.get("items") or [])
     return 201, create_layout(con, user, name, items)
 
@@ -393,14 +437,18 @@ def h_layout_get(h, con, user, lid):
 @route("PUT", "/api/layouts/(?P<lid>\\w+)")
 def h_layout_put(h, con, user, lid):
     b = h.json_body()
-    if "version" not in b:
-        raise ApiError(400, "version is required")
-    name = _str(b["name"], "name", 80) if "name" in b else None
+    version = version_of(b)
+    name = _str(b["name"], "name", TEXT_LIMITS["layout_name"]) if "name" in b else None
     if name == "":
         raise ApiError(400, "name cannot be empty")
     items = clean_items(b["items"]) if "items" in b else None
-    note = "renamed" if items is None and name is not None else "saved"
-    return 200, save_layout(con, user, lid, name, items, b["version"], note)
+    if items is None and name is not None:
+        note, kind = "renamed", "rename"
+    elif b.get("autosave") is True:
+        note, kind = "autosaved", "auto"
+    else:
+        note, kind = "saved", "save"
+    return 200, save_layout(con, user, lid, name, items, version, note, kind)
 
 
 @route("DELETE", "/api/layouts/(?P<lid>\\w+)")
@@ -415,7 +463,7 @@ def h_layout_del(h, con, user, lid):
 def h_layout_dup(h, con, user, lid):
     r = get_layout_row(con, lid)
     b = h.json_body(optional=True)
-    name = _str(b.get("name"), "name", 80) or (r["name"] + " (copy)")
+    name = _str(b.get("name"), "name", TEXT_LIMITS["layout_name"]) or (r["name"] + " (copy)")
     items = json.loads(r["items"])
     for it in items:
         it["uid"] = uuid.uuid4().hex[:12]
@@ -425,29 +473,24 @@ def h_layout_dup(h, con, user, lid):
 @route("GET", "/api/layouts/(?P<lid>\\w+)/history")
 def h_history(h, con, user, lid):
     get_layout_row(con, lid)
-    rows = con.execute("SELECT rev, version, who, who_name, at, note, data FROM revisions "
-                       "WHERE layout_id=? ORDER BY rev DESC", (lid,)).fetchall()
-    out = []
-    for r in rows:
-        d = json.loads(r["data"])
-        out.append({"rev": r["rev"], "version": r["version"], "who": r["who"],
-                    "who_name": r["who_name"], "at": r["at"], "note": r["note"],
-                    "name": d["name"], "item_count": len(d["items"])})
-    return 200, {"history": out}
+    rows = con.execute("SELECT rev, version, who, who_name, at, note, kind, name, item_count "
+                       "FROM revisions WHERE layout_id=? ORDER BY rev DESC LIMIT ?",
+                       (lid, HISTORY_LIMIT)).fetchall()
+    return 200, {"history": [dict(r) for r in rows]}
 
 
 @route("POST", "/api/layouts/(?P<lid>\\w+)/restore/(?P<rev>\\d+)")
 def h_restore(h, con, user, lid, rev):
+    version = version_of(h.json_body(optional=True))
     get_layout_row(con, lid)
     r = con.execute("SELECT data FROM revisions WHERE layout_id=? AND rev=?",
                     (lid, int(rev))).fetchone()
     if not r:
         raise ApiError(404, "revision not found")
     d = json.loads(r["data"])
-    b = h.json_body(optional=True)
     # Restoring appends a new revision (history is never rewritten).
-    return 200, save_layout(con, user, lid, d["name"], d["items"], b.get("version"),
-                            f"restored revision {rev}")
+    return 200, save_layout(con, user, lid, d["name"], d["items"], version,
+                            f"restored revision {rev}", "restore")
 
 
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript",

@@ -152,6 +152,48 @@ def run(browser, label, size):
     return lid
 
 
+def save_errors(browser):
+    """Client clamps to the api's limits; a 4xx stops autosave with the reason; 404 offers a copy."""
+    ctx, a = new_page(browser, SIZES["laptop"], JACOB, False)
+    fresh_layout(a, f"e2e errors {int(time.time())}")
+    a.click('.pal[data-key="sofa"]')
+    a.fill('#edit-form input[name="w"]', "5000")
+    a.press('#edit-form input[name="w"]', "Tab")
+    w = a.evaluate("hpApp.items()[0].w")
+    check(w == 2000, f"width 5000 is clamped to the api's max (w={w})")
+    a.click("#save-btn")
+    a.wait_for_function("document.getElementById('save-state').textContent === 'Saved'", timeout=5000)
+    # 4xx (not 409/404): banner with the server's message, no retry loop
+    puts = []
+    a.route("**/api/layouts/*", lambda route: (puts.append(1), route.fulfill(
+        status=400, content_type="application/json", body='{"error": "w out of range"}'))
+        if route.request.method == "PUT" else route.continue_())
+    a.click('.pal[data-key="armchair"]')
+    a.wait_for_selector("#banner:not([hidden])", timeout=6000)
+    text = a.inner_text("#banner")
+    a.wait_for_timeout(11000)   # longer than the 10 s network-error retry
+    check("w out of range" in text and len(puts) == 1,
+          f"4xx shows the server message and does not retry ({len(puts)} PUT): {text[:60]!r}")
+    a.screenshot(path=f"{OUT}/save-error-banner.png")
+    a.unroute("**/api/layouts/*")
+    # the next edit saves again and clears the banner
+    a.click('.pal[data-key="side-table"]')
+    a.wait_for_function("document.getElementById('save-state').textContent === 'Saved'", timeout=6000)
+    check(a.is_hidden("#banner"), "next successful save clears the error banner")
+    # 404: the layout was deleted by the other person
+    lid = a.evaluate("hpApp.layout.id")
+    a.evaluate("lid => fetch('/api/layouts/' + lid, {method: 'DELETE'})", lid)
+    a.click('.pal[data-key="desk"]')
+    a.wait_for_selector("#banner:not([hidden])", timeout=6000)
+    text = a.inner_text("#banner")
+    check("was deleted" in text, f"404 shows the deleted banner: {text[:60]!r}")
+    a.click("text=Save mine as a copy")
+    a.wait_for_function("hpApp.layout.name.endsWith('(my copy)')", timeout=5000)
+    check(a.evaluate("hpApp.items().length") == 4 and a.evaluate("hpApp.layout.id") != lid,
+          "save as copy after a delete keeps my 4 items")
+    ctx.close()
+
+
 def conflict(browser, lid):
     """Two people edit the same layout: the stale save gets the 409 banner, autosave stops."""
     ca, a = new_page(browser, SIZES["laptop"], JACOB, False)
@@ -187,6 +229,7 @@ with sync_playwright() as pw:
     for label, size in SIZES.items():
         lid = run(browser, label, size)
     conflict(browser, lid)
+    save_errors(browser)
     browser.close()
 
 print(json.dumps({"failures": fails}, indent=1))

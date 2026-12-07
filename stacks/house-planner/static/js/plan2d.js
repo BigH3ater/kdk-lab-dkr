@@ -80,8 +80,10 @@ export class Plan2D {
     const plan = this.app.plan, lv = this.levels();
     this.gBase.replaceChildren();
     this.pieces = plan.walls.filter(w => lv.includes(w.level)).flatMap(wallPieces);
+    // a level with garage-kind walls gets the garage floor tint (no level names hard-coded)
+    const garage = new Set(plan.walls.filter(w => w.kind === "garage").map(w => w.level));
     for (const f of plan.floors.filter(f => lv.includes(f.level)))
-      el("path", { d: pathOf([f.poly, ...(f.holes || [])]), class: `floor lv-${f.level}`, "fill-rule": "evenodd" }, this.gBase);
+      el("path", { d: pathOf([f.poly, ...(f.holes || [])]), class: `floor${garage.has(f.level) ? " garage" : ""}`, "fill-rule": "evenodd" }, this.gBase);
     for (const fx of plan.fixtures.filter(f => lv.includes(f.level))) {
       const [x0, y0, x1, y1] = fx.box;
       el("rect", { x: x0, y: -y1, width: x1 - x0, height: y1 - y0, class: `fixture cat-${fx.cat}` }, this.gBase);

@@ -31,7 +31,7 @@ RACH = {"Remote-User": "rach", "Remote-Name": "Rachel"}
 
 
 def item(**kw):
-    it = {"catalog_key": "sofa", "name": "Sofa", "shape": "sofa", "level": "main",
+    it = {"catalog_key": "sofa", "name": "Sofa", "shape": "sofa", "level": "ground",
           "x": 100, "y": 120, "rot_deg": 0, "w": 84, "d": 38, "h": 34,
           "color": "#7d8a96", "price": 1200, "status": "considering"}
     it.update(kw)
@@ -128,9 +128,80 @@ class ApiTest(unittest.TestCase):
         # nothing was written
         self.assertEqual(len(self.call("GET", f"/api/layouts/{lid}")[1]["items"]), 1)
 
-    def test_put_requires_version(self):
-        lid = self.call("POST", "/api/layouts", {"name": "V"})[1]["id"]
-        self.assertEqual(self.call("PUT", f"/api/layouts/{lid}", {"items": []})[0], 400)
+    def test_put_and_restore_require_int_version(self):
+        lid = self.call("POST", "/api/layouts", {"name": "V", "items": [item()]})[1]["id"]
+        for body in ({"items": []}, {"version": None, "items": []}, {"version": "1", "items": []},
+                     {"version": 1.0, "items": []}, {"version": True, "items": []}):
+            st, b = self.call("PUT", f"/api/layouts/{lid}", body)
+            self.assertEqual(st, 400, body)
+            self.assertIn("version", b["error"])
+        for body in (None, {}, {"version": None}, {"version": "1"}):
+            self.assertEqual(self.call("POST", f"/api/layouts/{lid}/restore/1", body)[0], 400, body)
+        # nothing was written
+        self.assertEqual(self.call("GET", f"/api/layouts/{lid}")[1]["version"], 1)
+
+    def test_plan_not_an_object_is_503(self):
+        old = app.PLAN_PATH
+        bad = os.path.join(TMP, "list.json")
+        with open(bad, "w") as f:
+            json.dump([1, 2], f)
+        app.PLAN_PATH = bad
+        try:
+            st, body = self.call("GET", "/api/plan")
+        finally:
+            app.PLAN_PATH = old
+        self.assertEqual((st, body["error"]), (503, app.PLAN_MISSING))
+
+    def test_catalog_exposes_limits(self):
+        body = self.call("GET", "/api/catalog")[1]
+        self.assertEqual(body["limits"]["w"], [0.5, 2000])
+        self.assertEqual(body["limits"]["price"], [0, 10_000_000])
+        self.assertEqual(body["text_limits"]["name"], 120)
+        st, _ = self.call("POST", "/api/layouts", {"name": "Lim", "items": [item(h=400.5)]})
+        self.assertEqual(st, 400)
+        st, _ = self.call("POST", "/api/layouts", {"name": "Lim", "items": [item(h=400, w=0.5, price=10_000_000)]})
+        self.assertEqual(st, 201)
+
+    def test_autosaves_coalesce_per_person(self):
+        lid = self.call("POST", "/api/layouts", {"name": "Auto"})[1]["id"]
+        v = 1
+        for n in range(3):    # three autosaves by Jacob -> one revision
+            v = self.call("PUT", f"/api/layouts/{lid}", {"version": v, "autosave": True,
+                                                         "items": [item()] * (n + 1)})[1]["version"]
+        h = self.call("GET", f"/api/layouts/{lid}/history")[1]["history"]
+        self.assertEqual([(r["rev"], r["kind"], r["item_count"]) for r in h],
+                         [(2, "auto", 3), (1, "create", 0)])
+        self.assertEqual(h[0]["version"], v)
+        # an explicit save appends; the next autosave starts a new revision
+        v = self.call("PUT", f"/api/layouts/{lid}", {"version": v, "items": [item()]})[1]["version"]
+        v = self.call("PUT", f"/api/layouts/{lid}", {"version": v, "autosave": True, "items": []})[1]["version"]
+        # another person's autosave never folds into Jacob's
+        v = self.call("PUT", f"/api/layouts/{lid}", {"version": v, "autosave": True, "items": []}, RACH)[1]["version"]
+        h = self.call("GET", f"/api/layouts/{lid}/history")[1]["history"]
+        self.assertEqual([(r["kind"], r["who"]) for r in h],
+                         [("auto", "rach"), ("auto", "jmack"), ("save", "jmack"),
+                          ("auto", "jmack"), ("create", "jmack")])
+        # older than 10 minutes -> appends
+        real_now = app.now
+        app.now = lambda: real_now() + app.COALESCE_SECONDS + 5
+        try:
+            self.call("PUT", f"/api/layouts/{lid}", {"version": v, "autosave": True, "items": []}, RACH)
+        finally:
+            app.now = real_now
+        self.assertEqual(len(self.call("GET", f"/api/layouts/{lid}/history")[1]["history"]), 6)
+
+    def test_history_is_capped_newest_first(self):
+        lid = self.call("POST", "/api/layouts", {"name": "Long"})[1]["id"]
+        con = app.db()
+        con.execute("BEGIN")
+        for v in range(2, 2 + app.HISTORY_LIMIT + 10):
+            app.add_revision(con, lid, v, "jmack", "Jacob", "Long", [], "saved", "save")
+        con.execute("COMMIT")
+        con.close()
+        h = self.call("GET", f"/api/layouts/{lid}/history")[1]["history"]
+        self.assertEqual(len(h), app.HISTORY_LIMIT)
+        self.assertEqual(h[0]["rev"], app.HISTORY_LIMIT + 11)
+        self.assertNotIn("data", h[0])
 
     def test_history_and_restore(self):
         lid = self.call("POST", "/api/layouts", {"name": "Hist", "items": [item()]})[1]["id"]
@@ -145,7 +216,8 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(len(h), 3)   # restore appends; history is not rewritten
         self.assertEqual(h[0]["note"], "restored revision 1")
         self.assertEqual(self.call("POST", f"/api/layouts/{lid}/restore/1", {"version": 1})[0], 409)
-        self.assertEqual(self.call("POST", f"/api/layouts/{lid}/restore/99", {})[0], 404)
+        self.assertEqual(self.call("POST", f"/api/layouts/{lid}/restore/99", {"version": 3})[0], 404)
+        self.assertEqual([r["kind"] for r in h], ["restore", "save", "create"])
 
     def test_duplicate_is_independent(self):
         src = self.call("POST", "/api/layouts", {"name": "Option A", "items": [item()]})[1]

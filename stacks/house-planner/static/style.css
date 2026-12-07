@@ -29,7 +29,7 @@ select, input, textarea { border: 1px solid var(--line); border-radius: 8px; pad
 #layout-select { max-width: 220px; }
 .save-state { font-size: 13px; color: var(--muted); min-width: 64px; }
 .save-state[data-state="Saved"] { color: var(--ok); }
-.save-state[data-state="Not saved"], .save-state[data-state="Save failed"] { color: var(--danger); font-weight: 600; }
+.save-state[data-state="Not saved"], .save-state[data-state="Save failed, retrying"] { color: var(--danger); font-weight: 600; }
 .me { margin-left: auto; font-size: 13px; color: var(--muted); }
 .tabs { display: flex; gap: 4px; }
 .banner { background: #fff4d6; border-bottom: 1px solid #e8d49a; padding: 8px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -73,7 +73,7 @@ details summary { font-weight: 600; padding: 6px 0; cursor: pointer; color: var(
 #plan { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; background: #eceae4; --px: 1; }
 #plan * { vector-effect: non-scaling-stroke; }
 .floor { fill: var(--floor); stroke: #c9c3b5; stroke-width: 1; }
-.floor.lv-garage { fill: #ebe8e1; }
+.floor.garage { fill: #ebe8e1; }
 .wall { fill: var(--wall); stroke: none; }
 .wall.k-garage { fill: #5c5850; }
 .wall.k-found { fill: #6e6a62; }

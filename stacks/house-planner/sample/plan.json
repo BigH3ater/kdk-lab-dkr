@@ -2,40 +2,40 @@
  "format": "house-planner/plan@1",
  "units": "inches",
  "levels": {
-  "lower": {
+  "basement": {
    "z": 0,
    "wall_h": 96
   },
-  "main": {
+  "ground": {
    "z": 108,
    "wall_h": 96
   },
-  "garage": {
+  "carport": {
    "z": 90,
    "wall_h": 114
   }
  },
  "views": [
   {
-   "id": "main",
-   "label": "Main floor + garage",
+   "id": "ground",
+   "label": "Ground floor + carport",
    "levels": [
-    "main",
-    "garage"
+    "ground",
+    "carport"
    ]
   },
   {
-   "id": "lower",
-   "label": "Lower level",
+   "id": "basement",
+   "label": "Basement",
    "levels": [
-    "lower"
+    "basement"
    ]
   }
  ],
  "walls": [
   {
    "id": "main-front",
-   "level": "main",
+   "level": "ground",
    "kind": "ext",
    "inferred": false,
    "p0": [
@@ -70,7 +70,7 @@
   },
   {
    "id": "main-left",
-   "level": "main",
+   "level": "ground",
    "kind": "ext",
    "inferred": false,
    "p0": [
@@ -88,7 +88,7 @@
   },
   {
    "id": "main-rear",
-   "level": "main",
+   "level": "ground",
    "kind": "ext",
    "inferred": false,
    "p0": [
@@ -115,7 +115,7 @@
   },
   {
    "id": "main-mid",
-   "level": "main",
+   "level": "ground",
    "kind": "int",
    "inferred": false,
    "p0": [
@@ -142,7 +142,7 @@
   },
   {
    "id": "main-bed-closet",
-   "level": "main",
+   "level": "ground",
    "kind": "int",
    "inferred": false,
    "p0": [
@@ -169,7 +169,7 @@
   },
   {
    "id": "gar-house",
-   "level": "garage",
+   "level": "carport",
    "kind": "garage",
    "inferred": false,
    "p0": [
@@ -196,7 +196,7 @@
   },
   {
    "id": "gar-front",
-   "level": "garage",
+   "level": "carport",
    "kind": "garage",
    "inferred": false,
    "p0": [
@@ -223,7 +223,7 @@
   },
   {
    "id": "gar-right",
-   "level": "garage",
+   "level": "carport",
    "kind": "garage",
    "inferred": false,
    "p0": [
@@ -241,7 +241,7 @@
   },
   {
    "id": "gar-rear",
-   "level": "garage",
+   "level": "carport",
    "kind": "garage",
    "inferred": false,
    "p0": [
@@ -259,7 +259,7 @@
   },
   {
    "id": "low-front",
-   "level": "lower",
+   "level": "basement",
    "kind": "found",
    "inferred": false,
    "p0": [
@@ -286,7 +286,7 @@
   },
   {
    "id": "low-left",
-   "level": "lower",
+   "level": "basement",
    "kind": "found",
    "inferred": false,
    "p0": [
@@ -304,7 +304,7 @@
   },
   {
    "id": "low-rear",
-   "level": "lower",
+   "level": "basement",
    "kind": "found",
    "inferred": false,
    "p0": [
@@ -322,7 +322,7 @@
   },
   {
    "id": "low-right",
-   "level": "lower",
+   "level": "basement",
    "kind": "found",
    "inferred": false,
    "p0": [
@@ -340,7 +340,7 @@
   },
   {
    "id": "low-mid",
-   "level": "lower",
+   "level": "basement",
    "kind": "int",
    "inferred": true,
    "p0": [
@@ -369,7 +369,7 @@
  "floors": [
   {
    "id": "floor-lower",
-   "level": "lower",
+   "level": "basement",
    "z": 0,
    "poly": [
     [
@@ -393,7 +393,7 @@
   },
   {
    "id": "floor-main",
-   "level": "main",
+   "level": "ground",
    "z": 108,
    "poly": [
     [
@@ -435,8 +435,8 @@
    ]
   },
   {
-   "id": "floor-garage",
-   "level": "garage",
+   "id": "floor-carport",
+   "level": "carport",
    "z": 90,
    "poly": [
     [
@@ -460,7 +460,7 @@
   },
   {
    "id": "floor-porch",
-   "level": "main",
+   "level": "ground",
    "z": 102,
    "poly": [
     [
@@ -486,7 +486,7 @@
  "fixtures": [
   {
    "id": "fx-counter",
-   "level": "main",
+   "level": "ground",
    "box": [
     3,
     120,
@@ -499,7 +499,7 @@
   },
   {
    "id": "fx-fridge",
-   "level": "main",
+   "level": "ground",
    "box": [
     3,
     232,
@@ -512,7 +512,7 @@
   },
   {
    "id": "fx-heater",
-   "level": "lower",
+   "level": "basement",
    "box": [
     320,
     260,
@@ -540,7 +540,7 @@
  ],
  "rooms": [
   {
-   "level": "main",
+   "level": "ground",
    "name": "Living room",
    "at": [
     100,
@@ -548,7 +548,7 @@
    ]
   },
   {
-   "level": "main",
+   "level": "ground",
    "name": "Bedroom",
    "at": [
     280,
@@ -556,15 +556,15 @@
    ]
   },
   {
-   "level": "garage",
-   "name": "Garage",
+   "level": "carport",
+   "name": "Carport",
    "at": [
     480,
     150
    ]
   },
   {
-   "level": "lower",
+   "level": "basement",
    "name": "Family room",
    "at": [
     120,
@@ -572,7 +572,7 @@
    ]
   },
   {
-   "level": "lower",
+   "level": "basement",
    "name": "Workshop",
    "at": [
     300,
@@ -582,7 +582,7 @@
  ],
  "railings": [
   {
-   "level": "main",
+   "level": "ground",
    "from": [
     60,
     250

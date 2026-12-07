@@ -39,6 +39,8 @@ class App {
     try {
       const [me, plan, cat] = await Promise.all([api("GET", "/api/me"), api("GET", "/api/plan"), api("GET", "/api/catalog")]);
       this.me = me; this.plan = plan; this.catalog = cat.items;
+      // Field ranges come from the api (app.py LIMITS), so client and server agree.
+      this.limits = cat.limits || {}; this.textLimits = cat.text_limits || {};
     } catch (e) {
       document.body.classList.add("fatal");
       this.banner(`Cannot load: ${esc(e.message)}`, []);
@@ -111,10 +113,16 @@ class App {
     this.changed();
   }
 
+  // Clamp a numeric field to the api's range (app.py LIMITS).
+  clamp(k, v) {
+    const r = this.limits[k];
+    return r ? Math.min(r[1], Math.max(r[0], v)) : v;
+  }
+
   changed() {
     this.dirty = true;
     this.refresh();
-    if (this.conflict) return;   // after a 409 nothing autosaves until the user picks
+    if (this.conflict) return;   // after a 409/404 nothing autosaves until the user picks
     this.setSave("Unsaved");
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), 2000);
@@ -130,23 +138,43 @@ class App {
     this.changed();
   }
 
-  async save() {
+  // explicit = Save button / Ctrl+S (always a new revision); the 2 s timer sends
+  // autosave: true, which the api folds into the person's last autosave revision.
+  async save(explicit = false) {
     clearTimeout(this.saveTimer);
     if (!this.dirty || this.conflict) return;
-    if (this.saving) { this.saveTimer = setTimeout(() => this.save(), 500); return; }
+    if (this.saving) { this.saveTimer = setTimeout(() => this.save(explicit), 500); return; }
     this.saving = true; this.setSave("Saving…");
     const sent = this.snapshot();
     try {
       const r = await api("PUT", `/api/layouts/${this.layout.id}`,
-        { version: this.layout.version, name: this.layout.name, items: this.layout.items });
+        { version: this.layout.version, name: this.layout.name, items: this.layout.items, autosave: !explicit });
       this.layout.version = r.version;
+      if (this.saveError) { this.saveError = null; this.hideBanner(); }
       this.dirty = this.snapshot() !== sent;
       this.setSave(this.dirty ? "Unsaved" : "Saved");
       if (this.dirty) this.saveTimer = setTimeout(() => this.save(), 2000);
     } catch (e) {
       if (e.status === 409) this.onConflict(e.data);
-      else { this.setSave("Save failed"); this.saveTimer = setTimeout(() => this.save(), 10000); }
+      else if (e.status === 404) this.onGone();
+      else if (e.status >= 400 && e.status < 500) {
+        // The api refused the data (validation): retrying the same body cannot
+        // work, so stop and say why. The next edit tries again.
+        this.saveError = e.message;
+        this.setSave("Not saved");
+        this.banner(`Not saved: ${esc(e.message)}. Fix the value and it saves again.`,
+          [["Dismiss", () => this.hideBanner()]]);
+      } else { this.setSave("Save failed, retrying"); this.saveTimer = setTimeout(() => this.save(explicit), 10000); }
     } finally { this.saving = false; }
+  }
+
+  onGone() {
+    this.conflict = { gone: true };
+    this.setSave("Not saved");
+    this.banner(`“${esc(this.layout.name)}” was deleted (maybe by the other person). Your changes are not saved.`, [
+      ["Save mine as a copy", () => this.saveAsCopy()],
+      ["Open another layout", () => this.loadLayouts()],
+    ]);
   }
 
   onConflict(d) {
@@ -268,11 +296,15 @@ class App {
     let v = e.target.value;
     if (["w", "d", "h", "z", "rot_deg", "price"].includes(k)) {
       v = parseFloat(v);
-      if (!isFinite(v)) return;
-      if (["w", "d", "h"].includes(k) && v <= 0) return;
-      if (k === "rot_deg") v = ((v % 360) + 360) % 360;
+      if (!isFinite(v)) { this.renderEdit(); return; }
+      v = k === "rot_deg" ? ((v % 360) + 360) % 360 : this.clamp(k, v);
+      e.target.value = v;   // show the clamped value
     }
-    if (k === "url" && v && !/^https?:\/\//.test(v)) return;
+    if (k === "url") {
+      v = v.trim();
+      if (v && !/^https?:\/\//.test(v)) { this.renderEdit(); return; }
+    }
+    if (typeof v === "string" && this.textLimits[k]) v = v.slice(0, this.textLimits[k]);
     it[k] = v;
     this.commit(before);
   }
@@ -385,7 +417,7 @@ class App {
         `<label>Name <input name="nm" maxlength="80" value="${esc(def)}"></label>`, [["ok", "OK", "primary"], ["", "Cancel"]]);
       const name = n.form.elements.nm?.value.trim();
       if (n.value !== "ok" || !name) return;
-      await this.save();
+      await this.save(true);
       if (v === "new") { const l = await api("POST", "/api/layouts", { name, items: [] }); await this.loadLayouts(l.id); }
       if (v === "dup") { const l = await api("POST", `/api/layouts/${this.layout.id}/duplicate`, { name }); await this.loadLayouts(l.id); }
       if (v === "rename") {
@@ -403,7 +435,7 @@ class App {
       localStorage.removeItem("hp.layout");
       await this.loadLayouts();
     } else if (v === "hist") {
-      await this.save();
+      await this.save(true);
       const h = (await api("GET", `/api/layouts/${this.layout.id}/history`)).history;
       const rows = h.map(r => `<tr><td>${new Date(r.at * 1000).toLocaleString()}</td><td>${esc(r.who_name || r.who)}</td>` +
         `<td>${esc(r.note || "")}</td><td class="num">${r.item_count}</td><td><button value="rev:${r.rev}">Restore</button></td></tr>`).join("");
@@ -432,7 +464,7 @@ class App {
       <label>Link <input name="url" type="url" placeholder="https://"></label></div>`,
       [["ok", "Add to catalog", "primary"], ["", "Cancel"]]);
     if (r.value !== "ok") return;
-    const f = r.form.elements, num = k => parseFloat(f[k].value) || 0;
+    const f = r.form.elements, num = k => this.clamp(k, parseFloat(f[k].value) || 0);
     try {
       const c = await api("POST", "/api/catalog/custom", {
         name: f.name.value, w: num("w"), d: num("d"), h: num("h"), shape: f.shape.value,
@@ -445,9 +477,9 @@ class App {
   // ---- wiring -----------------------------------------------------------
   bindUI() {
     $("#view-select").onchange = e => this.setView(e.target.value);
-    $("#layout-select").onchange = async e => { await this.save(); await this.openLayout(e.target.value); };
+    $("#layout-select").onchange = async e => { await this.save(true); await this.openLayout(e.target.value); };
     $("#layout-menu-btn").onclick = () => this.layoutMenu();
-    $("#save-btn").onclick = () => { this.dirty = this.dirty || false; this.save(); };
+    $("#save-btn").onclick = () => this.save(true);
     $$(".tabs button").forEach(b => b.onclick = () => this.setTab(b.dataset.tab));
     $("#search").oninput = () => this.renderPalette();
     $("#palette-list").onclick = e => {
@@ -467,6 +499,10 @@ class App {
     $("#dup-btn").onclick = () => this.duplicate();
     $("#del-btn").onclick = () => this.remove();
     $("#edit-form").addEventListener("change", e => this.onEditChange(e));
+    for (const k of ["w", "d", "h", "z", "price"]) {
+      const inp = $("#edit-form").elements[k], r = this.limits[k];
+      if (r) { inp.min = r[0]; inp.max = r[1]; }
+    }
     $("#edit-form").addEventListener("submit", e => e.preventDefault());
     $("#shop-room").onchange = () => this.renderShop();
     $("#shop-table").onclick = e => {
@@ -495,7 +531,7 @@ class App {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
     if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); this.redo(); return; }
-    if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); this.save(); return; }
+    if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); this.save(true); return; }
     if (this.tab !== "plan") return;
     if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); this.duplicate(); return; }
     if (e.key === "r" || e.key === "R") { this.rotate(e.shiftKey ? 15 : -15); return; }

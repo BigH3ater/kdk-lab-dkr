@@ -38,6 +38,9 @@ lists every piece with its price, status (considering / bought / owned) and link
 The api trusts the `Remote-User` / `Remote-Name` headers that Authelia sets. That is
 safe only because the api has no port, no Traefik router and is not on the `proxy`
 network: the one way in is Traefik → forwardauth → nginx → api. Keep it that way.
+One known gap, accepted: any other container on the shared `proxy` network could call
+`house-planner-web:80/api/` directly with a forged `Remote-User`. That is the same
+posture as the dashboard sidecars.
 
 The house plan is private and never goes in this public repo; the repo has only a
 made-up sample (`stacks/house-planner/sample/plan.json`).
@@ -71,7 +74,12 @@ Tests (repo root): `python3 -m unittest discover -s stacks/house-planner/api/tes
 
 ## Rollback
 
-Remove the `house-planner` `[[stack]]` from `komodo/resources.toml` (or Destroy the
-stack in Komodo; on the host `sudo docker compose -p house-planner down`). The data
-dir is left alone; delete `/opt/kdk-lab/house-planner` only when the layouts are no
-longer wanted.
+1. `git revert` the merge commit (removes the `[[stack]]`, the Authelia rule and the
+   stack files).
+2. Komodo → DestroyStack `house-planner` (a removed `[[stack]]` is not torn down by
+   itself).
+3. Komodo → RestartStack `identity` with services `[authelia]`, so the reverted access
+   rule is loaded.
+
+The data dir `/opt/kdk-lab/house-planner/data` is left in place; delete it only when
+the layouts are no longer wanted.

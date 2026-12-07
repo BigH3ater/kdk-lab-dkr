@@ -96,12 +96,13 @@ export class View3D {
         }
       }
     }
+    const garage = new Set(plan.walls.filter(w => w.kind === "garage").map(w => w.level));
     for (const f of plan.floors) {
       const shape = new THREE.Shape(f.poly.map(([x, y]) => new THREE.Vector2(x, y)));
       for (const h of f.holes || []) shape.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
       const geo = new THREE.ExtrudeGeometry(shape, { depth: 2, bevelEnabled: false });
       geo.rotateX(-Math.PI / 2);   // shape (x, y) -> (x, 0, -y); extrusion +z -> +y
-      const m = new THREE.Mesh(geo, mat(f.level === "garage" ? 0xb9b5ad : 0xcdb999));
+      const m = new THREE.Mesh(geo, mat(garage.has(f.level) ? 0xb9b5ad : 0xcdb999));
       m.position.y = f.z - 2;
       lg(f.level).add(m);
     }
