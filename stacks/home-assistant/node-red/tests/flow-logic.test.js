@@ -744,7 +744,8 @@ console.log("H4 -- no stage after a cancel");
   }
   eq(run("g_Abat", { rr_wgen: 1 }, mkFlow({ rr_cancel: true, rr_waitgen: 1 })), null, "master bedroom battery guard drops when cancelled");
   eq(run("f_r2done", { rr_wgen: 1 }, mkFlow({ rr_cancel: true, rr_waitgen: 1 })), null, "closet + baths done? drops when cancelled");
-  eq(run("f_ordfb", { error: { source: { id: "s_R2" } } }, cx()), [null, null, null, null], "f_ordfb: no resend after a cancel");
+  eq(run("f_ordfb", { error: { source: { id: "s_R2" } } }, cx()), [null, null, null, null, null], "f_ordfb: no resend after a cancel");
+  eq(run("f_ordgo", { rr_ord_src: "s_R2", rr_ord_gen: 0 }, cx()), null, "f_ordgo: no ordered retry after a cancel");
 }
 
 console.log("H9 -- own HA user is learned, not hard-coded; no catch-up promises left");
@@ -1077,43 +1078,75 @@ console.log("M4 -- room order: five jobs, ordered segments, office last");
   ok(!byId["cat_mid"].scope.includes("s_49") && !byId["cat_mid"].scope.includes("s_R2"), "ordered cleans are caught by cat_ord, not cat_mid");
   eq(byId["cat_ord"].scope, ["s_49", "s_R2"], "cat_ord covers the two ordered cleans");
   eq(byId["cat_ord"].wires, [["f_ordfb"]], "cat_ord -> f_ordfb");
-  eq(byId["f_ordfb"].wires, [["s_49"], ["s_R2"], ["f_39"], ["f_fail"]], "f_ordfb: resend / start retry / fail");
+  eq(byId["f_ordfb"].wires, [["s_49"], ["s_R2"], ["d_ord"], ["f_39"], ["f_fail"]], "f_ordfb: resend / 30 s wait / start retry / fail");
   ok(!byId["cat_mid"].scope.includes("s_R1e") && !byId["cat_mid"].scope.includes("s_45"), "dust-bin empties stay best-effort");
 }
 
-console.log("M5 -- ordered clean refused -> one plain resend, then the old failure paths");
+console.log("M5 -- ordered clean failed: 30 s, ordered once more, then plain once, then the normal path");
 {
-  const err = (src) => ({ error: { message: "invalid params", source: { id: src, name: src } }, rr_wgen: 1 });
-  let r = run("f_ordfb", err("s_49"), mkFlow({}));
-  ok(r[0] && r[0].rr_noorder === true && !r[0].error && !r[1] && !r[2] && !r[3], "s_49 refused -> resend s_49 without clean_order_mode");
-  r = run("f_ordfb", Object.assign(err("s_49"), { rr_noorder: true }), mkFlow({}));
-  ok(!r[0] && !r[1] && r[2] && !r[3], "s_49 plain form fails too -> start retry (f_39)");
-  r = run("f_ordfb", err("s_R2"), mkFlow({}));
-  ok(!r[0] && r[1] && r[1].rr_noorder === true, "s_R2 refused -> resend s_R2 plain");
-  r = run("f_ordfb", Object.assign(err("s_R2"), { rr_noorder: true }), mkFlow({}));
-  ok(!r[0] && !r[1] && !r[2] && r[3], "s_R2 plain form fails too -> f_fail (alert + cancel)");
-  r = run("f_ordfb", err("x"), mkFlow({}));
-  ok(r[3] && !r[0], "unknown source -> f_fail");
-  // only a refusal drops the order; a transient error keeps it and takes the normal path
-  const terr = (src, m) => ({ error: { message: m, source: { id: src } }, rr_wgen: 1 });
-  for (const m of ["Connection lost", "timeout", "Failed to send command: no response", "HA not connected"]) {
-    r = run("f_ordfb", terr("s_49", m), mkFlow({}));
-    ok(!r[0] && r[2] && r[2].rr_noorder !== true, `s_49 "${m}" -> start retry, still ordered`);
-    r = run("f_ordfb", terr("s_R2", m), mkFlow({}));
-    ok(!r[1] && r[3] && r[3].rr_noorder !== true, `s_R2 "${m}" -> f_fail (mid-run path), no unordered resend`);
+  // HA wraps every Roborock command error as "Error while calling <command>"
+  // (HomeAssistantError, translation command_failed): a refusal of
+  // clean_order_mode and a dropped connection read the same. The Node-RED HA
+  // node puts that text (sometimes prefixed) in msg.error.message.
+  const HA_TEXTS = ["Error while calling app_segment_clean", "Error while calling vacuum.send_command",
+    "HomeAssistantError: Error while calling app_segment_clean", "Call-service error. Error while calling app_segment_clean"];
+  const err = (src, m, extra) => Object.assign({ error: { message: m || HA_TEXTS[0], source: { id: src, name: src } }, rr_wgen: 1 }, extra || {});
+  const NONE = [null, null, null, null, null];
+  eq(byId["f_ordfb"].wires, [["s_49"], ["s_R2"], ["d_ord"], ["f_39"], ["f_fail"]], "f_ordfb outputs: resend s_49 / s_R2, 30 s wait, start retry, fail");
+  ok(byId["d_ord"].type === "delay" && byId["d_ord"].timeout === "30" && byId["d_ord"].timeoutUnits === "seconds", "d_ord waits 30 s");
+  eq(byId["d_ord"].wires, [["f_ordgo"]], "d_ord -> f_ordgo");
+  eq(byId["f_ordgo"].wires, [["s_49"], ["s_R2"]], "f_ordgo -> back to the ordered call that failed");
+  ok(!/REFUSED|test\(why\)/.test(byId["f_ordfb"].func), "no dependence on the error text");
+
+  for (const [src, k, normal, label] of [["s_49", 0, 3, "f_39 start retry"], ["s_R2", 1, 4, "f_fail"]]) {
+    for (const text of HA_TEXTS) {
+      const f = mkFlow({ rr_startgen: 3 });
+      // 1st failure: never plain straight away, wait 30 s and retry ordered
+      let r = run("f_ordfb", err(src, text), f);
+      ok(r[2] && r.filter(Boolean).length === 1 && r[2].rr_ordtry === 1 && r[2].rr_noorder !== true && !r[2].error && r[2].rr_ord_gen === 3,
+         `${src} "${text}": 1st failure -> 30 s wait, still ordered`);
+      // after the wait: ordered retry on the same node
+      const g = run("f_ordgo", r[2], f);
+      ok(g[k] && g[1 - k] === null && g[k].rr_noorder !== true, `${src}: after 30 s -> ordered retry on ${src}`);
+      // transient then success: the msg simply carries on, still ordered (nothing else to assert: no plain form sent)
+      // 2nd failure: plain once
+      r = run("f_ordfb", Object.assign(g[k], { error: { message: text, source: { id: src } } }), f);
+      ok(r[k] && r.filter(Boolean).length === 1 && r[k].rr_noorder === true && !r[k].error, `${src}: ordered failed twice -> plain once`);
+      // plain fails too: the normal path
+      r = run("f_ordfb", Object.assign(r[k], { error: { message: text, source: { id: src } } }), f);
+      ok(r[normal] && r.filter(Boolean).length === 1, `${src}: plain failed too -> ${label}`);
+    }
   }
-  for (const m of ["unknown_method", "Unknown method: app_segment_clean", "invalid_param", "Invalid params", "not supported", "error -10000"]) {
-    r = run("f_ordfb", terr("s_49", m), mkFlow({}));
-    ok(r[0] && r[0].rr_noorder === true, `refusal "${m}" -> one plain resend`);
+  // hand stop / newer start during the 30 s wait -> dropped
+  {
+    const f = mkFlow({ rr_startgen: 5 });
+    const w = run("f_ordfb", err("s_49"), f)[2];
+    f.set("rr_cancel", true);
+    eq(run("f_ordgo", Object.assign({}, w), f), null, "hand stop during the 30 s wait -> ordered retry dropped");
+    const f2 = mkFlow({ rr_startgen: 5 });
+    const w2 = run("f_ordfb", err("s_R2"), f2)[2];
+    f2.set("rr_startgen", 6);
+    eq(run("f_ordgo", Object.assign({}, w2), f2), null, "newer start during the 30 s wait -> ordered retry dropped");
+    eq(run("f_ordfb", err("s_49"), mkFlow({ rr_cancel: true })), NONE, "failure after a cancel -> nothing");
   }
-  // the flag is per stage: cleared before the closet + baths job and on every (re)start
-  const g = mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum" }));
-  r = run("f_mv_R2", { rr_noorder: true, x: 1 }, mkFlow({}), g);
-  ok(r[0] && r[0].x === 1 && !("rr_noorder" in r[0]), "f_mv_R2 clears rr_noorder: closet + baths is ordered again");
-  ok(!("rr_noorder" in run("f_35", { rr_noorder: true }, mkFlow({}))), "f_35 clears rr_noorder");
-  // f_39 counts the start retries (bounded at 8): the plain resend does not loop
-  const f = mkFlow({ rr_daily_retry: 8 });
-  const t = run("f_39", {}, f);
+  // unknown source -> f_fail
+  let r = run("f_ordfb", err("x"), mkFlow({}));
+  ok(r[4] && r.filter(Boolean).length === 1, "unknown source -> f_fail");
+  // per stage: a sweep that needed the plain form (or one ordered retry) does not carry that into closet + baths or the next run
+  const gm = mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum" }));
+  r = run("f_mv_R2", { rr_noorder: true, rr_ordtry: 1, x: 1 }, mkFlow({}), gm);
+  ok(r[0] && r[0].x === 1 && !("rr_noorder" in r[0]) && !("rr_ordtry" in r[0]), "f_mv_R2 clears rr_noorder + rr_ordtry");
+  const m35 = run("f_35", { rr_noorder: true, rr_ordtry: 1 }, mkFlow({}));
+  ok(!("rr_noorder" in m35) && !("rr_ordtry" in m35), "f_35 clears rr_noorder + rr_ordtry");
+  {
+    // s_R2's first failure after a sweep that went plain: back to the 30 s ordered retry, not straight to f_fail
+    const f = mkFlow({ rr_startgen: 1 });
+    const fromSweep = run("f_mv_R2", { rr_noorder: true, rr_ordtry: 1 }, f, gm)[0];
+    r = run("f_ordfb", Object.assign(fromSweep, { error: { message: HA_TEXTS[0], source: { id: "s_R2" } } }), f);
+    ok(r[2] && r[2].rr_ordtry === 1, "closet + baths starts its own ordered-retry ladder");
+  }
+  // f_39 counts the start retries (bounded at 8)
+  const t = run("f_39", {}, mkFlow({ rr_daily_retry: 8 }));
   ok(!t[0] && t[1], "f_39 gives up after 8 start retries");
 }
 

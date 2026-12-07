@@ -312,15 +312,18 @@ Between stages the dock empties the bin (8 s settle, best-effort
   feature bit 123, `is_order_clean_supported`). `get_clean_sequence` could not
   be read back through the local server log.
 - Design. `s_49` and `s_R2` send the list with `clean_order_mode: 1`
-  (JSONata, `dataType: jsonata`). Only if the robot **refuses** the call
-  (error text like unknown method / invalid params / not supported) does
-  `cat_ord` → `f_ordfb` resend it **once** without the flag
-  (`msg.rr_noorder`): the room set still gets cleaned, in the robot's own
-  order. A transient error ("Connection lost", timeout) keeps the ordered
-  form and takes the stage's normal path, as does a second failure: `s_49` to
-  the start retry (`f_39`, bounded at 8; ordered again), `s_R2` to `f_fail`
-  (alert + cancel). The flag is per stage: `f_35` (every start or retry) and
-  `f_mv_R2` (before the closet + baths job) delete it.
+  (JSONata, `dataType: jsonata`). A failure cannot tell a refusal of the flag
+  from a blip: HA's Roborock integration wraps every robot error as "Error
+  while calling <command>" (`HomeAssistantError`, `command_failed`), and the
+  Node-RED HA node (v0.80.3) passes that text on in `msg.error.message`. So
+  `cat_ord` → `f_ordfb` ignores the text and, per stage: first failure → wait
+  30 s (`d_ord` → `f_ordgo`, dropped on a hand stop or a newer start, like
+  the start retry) and retry **ordered** once; second failure → send it
+  **plain** once (`msg.rr_noorder`: same rooms, robot's order); plain fails
+  too → the stage's normal path: `s_49` to the start retry (`f_39`, bounded
+  at 8; ordered again), `s_R2` to `f_fail` (alert + cancel). `f_35` (every
+  start or retry) and `f_mv_R2` (before the closet + baths job) delete
+  `rr_noorder` and `rr_ordtry`.
 - Start retry. A hand stop during the 120 s start-retry wait (`f_39` →
   `d_40` → `f_35`) cancels the retry; so does a newer start (generation
   `rr_startgen`).

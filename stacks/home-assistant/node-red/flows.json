@@ -684,7 +684,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "start daily run",
-        "func": "// Start a daily run (schedule via f_pause, or the Daily Clean button t_33),\n// or a start retry from f_39 (d_40, 120 s later; msg.rr_retry_gen set).\n// Vacuum only since 2026-12-06: no mop day, no mop pass.\n// A hand stop (f_hstop sets rr_cancel) or a newer start during the retry wait\n// drops the pending retry: rr_startgen is bumped by every fresh start and\n// stamped on the retry msg by f_39.\nif (msg.rr_retry_gen !== undefined) {\n    if (flow.get('rr_cancel') || msg.rr_retry_gen !== flow.get('rr_startgen')) {\n        node.status({fill:'grey', shape:'ring', text:'start retry dropped (stopped or restarted)'});\n        return null;\n    }\n} else {\n    flow.set('rr_startgen', (flow.get('rr_startgen') || 0) + 1);\n}\nflow.set('rr_cancel', false);\nflow.set('rr_pending', '');\ndelete msg.rr_noorder;   // ordered clean again on every start / retry\nreturn msg;",
+        "func": "// Start a daily run (schedule via f_pause, or the Daily Clean button t_33),\n// or a start retry from f_39 (d_40, 120 s later; msg.rr_retry_gen set).\n// Vacuum only since 2026-12-06: no mop day, no mop pass.\n// A hand stop (f_hstop sets rr_cancel) or a newer start during the retry wait\n// drops the pending retry: rr_startgen is bumped by every fresh start and\n// stamped on the retry msg by f_39.\nif (msg.rr_retry_gen !== undefined) {\n    if (flow.get('rr_cancel') || msg.rr_retry_gen !== flow.get('rr_startgen')) {\n        node.status({fill:'grey', shape:'ring', text:'start retry dropped (stopped or restarted)'});\n        return null;\n    }\n} else {\n    flow.set('rr_startgen', (flow.get('rr_startgen') || 0) + 1);\n}\nflow.set('rr_cancel', false);\nflow.set('rr_pending', '');\ndelete msg.rr_noorder;   // ordered clean again on every start / retry\ndelete msg.rr_ordtry;\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -3259,7 +3259,9 @@
             "cat_ord",
             "f_ordfb",
             "lo_R",
-            "f_pause"
+            "f_pause",
+            "d_ord",
+            "f_ordgo"
         ],
         "x": 20,
         "y": 20,
@@ -5570,7 +5572,7 @@
         "id": "f_mv_R2",
         "type": "function",
         "name": "mode is vacuum? (C)",
-        "func": "// Per-stage ordered-clean fallback: a refusal in the main sweep (f_ordfb,\n// msg.rr_noorder) must not drop the order for the closet + baths job.\ndelete msg.rr_noorder;\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\n\nflow.set('rr_zone_t', Date.now());\nconst m = st('select.miss_slave_cleaning_mode');\nif (m === 'vacuum' || m === undefined) { node.status({fill:'green',text:String(m)}); return [msg, null]; }\nnode.warn('cleaning mode is ' + m + ' after set; retrying once (C)');\nnode.status({fill:'yellow',text:'retry: was ' + m});\nreturn [null, msg];\n",
+        "func": "// Per-stage ordered-clean fallback: a refusal in the main sweep (f_ordfb,\n// msg.rr_noorder / rr_ordtry) must not drop the order for the closet + baths job.\ndelete msg.rr_noorder;\ndelete msg.rr_ordtry;\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\n\nflow.set('rr_zone_t', Date.now());\nconst m = st('select.miss_slave_cleaning_mode');\nif (m === 'vacuum' || m === undefined) { node.status({fill:'green',text:String(m)}); return [msg, null]; }\nnode.warn('cleaning mode is ' + m + ' after set; retrying once (C)');\nnode.status({fill:'yellow',text:'retry: was ' + m});\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -5836,9 +5838,9 @@
         "id": "f_ordfb",
         "type": "function",
         "z": "rr_tab_1",
-        "name": "ordered clean refused? resend plain once",
-        "func": "// The two multi-room jobs (s_49 main sweep, s_R2 closet + baths) ask the robot\n// to follow the list order with clean_order_mode 1 (app \"clean in order\";\n// Miss Slave reports feature isOrderCleanSupported). Only if the robot REFUSES\n// that form (unknown method / invalid params / not supported) is the same\n// segment list sent ONCE more without it (msg.rr_noorder): the stage\n// boundaries still keep the coarse order, the robot then picks the order\n// inside the job. Any other error (e.g. \"Connection lost\") keeps the ordered\n// form and takes the stage's normal failure path, as does a second failure:\n//   s_49 (first robot command of the run) -> f_39 start retry (ordered again:\n//        f_35 clears rr_noorder)\n//   s_R2 (mid-run)                        -> f_fail (alert, cancel the rest)\n// rr_noorder is per stage: f_35 and f_mv_R2 delete it, so one refusal never\n// carries into the next stage or the next run.\n// out0 -> s_49, out1 -> s_R2, out2 -> f_39, out3 -> f_fail\nconst REFUSED = /unknown[ _]?method|invalid[ _]?param|bad[ _]?param|not[ _]?support|unsupported|-3260[12]|-10000/i;\nconst src = (msg.error && msg.error.source && msg.error.source.id) || '';\nconst i = src === 's_49' ? 0 : src === 's_R2' ? 1 : -1;\nif (i < 0) return [null, null, null, msg];\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null, null, null]; }\nconst why = String((msg.error && msg.error.message) || '');\nif (msg.rr_noorder !== true && REFUSED.test(why)) {\n    node.warn('ordered segment clean refused (' + why + '); resending without clean_order_mode');\n    node.status({fill:'yellow', text:'no order: ' + src});\n    msg.rr_noorder = true;\n    delete msg.error;\n    const out = [null, null, null, null];\n    out[i] = msg;\n    return out;\n}\nnode.status({fill:'red', text:(msg.rr_noorder ? 'failed twice: ' : 'failed: ') + src});\nreturn i === 0 ? [null, null, msg, null] : [null, null, null, msg];",
-        "outputs": 4,
+        "name": "ordered clean failed: retry ordered, then plain once",
+        "func": "// The two multi-room jobs (s_49 main sweep, s_R2 closet + baths) ask the robot\n// to follow the list order with clean_order_mode 1 (app \"clean in order\";\n// Miss Slave reports feature isOrderCleanSupported). When that call fails we\n// cannot tell a refusal of the flag from a transient error: HA's Roborock\n// integration wraps every robot error as \"Error while calling <command>\"\n// (HomeAssistantError, translation command_failed; the robot's own code is\n// only in __cause__). So, per stage:\n//   1st failure (ordered)  -> wait 30 s (d_ord -> f_ordgo; dropped on a hand\n//                             stop or a newer start), retry ORDERED once\n//                             (covers \"Connection lost\" and other blips)\n//   2nd failure (ordered)  -> send PLAIN once (msg.rr_noorder: the robot picks\n//                             the order inside the job; stage boundaries\n//                             still keep the coarse order)\n//   plain fails too        -> the stage's normal path:\n//                             s_49 (first robot command of the run) -> f_39 start retry\n//                             s_R2 (mid-run)                        -> f_fail (alert, cancel)\n// The counters ride on the msg and are per stage: f_35 (every start / retry)\n// and f_mv_R2 (before closet + baths) delete rr_noorder and rr_ordtry.\n// out0 -> s_49, out1 -> s_R2, out2 -> d_ord (30 s), out3 -> f_39, out4 -> f_fail\nconst src = (msg.error && msg.error.source && msg.error.source.id) || '';\nconst i = src === 's_49' ? 0 : src === 's_R2' ? 1 : -1;\nconst out = [null, null, null, null, null];\nif (i < 0) { out[4] = msg; return out; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return out; }\nconst why = String((msg.error && msg.error.message) || '?');\nif (msg.rr_noorder === true) {\n    node.status({fill:'red', text:'plain form failed too: ' + src});\n    out[i === 0 ? 3 : 4] = msg;\n    return out;\n}\ndelete msg.error;\nif (!msg.rr_ordtry) {\n    msg.rr_ordtry = 1;\n    msg.rr_ord_src = src;\n    msg.rr_ord_gen = flow.get('rr_startgen') || 0;\n    node.warn('ordered segment clean failed (' + why + '); retrying ordered in 30 s');\n    node.status({fill:'yellow', text:'retry ordered in 30 s: ' + src});\n    out[2] = msg;\n    return out;\n}\nnode.warn('ordered segment clean failed twice (' + why + '); sending it once without clean_order_mode');\nnode.status({fill:'yellow', text:'no order: ' + src});\nmsg.rr_noorder = true;\nout[i] = msg;\nreturn out;",
+        "outputs": 5,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -5854,10 +5856,63 @@
                 "s_R2"
             ],
             [
+                "d_ord"
+            ],
+            [
                 "f_39"
             ],
             [
                 "f_fail"
+            ]
+        ],
+        "g": "g_start"
+    },
+    {
+        "id": "d_ord",
+        "type": "delay",
+        "z": "rr_tab_1",
+        "name": "ordered retry wait 30s",
+        "pauseType": "delay",
+        "timeout": "30",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 650,
+        "y": 352,
+        "wires": [
+            [
+                "f_ordgo"
+            ]
+        ],
+        "g": "g_start"
+    },
+    {
+        "id": "f_ordgo",
+        "type": "function",
+        "z": "rr_tab_1",
+        "name": "still this run? retry ordered",
+        "func": "// After the 30 s wait (f_ordfb out2): retry the ordered clean once, unless\n// the run was stopped by hand / cancelled (rr_cancel) or a newer start\n// replaced it (rr_startgen), like the f_39 start retry.\nif (flow.get('rr_cancel') || msg.rr_ord_gen !== (flow.get('rr_startgen') || 0)) {\n    node.status({fill:'grey', shape:'ring', text:'ordered retry dropped (stopped or restarted)'});\n    return null;\n}\nnode.status({fill:'blue', text:'retry ordered: ' + msg.rr_ord_src});\nreturn msg.rr_ord_src === 's_R2' ? [null, msg] : [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 850,
+        "y": 352,
+        "wires": [
+            [
+                "s_49"
+            ],
+            [
+                "s_R2"
             ]
         ],
         "g": "g_start"
