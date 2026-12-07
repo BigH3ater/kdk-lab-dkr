@@ -1,63 +1,53 @@
-# Roborock (Mr. Slave) — helper entities for per-room cleaning, routines, and
-# run tracking. Logic lives in Node-RED; these are the dashboard controls and
-# the state it drives. Shipped from git (stacks/home-assistant/config/packages/).
+# Roborock (main floor: Miss Slave, vacuum.miss_slave, Qrevo Edge 3 Pro) —
+# helper entities for per-room cleaning, routines, and run tracking. Logic lives
+# in Node-RED; these are the dashboard controls and the state it drives. Shipped
+# from git (stacks/home-assistant/config/packages/).
+#
+# 2026-12-06: the main floor moved from Mr Slave (Qrevo Curv, now hand-run only)
+# to Miss Slave, vacuum only. The mop day, the mop helpers, the water-tank swap
+# log and the water-empty alert are gone. Nothing drives Mr Slave on a schedule;
+# rr_stuck_alert still pages for both robots. The input_button / input_datetime
+# ids keep their old room keys (rr_clean_bathroom_1 = Full Bath, ...): only the
+# friendly names follow the HA areas. Segment ids are on Miss Slave's map.
 #
 # Maintenance chores moved to Vikunja (tasks.kmkdp.com project 6 "Robot Vacuum",
 # 2026-09-21): the old rr_maint_* input_booleans + their Node-RED timers are gone.
-# Node-RED auto-completes the Vikunja "Fill water" task on dock-sensor evidence and
-# presses the consumable-reset buttons when a chore is completed in Vikunja.
+# Node-RED presses the consumable-reset buttons (Mr Slave's and Miss Slave's)
+# when a chore is completed in Vikunja.
 
 input_button:
-  # --- per-room clean (segment ids in comments) ---
-  rr_clean_master_bedroom_closet: { name: "Clean Master Bedroom Closet", icon: mdi:robot-vacuum }   # seg 1
-  rr_clean_master_bedroom:        { name: "Clean Master Bedroom", icon: mdi:robot-vacuum }           # seg 2
-  rr_clean_bedroom_1:             { name: "Clean West Bedroom", icon: mdi:robot-vacuum }                 # seg 3
-  rr_clean_master_bathroom:       { name: "Clean Master Bathroom", icon: mdi:robot-vacuum }           # seg 4
-  rr_clean_bathroom_1:            { name: "Clean Bathroom 1", icon: mdi:robot-vacuum }                # seg 5
-  rr_clean_garage_entrance:       { name: "Clean Garage Entrance", icon: mdi:robot-vacuum }           # seg 6
-  rr_clean_half_bath:             { name: "Clean Half Bath", icon: mdi:robot-vacuum }                 # seg 7
-  rr_clean_laundry_room:          { name: "Clean Laundry Room", icon: mdi:robot-vacuum }              # seg 8
-  rr_clean_rachels_office:        { name: "Clean Rachel's Office", icon: mdi:robot-vacuum }           # seg 9
-  rr_clean_hallway:               { name: "Clean Hallway", icon: mdi:robot-vacuum }                   # seg 10
-  rr_clean_front_door_entry:      { name: "Clean Front Door Entry", icon: mdi:robot-vacuum }          # seg 11
-  rr_clean_living_room:           { name: "Clean Living Room", icon: mdi:robot-vacuum }               # seg 12
-  rr_clean_kitchen:               { name: "Clean Kitchen", icon: mdi:robot-vacuum }                   # seg 13
+  # --- per-room clean (Miss Slave's segment ids; run order of the daily clean) ---
+  rr_clean_laundry_room:          { name: "Clean Laundry Room", icon: mdi:robot-vacuum }              # seg 12 (dock)
+  rr_clean_garage_entrance:       { name: "Clean Garage Entry", icon: mdi:robot-vacuum }              # seg 10
+  rr_clean_half_bath:             { name: "Clean Half Bath", icon: mdi:robot-vacuum }                 # seg 11
+  rr_clean_kitchen:               { name: "Clean Kitchen", icon: mdi:robot-vacuum }                   # seg 3
+  rr_clean_living_room:           { name: "Clean Living Room", icon: mdi:robot-vacuum }               # seg 7 (includes the front door entry)
+  rr_clean_hallway:               { name: "Clean Hallway", icon: mdi:robot-vacuum }                   # seg 5
+  rr_clean_master_bedroom:        { name: "Clean Master Bedroom", icon: mdi:robot-vacuum }            # seg 4
+  rr_clean_master_bedroom_closet: { name: "Clean Master Closet", icon: mdi:robot-vacuum }             # seg 2
+  rr_clean_master_bathroom:       { name: "Clean Master Bathroom", icon: mdi:robot-vacuum }           # seg 1
+  rr_clean_bathroom_1:            { name: "Clean Full Bath", icon: mdi:robot-vacuum }                 # seg 9
+  rr_clean_rachels_office:        { name: "Clean Rachel's Office", icon: mdi:robot-vacuum }           # seg 8
   # --- routines ---
   rr_daily_clean:    { name: "Roborock Daily Clean", icon: mdi:broom }
-  rr_mop_all_floors: { name: "Roborock Mop All Floors", icon: mdi:bucket }
   rr_return_dock:    { name: "Roborock Return to Dock", icon: mdi:home-import-outline }
-  # --- maintenance ---
-  rr_tanks_swapped:  { name: "Roborock Water Tanks Swapped", icon: mdi:cup-water }
 
 input_datetime:
-  rr_last_mop_run: { name: "Roborock Last Mop Run", has_date: true, has_time: true }
   rr_next_run:     { name: "Roborock Next Scheduled Run", has_date: true, has_time: true }
-  rr_next_mop:     { name: "Roborock Next Mop Run", has_date: true, has_time: true }
-  # weekly clean/dirty tank swap (spare pair rotates in; anti-mold). Written only
-  # by script.rr_tank_swap_log: rr_tank_swap_detect (both tanks back in the dock)
-  # or a tap (input_button.rr_tanks_swapped, the reminder's "Swapped" action).
-  rr_last_tank_swap: { name: "Roborock Last Water Tank Swap", has_date: true, has_time: true }
-  # the value rr_last_tank_swap had before the last logged swap (for Undo)
-  rr_tank_swap_previous: { name: "Roborock Previous Water Tank Swap", has_date: true, has_time: true }
-  # when each dock tank last went back in (problem sensor on -> off, held 2 min)
-  rr_clean_tank_back: { name: "Roborock Clean Tank Back In Dock", has_date: true, has_time: true }
-  rr_dirty_tank_back: { name: "Roborock Dirty Tank Back In Dock", has_date: true, has_time: true }
   # per-room last-cleaned stamps — set by Node-RED when it dispatches/completes a
   # room (it is the sole dispatcher; the vacuum's own current-room sensor uses the
   # stale internal room names and is not trustworthy)
-  rr_last_clean_master_bedroom_closet: { name: "Last Clean Master Bedroom Closet", has_date: true, has_time: true }
-  rr_last_clean_master_bedroom:        { name: "Last Clean Master Bedroom", has_date: true, has_time: true }
-  rr_last_clean_bedroom_1:             { name: "Last Clean West Bedroom", has_date: true, has_time: true }
-  rr_last_clean_master_bathroom:       { name: "Last Clean Master Bathroom", has_date: true, has_time: true }
-  rr_last_clean_bathroom_1:            { name: "Last Clean Bathroom 1", has_date: true, has_time: true }
-  rr_last_clean_garage_entrance:       { name: "Last Clean Garage Entrance", has_date: true, has_time: true }
-  rr_last_clean_half_bath:             { name: "Last Clean Half Bath", has_date: true, has_time: true }
   rr_last_clean_laundry_room:          { name: "Last Clean Laundry Room", has_date: true, has_time: true }
-  rr_last_clean_rachels_office:        { name: "Last Clean Rachel's Office", has_date: true, has_time: true }
-  rr_last_clean_hallway:               { name: "Last Clean Hallway", has_date: true, has_time: true }
-  rr_last_clean_front_door_entry:      { name: "Last Clean Front Door Entry", has_date: true, has_time: true }
-  rr_last_clean_living_room:           { name: "Last Clean Living Room", has_date: true, has_time: true }
+  rr_last_clean_garage_entrance:       { name: "Last Clean Garage Entry", has_date: true, has_time: true }
+  rr_last_clean_half_bath:             { name: "Last Clean Half Bath", has_date: true, has_time: true }
   rr_last_clean_kitchen:               { name: "Last Clean Kitchen", has_date: true, has_time: true }
+  rr_last_clean_living_room:           { name: "Last Clean Living Room", has_date: true, has_time: true }
+  rr_last_clean_hallway:               { name: "Last Clean Hallway", has_date: true, has_time: true }
+  rr_last_clean_master_bedroom:        { name: "Last Clean Master Bedroom", has_date: true, has_time: true }
+  rr_last_clean_master_bedroom_closet: { name: "Last Clean Master Closet", has_date: true, has_time: true }
+  rr_last_clean_master_bathroom:       { name: "Last Clean Master Bathroom", has_date: true, has_time: true }
+  rr_last_clean_bathroom_1:            { name: "Last Clean Full Bath", has_date: true, has_time: true }
+  rr_last_clean_rachels_office:        { name: "Last Clean Rachel's Office", has_date: true, has_time: true }
 
 # Daily-run progress, written by the Node-RED run tracker (input_text restores
 # across HA restarts, unlike the old REST-set sensor.rr_run_progress).
@@ -93,7 +83,7 @@ script:
     sequence:
       - variables:
           payload:
-            title: "{{ title | default('Mr. Slave') }}"
+            title: "{{ title | default('Miss Slave') }}"
             message: "{{ message }}"
             data:
               tag: "{{ tag | default('rr_generic') }}"
@@ -116,44 +106,6 @@ script:
             continue_on_error: true
             data: "{{ payload }}"
 
-  # The one writer of rr_last_tank_swap. Keeps the old value in
-  # rr_tank_swap_previous so the Undo action can put it back. A new swap stamp
-  # also resets the reminder cadence (it counts from the stamp).
-  # announce true (auto-detected swap): a passive "swap logged" note with Undo.
-  # announce false (someone tapped Swapped): just clear the reminder.
-  rr_tank_swap_log:
-    alias: Roborock log water-tank swap
-    mode: queued
-    fields:
-      announce: { description: "true = send the passive 'swap logged' note with Undo" }
-    sequence:
-      - action: input_datetime.set_datetime
-        target: { entity_id: input_datetime.rr_tank_swap_previous }
-        data:
-          timestamp: "{{ state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0) }}"
-      - action: input_datetime.set_datetime
-        target: { entity_id: input_datetime.rr_last_tank_swap }
-        data:
-          timestamp: "{{ now().timestamp() }}"
-      - if: "{{ announce | default(false) | bool }}"
-        then:
-          - action: script.rr_notify
-            data:
-              title: "Water-tank swap logged"
-              message: >-
-                Both tanks went back in the dock, so the weekly swap is logged
-                ({{ now().strftime('%a %H:%M') }}). Not a swap? Tap Undo.
-              tag: rr_tank_swap
-              passive: true
-              actions:
-                - action: RR_TANK_SWAP_UNDO
-                  title: "Undo"
-        else:
-          - action: script.rr_notify
-            data:
-              message: clear_notification
-              tag: rr_tank_swap
-
 # Open maintenance chores from Vikunja (project 6 "Robot Vacuum"). Token is
 # host-managed at /config/.vikunja_token (0600, not in git; holds the HA stack's
 # token op://kdk-cluster/vikunja-api-approvals, see rotate-a-secret.md; same lane as
@@ -172,20 +124,13 @@ command_line:
       scan_interval: 900
 
 # Dashboard / alert helpers (template sensors):
-# - rr_tank_swap_age: days since the last weekly water-tank swap; unavailable
-#   until the first swap is recorded.
 # - rr_room_<room>_cleaned: the Node-RED last-clean stamp as a timestamp sensor
 #   (the tile then shows "2 days ago"), attribute `at` = the exact time. Not
 #   last_changed: every HA restart resets that.
-# - rr_vacuum_error: the robot error in words + advice {kind, title, fix}.
+# - rr_vacuum_error: Miss Slave's error in words + advice {kind, title, fix}
+#   (Mr Slave's alert uses his raw error code, see rr_stuck_alert).
 template:
   - sensor:
-      - name: rr_tank_swap_age
-        unique_id: rr_tank_swap_age
-        unit_of_measurement: d
-        icon: mdi:cup-water
-        availability: "{{ state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0) > 946684800 }}"
-        state: "{{ ((now().timestamp() - state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0)) / 86400) | round(1) }}"
       - name: rr_room_master_bedroom_cleaned
         unique_id: rr_room_master_bedroom_cleaned
         device_class: timestamp
@@ -210,14 +155,6 @@ template:
         state: "{{ (state_attr('input_datetime.rr_last_clean_master_bathroom', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
           at: "{{ state_attr('input_datetime.rr_last_clean_master_bathroom', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
-      - name: rr_room_bedroom_1_cleaned
-        unique_id: rr_room_bedroom_1_cleaned
-        device_class: timestamp
-        icon: mdi:bed
-        availability: "{{ state_attr('input_datetime.rr_last_clean_bedroom_1', 'timestamp') | float(0) > 946684800 }}"
-        state: "{{ (state_attr('input_datetime.rr_last_clean_bedroom_1', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
-        attributes:
-          at: "{{ state_attr('input_datetime.rr_last_clean_bedroom_1', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
       - name: rr_room_bathroom_1_cleaned
         unique_id: rr_room_bathroom_1_cleaned
         device_class: timestamp
@@ -258,14 +195,6 @@ template:
         state: "{{ (state_attr('input_datetime.rr_last_clean_kitchen', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
           at: "{{ state_attr('input_datetime.rr_last_clean_kitchen', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
-      - name: rr_room_front_door_entry_cleaned
-        unique_id: rr_room_front_door_entry_cleaned
-        device_class: timestamp
-        icon: mdi:door
-        availability: "{{ state_attr('input_datetime.rr_last_clean_front_door_entry', 'timestamp') | float(0) > 946684800 }}"
-        state: "{{ (state_attr('input_datetime.rr_last_clean_front_door_entry', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
-        attributes:
-          at: "{{ state_attr('input_datetime.rr_last_clean_front_door_entry', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
       - name: rr_room_half_bath_cleaned
         unique_id: rr_room_half_bath_cleaned
         device_class: timestamp
@@ -290,17 +219,17 @@ template:
         state: "{{ (state_attr('input_datetime.rr_last_clean_garage_entrance', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
           at: "{{ state_attr('input_datetime.rr_last_clean_garage_entrance', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
-      # Robot error in words for the dashboard and rr_stuck_alert. State = the
-      # error in plain words ("no error" when clear); attribute advice =
-      # {kind, title, fix} with kind none | stuck | jam | charging | dock | water |
-      # sensor | other; attribute code = the raw vacuum_error_2 enum value.
+      # Miss Slave's robot error in words for the dashboard and rr_stuck_alert.
+      # State = the error in plain words ("no error" when clear); attribute
+      # advice = {kind, title, fix} with kind none | stuck | jam | charging | dock |
+      # water | sensor | other; attribute code = the raw vacuum_error enum value.
       # One template per value: attributes must not read this.state (it lags).
       - name: rr_vacuum_error
         unique_id: rr_vacuum_error
         icon: mdi:robot-vacuum-alert
-        availability: "{{ states('sensor.mr_slave_vacuum_error_2') not in ['unknown', 'unavailable'] }}"
+        availability: "{{ states('sensor.miss_slave_vacuum_error') not in ['unknown', 'unavailable'] }}"
         state: >-
-          {% set e = states('sensor.mr_slave_vacuum_error_2') %}
+          {% set e = states('sensor.miss_slave_vacuum_error') %}
           {{ {'none': 'no error',
               'lidar_blocked': 'the laser (LiDAR) turret is blocked',
               'bumper_stuck': 'the front bumper is stuck',
@@ -354,9 +283,9 @@ template:
               'internal_error': 'it reported an internal error (power it off and on)',
               'audio_error': 'the speaker has a fault'}.get(e, e | replace('_', ' ')) }}
         attributes:
-          code: "{{ states('sensor.mr_slave_vacuum_error_2') }}"
+          code: "{{ states('sensor.miss_slave_vacuum_error') }}"
           advice: >-
-            {% set e = states('sensor.mr_slave_vacuum_error_2') %}
+            {% set e = states('sensor.miss_slave_vacuum_error') %}
             {% set kinds = {
               'stuck': ['lidar_blocked', 'bumper_stuck', 'wheels_suspended', 'cliff_sensor_error',
                         'robot_trapped', 'robot_tilted', 'vertical_bumper_pressed', 'nogo_zone_detected',
@@ -377,11 +306,11 @@ template:
             {% set ns = namespace(k='other') %}
             {% for k, codes in kinds.items() if e in codes %}{% set ns.k = k %}{% endfor %}
             {% set k = 'none' if e == 'none' else ns.k %}
-            {% set titles = {'none': 'Mr. Slave is OK', 'stuck': 'Mr. Slave is stuck',
-              'jam': 'Mr. Slave has a jam', 'charging': "Mr. Slave can't charge",
-              'dock': "Mr. Slave's dock wash tray needs a clean",
-              'water': "Mr. Slave's dock has a water problem",
-              'sensor': 'Mr. Slave needs a sensor wiped'} %}
+            {% set titles = {'none': 'Miss Slave is OK', 'stuck': 'Miss Slave is stuck',
+              'jam': 'Miss Slave has a jam', 'charging': "Miss Slave can't charge",
+              'dock': "Miss Slave's dock wash tray needs a clean",
+              'water': "Miss Slave's dock has a water problem",
+              'sensor': 'Miss Slave needs a sensor wiped'} %}
             {% set fixes = {'none': '',
               'stuck': 'Move it to open, flat floor, then press the power button (or put it on the dock) to carry on.',
               'jam': 'Lift it, clear the brush, wheel or filter, then press the power button to carry on.',
@@ -389,33 +318,26 @@ template:
               'dock': 'Pull the wash tray out of the dock, clear and rinse it and its strainer, check the dirty tank is seated and not full, then reseat the tray.',
               'water': 'Check both dock tanks: clean one full and seated, dirty one empty and seated.',
               'sensor': 'Wipe the sensors with a dry cloth.'} %}
-            {{ {'kind': k, 'title': titles.get(k, 'Mr. Slave has an error'),
+            {{ {'kind': k, 'title': titles.get(k, 'Miss Slave has an error'),
                 'fix': fixes.get(k, 'Check the Roborock app for details.')} }}
 
-  # Job state from the robot itself (2026-11-04 mop run). The robot's own
-  # routines (app "Mopping" button, HomeKit) leave select.mr_slave_cleaning_mode
-  # at vac_and_mop and input_text.rr_run_phase untouched, so these do not use
-  # either as proof of a mop run.
-  # - rr_job_active: a job is open. cleaning_2 drops OFF for ~40-70 s at every
-  #   wash/empty dock visit (status charging, then segment_cleaning before
-  #   cleaning_2 is back), so the robot's cleaning and dock-visit statuses
-  #   count too and delay_off bridges the gap.
+  # Job state from the robot itself.
+  # - rr_job_active: a job is open. The cleaning sensor drops OFF for ~40-70 s
+  #   at every dock visit (empty, wash), so the robot's cleaning and dock-visit
+  #   statuses count too and delay_off bridges the gap.
   # - rr_recharge_pause: low-battery pause mid-job (pauses at <= 20 %, keeps
-  #   progress, resumes by itself at 80 %): charging with cleaning_2 still on
-  #   and progress > 0. delay_on 1 min: a wash visit passes through charging
-  #   with cleaning_2 on for 10-20 s.
-  # - rr_mopping_now: job open AND (the dock is washing the mop, or it washed
-  #   during this job, or the robot is cleaning with mop settings and pads +
-  #   water box attached). Pads are always on this robot, so they only count
-  #   together with the mop settings; washes are the hard proof.
+  #   progress, resumes by itself at 80 %): charging with the cleaning sensor
+  #   still on and progress > 0. delay_on 1 min: a dock visit passes through
+  #   charging with cleaning on for 10-20 s.
+  # (the mopping-now sensor and the job wash counter went with the mop day, 2026-12-06.)
   - binary_sensor:
       - name: rr_job_active
         unique_id: rr_job_active
         icon: mdi:robot-vacuum
         delay_off: "00:02:00"
         state: >-
-          {{ is_state('binary_sensor.mr_slave_cleaning_2', 'on')
-             or states('sensor.mr_slave_status_2') in
+          {{ is_state('binary_sensor.miss_slave_cleaning', 'on')
+             or states('sensor.miss_slave_status') in
                 ['cleaning', 'segment_cleaning', 'zoned_cleaning', 'spot_cleaning',
                  'going_to_wash_the_mop', 'washing_the_mop', 'emptying_the_bin', 'returning_home'] }}
       - name: rr_recharge_pause
@@ -423,73 +345,28 @@ template:
         icon: mdi:battery-charging-medium
         delay_on: "00:01:00"
         state: >-
-          {{ states('sensor.mr_slave_status_2') in ['charging', 'charging_complete']
-             and is_state('binary_sensor.mr_slave_cleaning_2', 'on')
-             and states('sensor.mr_slave_cleaning_progress_2') | float(0) > 0 }}
-      - name: rr_mopping_now
-        unique_id: rr_mopping_now
-        icon: mdi:water
-        state: >-
-          {% set st = states('sensor.mr_slave_status_2') %}
-          {% set washing = st in ['going_to_wash_the_mop', 'washing_the_mop']
-                           or is_state('switch.mr_slave_dock_mop_washing', 'on') %}
-          {% set mop_set = states('select.mr_slave_cleaning_mode') in ['vac_and_mop', 'mop']
-                           and states('select.mr_slave_mop_intensity_2') not in ['off', 'unknown', 'unavailable']
-                           and is_state('binary_sensor.mr_slave_mop_attached_2', 'on')
-                           and is_state('binary_sensor.mr_slave_water_box_attached_2', 'on') %}
-          {{ is_state('binary_sensor.rr_job_active', 'on')
-             and (washing or states('sensor.rr_job_washes') | int(0) > 0
-                  or (mop_set and is_state('binary_sensor.mr_slave_cleaning_2', 'on'))) }}
-
-  # Mop washes in the current job: +1 each time the status turns
-  # washing_the_mop; back to 0 when cleaning starts after >= 20 min off (a new
-  # job; the wash/empty visits are ~1 min, and the gaps between the steps of
-  # one run were up to ~8 min with the old robot routine). Not reset on
-  # sensor.mr_slave_last_clean_begin_2: that updates when a job ENDS.
-  - triggers:
-      - trigger: state
-        id: wash
-        entity_id: sensor.mr_slave_status_2
-        to: washing_the_mop
-        not_from: [unknown, unavailable]
-      - trigger: state
-        id: start
-        entity_id: binary_sensor.mr_slave_cleaning_2
-        from: "off"
-        to: "on"
-    sensor:
-      - name: rr_job_washes
-        unique_id: rr_job_washes
-        icon: mdi:water-sync
-        state: >-
-          {% set n = this.state | int(0) %}
-          {% if trigger.id == 'wash' %}{{ n + 1 }}
-          {% elif (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 1200 %}0
-          {% else %}{{ n }}{% endif %}
-        attributes:
-          job_start: >-
-            {% if trigger.id == 'start'
-                  and (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 1200 %}{{ now().isoformat() }}
-            {% else %}{{ this.attributes.get('job_start', '') }}{% endif %}
-          last_wash: >-
-            {{ now().isoformat() if trigger.id == 'wash' else this.attributes.get('last_wash', '') }}
+          {{ states('sensor.miss_slave_status') in ['charging', 'charging_complete']
+             and is_state('binary_sensor.miss_slave_cleaning', 'on')
+             and states('sensor.miss_slave_cleaning_progress') | float(0) > 0 }}
 
   # Kodiak-coloured map for the Roborock dashboard's Map tab. The roborock-map
   # sidecar (stacks/home-assistant/roborock-map, 127.0.0.1:8125, same host)
-  # recolours image.mr_slave_main_floor_2, keeps the path visible and masks the
-  # glass-door spill. The ?v= changes whenever the source image updates, and a
-  # template image re-fetches only when its URL changes -- so this follows the
-  # vacuum's map updates without polling. Needs the Roborock integration option
+  # recolours Miss Slave's image.miss_slave_map_0 and keeps the path visible.
+  # unique_id rr_map_kodiak keeps the registered entity id
+  # image.mr_slave_map_kodiak (the dashboards use it); only the name changed.
+  # The ?v= changes whenever the source image updates, and a template image
+  # re-fetches only when its URL changes -- so this follows the vacuum's map
+  # updates without polling. Needs the Roborock integration option
   # "Show rooms" ON (the sidecar recolours the room fills; off = no rooms).
   # Not a generic camera: generic has no YAML platform any more (UI-only).
   - image:
-      - name: "Mr Slave Map Kodiak"
+      - name: "Main Floor Map Kodiak"
         unique_id: rr_map_kodiak
-        url: "http://127.0.0.1:8125/map.png?v={{ states('image.mr_slave_main_floor_2') | urlencode }}"
+        url: "http://127.0.0.1:8125/map.png?v={{ states('image.miss_slave_map_0') | urlencode }}"
         verify_ssl: false
 
-# Off-charger alert. 2026-10-12: the vacuum went charger_disconnected on the
-# dock, idled on battery, and powered itself off exactly 12 h later; two daily
+# Off-charger alert (Miss Slave since 2026-12-06). 2026-10-12: Mr Slave went
+# charger_disconnected on the dock, idled on battery, and powered itself off exactly 12 h later; two daily
 # runs then failed against an unavailable entity with no phone alert. Fire while
 # it's still recoverable (30 min off the charger), and again if it has already
 # gone dark. Once it's charging again, clears from both phones if it paged.
@@ -504,22 +381,22 @@ automation:
         # with the cause (2026-11-04: robot_trapped at 09:33 would also have
         # paged "off the charger" at 10:03, and charging_error at 12:36 again).
         value_template: >-
-          {{ states('sensor.mr_slave_status_2') in
+          {{ states('sensor.miss_slave_status') in
              ['charger_disconnected', 'idle', 'paused', 'error', 'charging_problem']
-             and states('sensor.mr_slave_vacuum_error_2') in ['none', 'unknown', 'unavailable'] }}
+             and states('sensor.miss_slave_vacuum_error') in ['none', 'unknown', 'unavailable'] }}
         for: "00:30:00"
       - trigger: state
         id: offline
-        entity_id: vacuum.mr_slave_2
+        entity_id: vacuum.miss_slave
         to: unavailable
         for: "00:15:00"
       - trigger: state
         id: charging
-        entity_id: sensor.mr_slave_status_2
+        entity_id: sensor.miss_slave_status
         to: [charging, charging_complete]
     # Docking only runs the automation when an off-charger alert is out. The
-    # charging trigger fires on every dock visit (5 times in the 2026-11-04 mop
-    # run: each wash, empty and the recharge pause); gating it here keeps those
+    # charging trigger fires on every dock visit (each empty and the recharge
+    # pause); gating it here keeps those
     # out of last_triggered and the dashboard logbook. The recharge pause is
     # status charging, never in the off_charger list.
     conditions:
@@ -530,10 +407,10 @@ automation:
             sequence:
               - action: script.rr_notify
                 data:
-                  title: "Mr. Slave is off the charger"
+                  title: "Miss Slave is off the charger"
                   message: >-
-                    {{ states('sensor.mr_slave_status_2') | replace('_', ' ') }} for 30 min,
-                    battery {{ states('sensor.mr_slave_battery_2') }}%. It powers itself
+                    {{ states('sensor.miss_slave_status') | replace('_', ' ') }} for 30 min,
+                    battery {{ states('sensor.miss_slave_battery') }}%. It powers itself
                     off after ~12 h off the dock — seat it on the charger.
                   tag: rr_off_charger
                   urgent: true
@@ -543,7 +420,7 @@ automation:
             sequence:
               - action: script.rr_notify
                 data:
-                  title: "Mr. Slave is offline"
+                  title: "Miss Slave is offline"
                   message: >-
                     Unreachable for 15 min — likely off the charger and powered down.
                     Put it on the dock (press power if it doesn't wake); scheduled
@@ -561,229 +438,10 @@ automation:
               - action: input_boolean.turn_off
                 target: { entity_id: input_boolean.rr_off_charger_alerted }
 
-  # Weekly water-tank swap (2026-10-18): a spare clean + dirty tank pair rotates
-  # in every week so the used pair can be rinsed and dried (mold).
-  # Reminder (2026-11-19): at 18:00 once 6.5 days have passed since the last
-  # logged swap, then again every third day while still overdue (day 0, 3, 6 ...
-  # counted from the first 18:00 it was due), not daily. Stateless: the cadence
-  # counts from rr_last_tank_swap, so any logged swap resets it. The swap logs
-  # itself (rr_tank_swap_detect); "Swapped" / input_button.rr_tanks_swapped
-  # stay as the manual fallback.
-  - id: rr_tank_swap_reminder
-    alias: "Roborock: weekly water-tank swap reminder"
-    mode: single
-    triggers:
-      - trigger: time
-        at: "18:00:00"
-    conditions:
-      - condition: template
-        value_template: >-
-          {% set due = (state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0)) + 6.5 * 86400 %}
-          {% if now().timestamp() <= due %}false{% else %}
-          {% set d = as_datetime(due) | as_local %}
-          {% set first = d.replace(hour=18, minute=0, second=0, microsecond=0) %}
-          {% set first = first if first > d else first + timedelta(days=1) %}
-          {{ (now().date() - first.date()).days % 3 == 0 }}
-          {% endif %}
-    actions:
-      - action: script.rr_notify
-        data:
-          title: "Swap Mr. Slave's water tanks"
-          message: >-
-            {% set ts = state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0) %}
-            {{ 'No swap recorded yet.' if ts < 946684800 else
-               'Last swap ' ~ ((now().timestamp() - ts) / 86400) | round(0) | int ~ ' days ago.' }}
-            Put the spare clean (filled) and dirty tanks in the dock, then rinse the
-            used pair and let them air-dry with the lids off. The swap logs itself
-            once both tanks are back in the dock.
-          tag: rr_tank_swap
-          actions:
-            - action: RR_TANKS_SWAPPED
-              title: "Swapped ✓"
-
-  # Manual path (dashboard button, reminder's "Swapped") and the Undo on the
-  # "swap logged" note. Both log paths go through script.rr_tank_swap_log.
-  - id: rr_tank_swap_done
-    alias: "Roborock: record water-tank swap"
-    mode: queued
-    triggers:
-      - trigger: state
-        id: swapped
-        entity_id: input_button.rr_tanks_swapped
-        # Not "unknown": a never-pressed button is unknown, so excluding it
-        # swallowed the first press (2026-10-18). Reload/restart is covered by
-        # "unavailable" and the from_state check below.
-        not_from: unavailable
-      - trigger: event
-        id: swapped
-        event_type: mobile_app_notification_action
-        event_data:
-          action: RR_TANKS_SWAPPED
-      - trigger: event
-        id: undo
-        event_type: mobile_app_notification_action
-        event_data:
-          action: RR_TANK_SWAP_UNDO
-    conditions:
-      - "{{ trigger.platform != 'state' or trigger.from_state is not none }}"
-    actions:
-      - choose:
-          - conditions: "{{ trigger.id == 'swapped' }}"
-            sequence:
-              - action: script.rr_tank_swap_log
-                data:
-                  announce: false
-          - conditions: "{{ trigger.id == 'undo' }}"
-            sequence:
-              - action: input_datetime.set_datetime
-                target: { entity_id: input_datetime.rr_last_tank_swap }
-                data:
-                  timestamp: "{{ state_attr('input_datetime.rr_tank_swap_previous', 'timestamp') | float(0) }}"
-              - action: script.rr_notify
-                data:
-                  message: clear_notification
-                  tag: rr_tank_swap
-
-  # Auto-log the swap (2026-11-19). The dock tank sensors are problem class:
-  # ON = out OR empty/full, so a tank can read "out" for days before the swap
-  # (2026-11-15: clean on since 11-12 16:12, dirty since 11-14 20:08; both back
-  # in at 16:48:29 and 16:51:59). The return is the signal: each tank's
-  # on -> off (held 2 min, never from unavailable) stamps
-  # rr_<clean|dirty>_tank_back; when both stamps are within 35 min of each
-  # other, both newer than the last logged swap, and both tanks are in, the
-  # swap is logged with a passive note + Undo. One tank alone never logs. An
-  # empty + refill of both tanks in one go looks the same: that is what Undo is
-  # for. "Both newer than the last swap" stops a reseat right after a swap from
-  # logging it twice.
-  - id: rr_tank_swap_detect
-    alias: "Roborock: tanks back in the dock — log swap"
-    mode: queued
-    triggers:
-      - trigger: state
-        id: clean
-        entity_id: binary_sensor.mr_slave_dock_clean_water_box
-        from: "on"
-        to: "off"
-        for: "00:02:00"
-      - trigger: state
-        id: dirty
-        entity_id: binary_sensor.mr_slave_dock_dirty_water_box
-        from: "on"
-        to: "off"
-        for: "00:02:00"
-    actions:
-      - variables:
-          back: "{{ as_timestamp(trigger.to_state.last_changed) }}"
-          other: >-
-            {{ state_attr('input_datetime.rr_' ~ ('dirty' if trigger.id == 'clean' else 'clean') ~ '_tank_back',
-                          'timestamp') | float(0) }}
-          last: "{{ state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0) }}"
-      - action: input_datetime.set_datetime
-        target:
-          entity_id: "input_datetime.rr_{{ trigger.id }}_tank_back"
-        data:
-          timestamp: "{{ back }}"
-      - condition: template
-        value_template: >-
-          {{ (back - other) | abs <= 35 * 60 and back > last and other > last
-             and is_state('binary_sensor.mr_slave_dock_clean_water_box', 'off')
-             and is_state('binary_sensor.mr_slave_dock_dirty_water_box', 'off') }}
-      - action: script.rr_tank_swap_log
-        data:
-          announce: true
-
-  # Clean-water tank empty. Sources, in order of trust:
-  #   - dock_dock_error = water_empty (seen 2026-10-09 and 10-18);
-  #   - binary_sensor.mr_slave_dock_clean_water_box (problem class: ON = tank
-  #     out or empty), live;
-  #   - binary_sensor.mr_slave_water_shortage_2, the robot's own flag. It only
-  #     re-evaluates when the dock pumps water, so after a refill it stays on
-  #     until the next mop wash (on since 2026-11-03 12:06 although the tank was
-  #     refilled 2026-11-04 08:16). It counts only while the clean tank has not
-  #     been reseated since the flag rose.
-  # 10 min debounce so a quick tank swap doesn't page. A time-sensitive repeat
-  # at 07:45 on a mop day (input_datetime.rr_next_mop is today, i.e. Wednesday:
-  # Node-RED f_nx uses the rrMopDue rule, no catch-up days since 2026-11-18) if
-  # it's still empty before the 08:30 run. Vacuum-only days don't need water, so no morning
-  # nag on those. Clears from both phones once the tank is back.
-  - id: rr_water_empty_alert
-    alias: "Roborock: clean water tank empty"
-    mode: queued
-    triggers:
-      - trigger: state
-        id: empty
-        entity_id: sensor.mr_slave_dock_dock_error
-        to: water_empty
-        for: "00:10:00"
-      - trigger: state
-        id: empty
-        entity_id:
-          - binary_sensor.mr_slave_dock_clean_water_box
-          - binary_sensor.mr_slave_water_shortage_2
-        from: "off"
-        to: "on"
-        for: "00:10:00"
-      - trigger: time
-        id: morning
-        at: "07:45:00"
-      # A restart or automation reload resets the 10-min `for:` timers above, so a
-      # tank that is ALREADY empty never "becomes" empty (missed 2026-10-18).
-      - trigger: homeassistant
-        id: recheck
-        event: start
-      - trigger: event
-        id: recheck
-        event_type: automation_reloaded
-      - trigger: state
-        id: refilled
-        entity_id: sensor.mr_slave_dock_dock_error
-        from: water_empty
-        for: "00:01:00"
-      - trigger: state
-        id: refilled
-        entity_id:
-          - binary_sensor.mr_slave_dock_clean_water_box
-          - binary_sensor.mr_slave_water_shortage_2
-        from: "on"
-        to: "off"
-        for: "00:01:00"
-    actions:
-      - if: "{{ trigger.id == 'recheck' }}"
-        then:
-          - delay: "00:10:00"
-      - variables:
-          empty: >-
-            {% set box = states.binary_sensor.mr_slave_dock_clean_water_box %}
-            {% set flag = states.binary_sensor.mr_slave_water_shortage_2 %}
-            {{ is_state('sensor.mr_slave_dock_dock_error', 'water_empty')
-               or is_state('binary_sensor.mr_slave_dock_clean_water_box', 'on')
-               or (flag is not none and flag.state == 'on'
-                   and (box is none or box.last_changed < flag.last_changed)) }}
-          mop_today: "{{ states('input_datetime.rr_next_mop')[:10] == now().strftime('%Y-%m-%d') }}"
-      - choose:
-          - conditions: >-
-              {{ empty and (trigger.id in ['empty', 'recheck']
-                            or (trigger.id == 'morning' and mop_today)) }}
-            sequence:
-              - action: script.rr_notify
-                data:
-                  title: "Mr. Slave needs clean water"
-                  message: >-
-                    The clean-water tank is out or empty. Fill it (or drop in the spare)
-                    before the next mop pass{{ ' this morning — it is skipped without water' if mop_today else '' }}.
-                  tag: rr_water_empty
-                  urgent: "{{ trigger.id == 'morning' }}"
-          - conditions: "{{ trigger.id == 'refilled' and not empty }}"
-            sequence:
-              - action: script.rr_notify
-                data:
-                  message: clear_notification
-                  tag: rr_water_empty
-
-  # Job still open at 21:55. Do-not-disturb (22:00-08:00) stops the robot from
-  # resuming after a recharge, so a mop routine or sweep that is recharging (or
-  # will need to) won't finish tonight. 2026-10-19 the Monday mop day ended at
-  # 18:26; this only fires on an unusually long day. No auto-clear: tag
+  # Job still open at 21:55. Do-not-disturb (robot-side setting on Miss Slave:
+  # 22:00-07:55, time.miss_slave_do_not_disturb_begin/_end) stops the robot from
+  # resuming after a recharge, so a sweep that is recharging (or will need to)
+  # won't finish tonight. This only fires on an unusually long day. No auto-clear: tag
   # replaces it the next time, and a clear on every job end would be noise.
   - id: rr_dnd_unfinished_alert
     alias: "Roborock: job unfinished before do-not-disturb"
@@ -793,103 +451,128 @@ automation:
         at: "21:55:00"
     conditions:
       - condition: state
-        entity_id: binary_sensor.mr_slave_cleaning_2
+        entity_id: binary_sensor.miss_slave_cleaning
         state: "on"
       - condition: state
-        entity_id: switch.mr_slave_do_not_disturb_2
+        entity_id: switch.miss_slave_do_not_disturb
         state: "on"
     actions:
       - action: script.rr_notify
         data:
-          title: "Mr. Slave won't finish tonight"
+          title: "Miss Slave won't finish tonight"
           message: >-
             {% set phase = states('input_text.rr_run_phase') %}
-            {% set st = states('sensor.mr_slave_status_2') | replace('_', ' ') %}
+            {% set st = states('sensor.miss_slave_status') | replace('_', ' ') %}
             {{ phase if phase not in ['unknown', 'unavailable', ''] else 'A cleaning job' }}
-            is still open ({{ st }}, battery {{ states('sensor.mr_slave_battery_2') }}%,
-            {{ states('sensor.mr_slave_cleaning_progress_2') }}% done). Do-not-disturb
+            is still open ({{ st }}, battery {{ states('sensor.miss_slave_battery') }}%,
+            {{ states('sensor.miss_slave_cleaning_progress') }}% done). Do-not-disturb
             starts at 22:00, so it won't resume after a recharge until the next run.
           tag: rr_dnd_unfinished
 
-  # Robot error, titled by kind (sensor.rr_vacuum_error advice): stuck/trapped,
-  # jam, charging, dock wash tray, dock water, dirty sensor. Every error used to
-  # be "Mr. Slave is stuck" (2026-11-04 charging_error paged as stuck).
-  # 2026-10-25 12:52 it was robot_trapped for 14 min mid-sweep with no phone
-  # alert. 1 min debounce so a self-clearing blip doesn't page (the 1-3 s
+  # Robot error, both robots (2026-12-06). Miss Slave (main floor): titled by
+  # kind from sensor.rr_vacuum_error advice (stuck/trapped, jam, charging, dock
+  # wash tray, dock water, dirty sensor), tag rr_stuck. Mr Slave (no schedule
+  # any more, still hand-run): his raw error code in words, normal priority
+  # (not time-sensitive), own tag rr_stuck_mr_slave so the two never replace
+  # each other's alert.
+  # 2026-10-25 12:52 the robot was robot_trapped for 14 min mid-sweep with no
+  # phone alert. 1 min debounce so a self-clearing blip doesn't page (the 1-3 s
   # clean_carousel_exception blips of 2026-11-03 never page; see the follow-up
   # in docs/services/home-assistant.md). Not from unavailable: a reconnect with
   # the same error still set would page again. Time-sensitive unless it is only
-  # a dirty sensor. One tag, so a new error replaces the old alert; clears from
-  # both phones when the error goes back to none.
+  # a dirty sensor. Clears from both phones when the error goes back to none.
   - id: rr_stuck_alert
-    alias: "Roborock: stuck or error alert"
+    alias: "Roborock: stuck or error alert (both robots)"
     mode: queued
     triggers:
       - trigger: state
         id: error
-        entity_id: sensor.mr_slave_vacuum_error_2
+        entity_id:
+          - sensor.miss_slave_vacuum_error
+          - sensor.mr_slave_vacuum_error_2
         not_from: [unknown, unavailable]
         not_to: [none, unknown, unavailable]
         for: "00:01:00"
       - trigger: state
         id: cleared
-        entity_id: sensor.mr_slave_vacuum_error_2
+        entity_id:
+          - sensor.miss_slave_vacuum_error
+          - sensor.mr_slave_vacuum_error_2
         to: none
         not_from: [unknown, unavailable]
+    variables:
+      miss: "{{ trigger.entity_id == 'sensor.miss_slave_vacuum_error' }}"
+      tag: "{{ 'rr_stuck' if miss else 'rr_stuck_mr_slave' }}"
     actions:
       - choose:
-          - conditions: "{{ trigger.id == 'error' }}"
+          - conditions: "{{ trigger.id == 'error' and miss }}"
             sequence:
               - variables:
                   advice: "{{ state_attr('sensor.rr_vacuum_error', 'advice') or {} }}"
                   words: >-
                     {% set w = states('sensor.rr_vacuum_error') %}
                     {{ w if w not in ['unknown', 'unavailable'] else
-                       states('sensor.mr_slave_vacuum_error_2') | replace('_', ' ') }}
+                       states('sensor.miss_slave_vacuum_error') | replace('_', ' ') }}
               - action: script.rr_notify
                 data:
-                  title: "{{ advice.title | default('Mr. Slave has an error') }}"
+                  title: "{{ advice.title | default('Miss Slave has an error') }}"
                   message: >-
                     {% set near = states('input_text.rr_run_near') %}
                     {{ words[:1] | upper }}{{ words[1:] }}{{ (' (near ' ~ near ~ ')') if near not in ['', 'unknown', 'unavailable']
-                    and is_state('binary_sensor.mr_slave_cleaning_2', 'on') else '' }},
-                    battery {{ states('sensor.mr_slave_battery_2') }}%.
+                    and is_state('binary_sensor.miss_slave_cleaning', 'on') else '' }},
+                    battery {{ states('sensor.miss_slave_battery') }}%.
                     {{ advice.fix | default('Check the Roborock app for details.') }}
-                  tag: rr_stuck
+                  tag: "{{ tag }}"
                   urgent: "{{ advice.kind | default('other') != 'sensor' }}"
+          - conditions: "{{ trigger.id == 'error' }}"
+            sequence:
+              - action: script.rr_notify
+                data:
+                  title: "Mr. Slave has an error"
+                  message: >-
+                    {% set w = trigger.to_state.state | replace('_', ' ') %}
+                    {{ w[:1] | upper }}{{ w[1:] }}, battery {{ states('sensor.mr_slave_battery_2') }}%.
+                    Clear it, then press the power button or put him on the dock.
+                    The Roborock app has the details.
+                  tag: "{{ tag }}"
+                  # normal priority (owner 2026-12-06): he is hand-run now
+                  urgent: false
           - conditions: "{{ trigger.id == 'cleared' }}"
             sequence:
               - action: script.rr_notify
                 data:
                   message: clear_notification
-                  tag: rr_stuck
+                  tag: "{{ tag }}"
 
-  # Dock problem other than an empty clean tank (that one is rr_water_empty_alert):
-  # dirty tank full, wash tray full or blocked, dust bag/duct, latch. 2026-11-03
-  # cleaning_tank_full_or_blocked sat for 38 min mid-mop with no phone alert.
-  # 10 min debounce; clears when the dock is back to ok.
+  # Miss Slave's dock problem: dust bag/duct, dirty tank full, wash tray full or
+  # blocked, latch. water_empty is ignored (vacuum only since 2026-12-06: the
+  # clean tank is not needed). 2026-11-03 cleaning_tank_full_or_blocked sat
+  # for 38 min mid-mop with no phone alert. 10 min debounce; clears when the
+  # dock is back to ok.
   - id: rr_dock_error_alert
     alias: "Roborock: dock error alert"
     mode: queued
     triggers:
       - trigger: state
         id: error
-        entity_id: sensor.mr_slave_dock_dock_error
+        entity_id: sensor.miss_slave_dock_dock_error
         not_from: [unknown, unavailable]
         not_to: [ok, water_empty, unknown, unavailable]
         for: "00:10:00"
       - trigger: state
         id: cleared
-        entity_id: sensor.mr_slave_dock_dock_error
-        to: ok
-        not_from: [unknown, unavailable, water_empty]
+        entity_id: sensor.miss_slave_dock_dock_error
+        # water_empty is her resting state (dry dock, vacuum only), so going
+        # back to it clears the alert too
+        to: [ok, water_empty]
+        not_from: [unknown, unavailable, ok, water_empty]
     actions:
       - choose:
           - conditions: "{{ trigger.id == 'error' }}"
             sequence:
               - action: script.rr_notify
                 data:
-                  title: "Mr. Slave's dock needs attention"
+                  title: "Miss Slave's dock needs attention"
                   message: >-
                     {% set e = trigger.to_state.state %}
                     {{ {'no_dustbin_or_filter': 'The dustbin or its filter is missing.',

@@ -1,32 +1,32 @@
-# Roborock (Mr. Slave) dashboard: sections layout, YAML-mode, shipped from git
-# (url_path roborock-vac, registered in the host-managed configuration.yaml).
-# Rebuilt 2026-11-04. Main view sections, in order: Current status, Rooms,
-# Mop run, Alerts, Maintenance. The live map lives on the Map tab (panel view)
-# only; its calibration is hand-derived (python-roborock mm->px), do not re-derive.
+# Roborock dashboard (main floor: Miss Slave, vacuum.miss_slave, since
+# 2026-12-06; vacuum only): sections layout, YAML-mode, shipped from git
+# (url_path roborock-vac, registered in packages/lovelace.yaml). Main view
+# sections, in order: Current status, Rooms, Alerts, Maintenance. The live map
+# lives on the Map tab (panel view) only; its calibration comes from the map
+# parser's own calibration points for image.miss_slave_map_0 (mm -> px,
+# px = 1164 + (x - 25500) * 0.08, py = 356 - (y - 25500) * 0.08).
 # Map labels are the segment ids; the number -> name Key card under the map is
 # the one place room names are listed for it (docs/services/home-assistant.md).
 #
 # Sources (see packages/roborock.yaml and node-red/flows.json):
-# - rr_run_phase / rr_run_near / rr_last_clean_<room> / rr_last_mop_run /
-#   rr_next_run / rr_next_mop are written by Node-RED. Room stamps land when a
-#   stage FINISHES; a cancelled or short sweep leaves them unchanged.
+# - rr_run_phase / rr_run_near / rr_last_clean_<room> / rr_next_run are written
+#   by Node-RED. Room stamps land when a stage FINISHES; a cancelled or short
+#   sweep leaves them unchanged.
 # - sensor.rr_room_<room>_cleaned = those stamps as timestamp sensors (tile
 #   shows "2 days ago", attribute `at` the exact time). Never use last_changed
 #   of a helper for "when": every HA restart resets it.
-# - Dock tank binary sensors are problem class: ON = out / empty / full.
-#   binary_sensor.mr_slave_water_shortage_2 only re-evaluates when the dock
-#   pumps water, so it is shown as stale once the clean tank was reseated.
-# - The robot's own room names (current_room_2, rr_run_near) are the app's old
-#   labels (Bathroom2 = the dock spot), not the 13 helper names.
-# - Job / mop / pause state comes from the robot (binary_sensor.rr_job_active,
-#   rr_mopping_now, rr_recharge_pause, sensor.rr_job_washes in the package),
-#   never from cleaning_2 alone (it drops off ~1 min at every dock visit) or
-#   the mode select (the robot's own routines leave it at vac_and_mop).
+# - The robot's own room names (current_room, rr_run_near) are the app's labels
+#   ("Room 12"), not the 11 helper names.
+# - Job / pause state comes from the robot (binary_sensor.rr_job_active,
+#   rr_recharge_pause in the package), never from the cleaning sensor alone (it
+#   drops off ~1 min at every dock visit).
+# - Miss Slave's consumable *_time_left sensors are in hours (Mr Slave's were
+#   seconds).
 # Grid: every tile is 6 of 12 columns (two per row on a phone), buttons 4.
 title: Roborock
 views:
-- title: Mr. Slave
-  path: mr-slave
+- title: Miss Slave
+  path: miss-slave
   icon: mdi:robot-vacuum
   type: sections
   max_columns: 3
@@ -36,9 +36,13 @@ views:
     name: Next clean
     icon: mdi:calendar-arrow-right
   - type: entity
-    entity: input_datetime.rr_next_mop
-    name: Next mop
-    icon: mdi:bucket-outline
+    entity: input_boolean.rr_schedules_paused
+    name: Schedules paused
+    icon: mdi:robot-vacuum-off
+    visibility:
+    - condition: state
+      entity: input_boolean.rr_schedules_paused
+      state: 'on'
   sections:
 
   # 1. Current status
@@ -48,8 +52,8 @@ views:
       heading: Current status
       icon: mdi:robot-vacuum
     - type: tile
-      entity: vacuum.mr_slave_2
-      name: Mr. Slave
+      entity: vacuum.miss_slave
+      name: Miss Slave
       grid_options: {columns: 12}
       features:
       - type: vacuum-commands
@@ -59,11 +63,11 @@ views:
         - return_home
         - locate
     - type: tile
-      entity: sensor.mr_slave_battery_2
+      entity: sensor.miss_slave_battery
       name: Battery
       grid_options: {columns: 6}
     - type: tile
-      entity: sensor.mr_slave_cleaning_progress_2
+      entity: sensor.miss_slave_cleaning_progress
       name: Progress
       grid_options: {columns: 6}
       visibility:
@@ -71,7 +75,7 @@ views:
         entity: binary_sensor.rr_job_active
         state: 'on'
     - type: tile
-      entity: sensor.mr_slave_dock_dock_error
+      entity: sensor.miss_slave_dock_dock_error
       name: Dock
       icon: mdi:home-import-outline
       grid_options: {columns: 6}
@@ -83,53 +87,40 @@ views:
       grid_options: {columns: 12}
       content: |-
         {%- macro hm(t) -%}{{ as_timestamp(t, 0) | timestamp_custom('%a %H:%M') }}{%- endmacro -%}
-        {%- set v = states('vacuum.mr_slave_2') -%}
-        {%- set st = states('sensor.mr_slave_status_2') -%}
-        {%- set code = states('sensor.mr_slave_vacuum_error_2') -%}
+        {%- set v = states('vacuum.miss_slave') -%}
+        {%- set st = states('sensor.miss_slave_status') -%}
+        {%- set code = states('sensor.miss_slave_vacuum_error') -%}
         {%- set job = is_state('binary_sensor.rr_job_active', 'on') -%}
         {%- set pause = is_state('binary_sensor.rr_recharge_pause', 'on') -%}
-        {%- set mopping = is_state('binary_sensor.rr_mopping_now', 'on') -%}
-        {%- set washes = states('sensor.rr_job_washes') | int(0) -%}
-        {%- set vo = states.vacuum.mr_slave_2 -%}
+        {%- set vo = states.vacuum.miss_slave -%}
         {%- if v in ['unavailable', 'unknown'] -%}
-        <ha-alert alert-type="error">Mr. Slave is offline. Scheduled cleans fail until it reconnects: seat it on the dock and press power.</ha-alert>
+        <ha-alert alert-type="error">Miss Slave is offline. Scheduled cleans fail until it reconnects: seat it on the dock and press power.</ha-alert>
         {%- else -%}
         {%- set adv = state_attr('sensor.rr_vacuum_error', 'advice') or {} -%}
         {%- if code not in ['none', 'unknown', 'unavailable'] %}
         {%- set words = states('sensor.rr_vacuum_error') %}
         {%- if words in ['unknown', 'unavailable'] %}{% set words = code | replace('_', ' ') %}{% endif %}
-        <ha-alert alert-type="error" title="{{ adv.title | default('Mr. Slave has an error') }}">{{ words[:1] | upper }}{{ words[1:] }}. {{ adv.fix | default('') }}</ha-alert>
+        <ha-alert alert-type="error" title="{{ adv.title | default('Miss Slave has an error') }}">{{ words[:1] | upper }}{{ words[1:] }}. {{ adv.fix | default('') }}</ha-alert>
         {% endif %}
         {%- if pause %}
-        <ha-alert alert-type="info" title="Paused to recharge">{{ states('sensor.mr_slave_battery_2') }} % · resumes at 80 % by itself ({{ states('sensor.mr_slave_cleaning_progress_2') }} % of the job done){{ ' · mop run' if mopping else '' }}. This is not the end of the run.</ha-alert>
+        <ha-alert alert-type="info" title="Paused to recharge">{{ states('sensor.miss_slave_battery') }} % · resumes at 80 % by itself ({{ states('sensor.miss_slave_cleaning_progress') }} % of the job done). This is not the end of the run.</ha-alert>
         {%- endif %}
-        - **State:** {% if pause %}Paused to recharge · {{ states('sensor.mr_slave_battery_2') }} % · resumes at 80 %{% else %}{{ st | replace('_', ' ') | capitalize }}{{ (' · since ' ~ hm(vo.last_changed)) if vo else '' }}{% endif %}
-        - **Battery:** {{ states('sensor.mr_slave_battery_2') }} %{{ ' · charging' if is_state('binary_sensor.mr_slave_charging_2', 'on') else '' }}
+        - **State:** {% if pause %}Paused to recharge · {{ states('sensor.miss_slave_battery') }} % · resumes at 80 %{% else %}{{ st | replace('_', ' ') | capitalize }}{{ (' · since ' ~ hm(vo.last_changed)) if vo else '' }}{% endif %}
+        - **Battery:** {{ states('sensor.miss_slave_battery') }} %{{ ' · charging' if is_state('binary_sensor.miss_slave_charging', 'on') else '' }}
         {%- set near = states('input_text.rr_run_near') %}
-        {%- set room = near if near not in ['', 'unknown', 'unavailable'] else states('sensor.mr_slave_current_room_2') %}
+        {%- set room = near if near not in ['', 'unknown', 'unavailable'] else states('sensor.miss_slave_current_room') %}
         - **Room:** {% if pause %}on the dock, recharging mid-job{% elif job and st in ['going_to_wash_the_mop', 'washing_the_mop', 'emptying_the_bin', 'charging'] %}at the dock mid-job ({{ st | replace('_', ' ') }}){% elif job and room not in ['unknown', 'unavailable'] %}near {{ room }} *(robot's own room name)*{% elif v == 'docked' %}on the dock{% else %}not cleaning{% endif %}
         {%- set phase = states('input_text.rr_run_phase') %}
         {%- set po = states.input_text.rr_run_phase %}
         - **{{ 'Run' if job else 'Last run' }}:** {% if phase in ['', 'unknown', 'unavailable'] %}none tracked yet{% else %}{{ phase }}{{ (' · ' ~ hm(po.last_changed)) if po else '' }}{% endif %}
-        {%- set mode = states('select.mr_slave_cleaning_mode') %}
-        - **Mode:** {{ {'vacuum': 'Vacuum only', 'vac_and_mop': 'Vacuum + mop', 'mop': 'Mop only'}.get(mode, mode | replace('_', ' ')) }} *(setting; the robot's own routines don't change it)*
-        {%- if mopping %}
-        - **Mopping:** yes{{ (' · ' ~ washes ~ ' mop wash' ~ ('es' if washes != 1 else '') ~ ' this job') if washes else ' · no wash yet this job' }}
-        {%- endif %}
-        {%- set de = states('sensor.mr_slave_dock_dock_error') %}
+        {%- set mode = states('select.miss_slave_cleaning_mode') %}
+        - **Mode:** {{ {'vacuum': 'Vacuum only', 'vac_and_mop': 'Vacuum + mop', 'mop': 'Mop only'}.get(mode, mode | replace('_', ' ')) }} *(Node-RED sets vacuum before every job)*
+        {%- set de = states('sensor.miss_slave_dock_dock_error') %}
         {%- set act = [] %}
-        {%- if is_state('switch.mr_slave_dock_dust_emptying', 'on') or st == 'emptying_the_bin' %}{% set act = act + ['emptying the bin'] %}{% endif %}
-        {%- if is_state('switch.mr_slave_dock_mop_washing', 'on') or 'wash' in st %}{% set act = act + ['washing the mop'] %}{% endif %}
-        {%- if is_state('binary_sensor.mr_slave_dock_mop_drying', 'on') %}{% set act = act + ['drying the mop, ' ~ ((states('sensor.mr_slave_dock_mop_drying_remaining_time') | float(0)) / 60) | round(0) | int ~ ' min left'] %}{% endif %}
-        - **Dock:** {% if de == 'ok' %}OK{% elif de in ['unknown', 'unavailable'] %}unknown{% else %}⚠️ {{ de | replace('_', ' ') }}{% endif %}{{ (' · ' ~ act | join(', ')) if act else '' }}
-        {%- set cb = states.binary_sensor.mr_slave_dock_clean_water_box %}
-        {%- set wf = states.binary_sensor.mr_slave_water_shortage_2 %}
-        - **Tanks:** clean {{ '⚠️ out or empty' if is_state('binary_sensor.mr_slave_dock_clean_water_box', 'on') else '✅ in' }} · dirty {{ '⚠️ out or full' if is_state('binary_sensor.mr_slave_dock_dirty_water_box', 'on') else '✅ in' }}
-        {%- if wf and wf.state == 'on' %}
-        - **Robot water flag:** {% if cb and cb.last_changed > wf.last_changed %}on but stale: the clean tank was reseated after it rose; it clears at the next mop wash{% else %}⚠️ ran out of clean water ({{ hm(wf.last_changed) }}){% endif %}
-        {%- endif %}
-        {%- set b = states('sensor.mr_slave_last_clean_begin_2') %}
-        {%- set e = states('sensor.mr_slave_last_clean_end_2') %}
+        {%- if is_state('switch.miss_slave_dock_dust_emptying', 'on') or st == 'emptying_the_bin' %}{% set act = act + ['emptying the bin'] %}{% endif %}
+        - **Dock:** {% if de in ['ok', 'water_empty'] %}OK{% elif de in ['unknown', 'unavailable'] %}unknown{% else %}⚠️ {{ de | replace('_', ' ') }}{% endif %}{{ (' · ' ~ act | join(', ')) if act else '' }}
+        {%- set b = states('sensor.miss_slave_last_clean_begin') %}
+        {%- set e = states('sensor.miss_slave_last_clean_end') %}
         {%- if as_timestamp(b, 0) > 0 %}
         - **Last finished job:** {{ hm(b) }} → {{ hm(e) if as_timestamp(e, 0) >= as_timestamp(b, 0) else 'running' }}{% if as_timestamp(e, 0) >= as_timestamp(b, 0) %}{% set m = ((as_timestamp(e) - as_timestamp(b)) / 60) | round(0) | int %} ({{ m // 60 }} h {{ m % 60 }} min){% endif %}
         {%- endif %}
@@ -145,7 +136,7 @@ views:
         target:
           entity_id: input_button.rr_daily_clean
         confirmation:
-          text: "Start the daily clean now (master bedroom, then the 12-room sweep)?"
+          text: "Start the daily clean now (6-room sweep, master bedroom, closet and baths, then Rachel's office)?"
     - type: button
       name: Return to dock
       icon: mdi:home-import-outline
@@ -157,7 +148,7 @@ views:
         target:
           entity_id: input_button.rr_return_dock
         confirmation:
-          text: "Send Mr. Slave home and cancel the rest of the run?"
+          text: "Send Miss Slave home and cancel the rest of the run?"
     - type: button
       name: Live map
       icon: mdi:map
@@ -178,11 +169,10 @@ views:
       grid_options: {columns: 12}
       content: |-
         {%- set rooms = [
-          ('Master Bedroom', 'master_bedroom'), ('Master Bedroom Closet', 'master_bedroom_closet'),
-          ('Master Bathroom', 'master_bathroom'), ('West Bedroom', 'bedroom_1'), ('Bathroom 1', 'bathroom_1'),
-          ("Rachel's Office", 'rachels_office'), ('Hallway', 'hallway'), ('Living Room', 'living_room'),
-          ('Kitchen', 'kitchen'), ('Front Door Entry', 'front_door_entry'), ('Half Bath', 'half_bath'),
-          ('Laundry Room', 'laundry_room'), ('Garage Entrance', 'garage_entrance')] -%}
+          ('Laundry Room', 'laundry_room'), ('Garage Entry', 'garage_entrance'), ('Half Bath', 'half_bath'),
+          ('Kitchen', 'kitchen'), ('Living Room', 'living_room'), ('Hallway', 'hallway'),
+          ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_bedroom_closet'), ('Master Bathroom', 'master_bathroom'),
+          ('Full Bath', 'bathroom_1'), ("Rachel's Office", 'rachels_office')] -%}
         {%- set ns = namespace(old=[], never=[]) -%}
         {%- for name, key in rooms -%}
         {%- set ts = state_attr('input_datetime.rr_last_clean_' ~ key, 'timestamp') | float(0) -%}
@@ -196,155 +186,35 @@ views:
         <ha-alert alert-type="success">Every room cleaned in the last 2 days.</ha-alert>
         {%- endif %}
 
-        Tap a room to send Mr. Slave there now (it asks first). The time is when that room's stage of the daily run **finished**; a cancelled or cut-short run leaves it unchanged.
+        Tap a room to send Miss Slave there now (it asks first; vacuum only). Rooms are in the daily run's order. The time is when that room's stage of the daily run **finished**; a cancelled or cut-short run leaves it unchanged. The living room includes the front door entry.
     - type: tile
-      entity: sensor.rr_room_master_bedroom_cleaned
-      name: Master Bedroom
-      icon: mdi:bed-king
+      entity: sensor.rr_room_laundry_room_cleaned
+      name: Laundry Room
+      icon: mdi:washing-machine
       state_content: [state, at]
       grid_options: {columns: 6}
       tap_action:
         action: perform-action
         perform_action: input_button.press
         target:
-          entity_id: input_button.rr_clean_master_bedroom
+          entity_id: input_button.rr_clean_laundry_room
         confirmation:
-          text: "Send Mr. Slave to clean Master Bedroom now?"
+          text: "Send Miss Slave to clean Laundry Room now?"
       hold_action:
         action: more-info
     - type: tile
-      entity: sensor.rr_room_master_bedroom_closet_cleaned
-      name: Master Bedroom Closet
-      icon: mdi:hanger
+      entity: sensor.rr_room_garage_entrance_cleaned
+      name: Garage Entry
+      icon: mdi:garage-variant
       state_content: [state, at]
       grid_options: {columns: 6}
       tap_action:
         action: perform-action
         perform_action: input_button.press
         target:
-          entity_id: input_button.rr_clean_master_bedroom_closet
+          entity_id: input_button.rr_clean_garage_entrance
         confirmation:
-          text: "Send Mr. Slave to clean Master Bedroom Closet now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_master_bathroom_cleaned
-      name: Master Bathroom
-      icon: mdi:bathtub
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_master_bathroom
-        confirmation:
-          text: "Send Mr. Slave to clean Master Bathroom now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_bedroom_1_cleaned
-      name: West Bedroom
-      icon: mdi:bed
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_bedroom_1
-        confirmation:
-          text: "Send Mr. Slave to clean West Bedroom now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_bathroom_1_cleaned
-      name: Bathroom 1
-      icon: mdi:shower
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_bathroom_1
-        confirmation:
-          text: "Send Mr. Slave to clean Bathroom 1 now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_rachels_office_cleaned
-      name: "Rachel's Office"
-      icon: mdi:desk
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_rachels_office
-        confirmation:
-          text: "Send Mr. Slave to clean Rachel's Office now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_hallway_cleaned
-      name: Hallway
-      icon: mdi:door-open
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_hallway
-        confirmation:
-          text: "Send Mr. Slave to clean Hallway now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_living_room_cleaned
-      name: Living Room
-      icon: mdi:sofa
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_living_room
-        confirmation:
-          text: "Send Mr. Slave to clean Living Room now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_kitchen_cleaned
-      name: Kitchen
-      icon: mdi:silverware-fork-knife
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_kitchen
-        confirmation:
-          text: "Send Mr. Slave to clean Kitchen now?"
-      hold_action:
-        action: more-info
-    - type: tile
-      entity: sensor.rr_room_front_door_entry_cleaned
-      name: Front Door Entry
-      icon: mdi:door
-      state_content: [state, at]
-      grid_options: {columns: 6}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_clean_front_door_entry
-        confirmation:
-          text: "Send Mr. Slave to clean Front Door Entry now?"
+          text: "Send Miss Slave to clean Garage Entry now?"
       hold_action:
         action: more-info
     - type: tile
@@ -359,109 +229,131 @@ views:
         target:
           entity_id: input_button.rr_clean_half_bath
         confirmation:
-          text: "Send Mr. Slave to clean Half Bath now?"
+          text: "Send Miss Slave to clean Half Bath now?"
       hold_action:
         action: more-info
     - type: tile
-      entity: sensor.rr_room_laundry_room_cleaned
-      name: Laundry Room
-      icon: mdi:washing-machine
+      entity: sensor.rr_room_kitchen_cleaned
+      name: Kitchen
+      icon: mdi:silverware-fork-knife
       state_content: [state, at]
       grid_options: {columns: 6}
       tap_action:
         action: perform-action
         perform_action: input_button.press
         target:
-          entity_id: input_button.rr_clean_laundry_room
+          entity_id: input_button.rr_clean_kitchen
         confirmation:
-          text: "Send Mr. Slave to clean Laundry Room now?"
+          text: "Send Miss Slave to clean Kitchen now?"
       hold_action:
         action: more-info
     - type: tile
-      entity: sensor.rr_room_garage_entrance_cleaned
-      name: Garage Entrance
-      icon: mdi:garage-variant
+      entity: sensor.rr_room_living_room_cleaned
+      name: Living Room
+      icon: mdi:sofa
       state_content: [state, at]
       grid_options: {columns: 6}
       tap_action:
         action: perform-action
         perform_action: input_button.press
         target:
-          entity_id: input_button.rr_clean_garage_entrance
+          entity_id: input_button.rr_clean_living_room
         confirmation:
-          text: "Send Mr. Slave to clean Garage Entrance now?"
+          text: "Send Miss Slave to clean Living Room now?"
       hold_action:
         action: more-info
-
-  # 3. Mop run
-  - type: grid
-    cards:
-    - type: heading
-      heading: Mop run
-      icon: mdi:bucket-outline
-    - type: markdown
-      grid_options: {columns: 12}
-      content: |-
-        {%- macro when(ts) -%}{{ ts | timestamp_custom('%a %b %-d %H:%M') }}{%- endmacro -%}
-        {%- macro rel(ts) -%}
-        {%- set d = (ts - now().timestamp()) / 86400 -%}
-        {%- if d | abs < 1 -%}{{ ((d | abs) * 24) | round(0) | int }} h{{ ' ago' if d < 0 else '' }}{%- else -%}{{ (d | abs) | round(0) | int }} d{{ ' ago' if d < 0 else '' }}{%- endif -%}
-        {%- endmacro -%}
-        {%- set phase = states('input_text.rr_run_phase') -%}
-        {%- set st = states('sensor.mr_slave_status_2') -%}
-        {%- set lm = state_attr('input_datetime.rr_last_mop_run', 'timestamp') | float(0) -%}
-        {%- set nm = state_attr('input_datetime.rr_next_mop', 'timestamp') | float(0) -%}
-        {%- set job = is_state('binary_sensor.rr_job_active', 'on') -%}
-        {%- set mopping = is_state('binary_sensor.rr_mopping_now', 'on') or (job and phase.startswith('Mop pass')) -%}
-        {%- set pause = is_state('binary_sensor.rr_recharge_pause', 'on') -%}
-        {%- set washes = states('sensor.rr_job_washes') | int(0) -%}
-        {%- set who = phase if phase.startswith('Mop pass') else "Robot's own mop routine (app or HomeKit)" -%}
-        {%- set wtxt = (washes ~ ' wash' ~ ('es' if washes != 1 else '') ~ ' so far') if washes else 'no wash yet' -%}
-        {%- if mopping and pause -%}
-        <ha-alert alert-type="info" title="Mop run paused to recharge">{{ who }} · {{ states('sensor.mr_slave_battery_2') }} % · resumes at 80 % by itself · {{ wtxt }}.</ha-alert>
-        {%- elif mopping -%}
-        <ha-alert alert-type="info" title="Mopping now">{{ who }} · {{ st | replace('_', ' ') }} · {{ wtxt }}.{{ ' The pass counts as done once all 7 steps have finished.' if phase.startswith('Mop pass') else '' }}</ha-alert>
-        {%- endif %}
-
-        - **Dock now:** {% if 'wash' in st or is_state('switch.mr_slave_dock_mop_washing', 'on') %}washing the mop{{ (' (wash ' ~ washes ~ ' this job)') if washes else '' }}{% elif is_state('binary_sensor.mr_slave_dock_mop_drying', 'on') %}drying the mop, {{ ((states('sensor.mr_slave_dock_mop_drying_remaining_time') | float(0)) / 60) | round(0) | int }} min left{% else %}not washing or drying{% endif %}
-        - **Last mop pass:** {% if lm < 946684800 %}none recorded{% else %}{{ when(lm) }} · {{ rel(lm) }}{% endif %}
-        - **Next mop pass:** {% if nm < 946684800 %}not scheduled{% else %}{{ when(nm) }} · in {{ rel(nm) }}{% endif %}
-        - **Clean tank:** {{ '⚠️ out or empty' if is_state('binary_sensor.mr_slave_dock_clean_water_box', 'on') else '✅ in the dock' }}
-
-        Mop day is **Wednesday** (after the vacuum sweep). If Wednesday's pass was missed, it runs on Thursday or Friday; never within 48 h of the last pass. One clean tank lasts one pass. A pass that fails (tank ran dry, never settled) is **not** stamped and sends "weekly mop did not finish".
     - type: tile
-      entity: select.mr_slave_cleaning_mode
-      name: Cleaning mode
-      grid_options: {columns: 12}
-      features:
-      - type: select-options
-    - type: tile
-      entity: select.mr_slave_mop_intensity_2
-      name: Water flow
+      entity: sensor.rr_room_hallway_cleaned
+      name: Hallway
+      icon: mdi:door-open
+      state_content: [state, at]
       grid_options: {columns: 6}
-    - type: tile
-      entity: select.mr_slave_mop_mode_2
-      name: Mop route
-      grid_options: {columns: 6}
-    - type: button
-      name: Mop all floors
-      icon: mdi:bucket
-      show_state: false
-      grid_options: {columns: 6, rows: 2}
       tap_action:
         action: perform-action
         perform_action: input_button.press
         target:
-          entity_id: input_button.rr_mop_all_floors
+          entity_id: input_button.rr_clean_hallway
         confirmation:
-          text: "Start a full mop pass now? It uses a whole clean tank."
+          text: "Send Miss Slave to clean Hallway now?"
+      hold_action:
+        action: more-info
     - type: tile
-      entity: binary_sensor.mr_slave_dock_mop_drying
-      name: Mop drying
-      icon: mdi:fan
-      grid_options: {columns: 6, rows: 2}
+      entity: sensor.rr_room_master_bedroom_cleaned
+      name: Master Bedroom
+      icon: mdi:bed-king
+      state_content: [state, at]
+      grid_options: {columns: 6}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.rr_clean_master_bedroom
+        confirmation:
+          text: "Send Miss Slave to clean Master Bedroom now?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: sensor.rr_room_master_bedroom_closet_cleaned
+      name: Master Closet
+      icon: mdi:hanger
+      state_content: [state, at]
+      grid_options: {columns: 6}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.rr_clean_master_bedroom_closet
+        confirmation:
+          text: "Send Miss Slave to clean Master Closet now?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: sensor.rr_room_master_bathroom_cleaned
+      name: Master Bathroom
+      icon: mdi:bathtub
+      state_content: [state, at]
+      grid_options: {columns: 6}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.rr_clean_master_bathroom
+        confirmation:
+          text: "Send Miss Slave to clean Master Bathroom now?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: sensor.rr_room_bathroom_1_cleaned
+      name: Full Bath
+      icon: mdi:shower
+      state_content: [state, at]
+      grid_options: {columns: 6}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.rr_clean_bathroom_1
+        confirmation:
+          text: "Send Miss Slave to clean Full Bath now?"
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: sensor.rr_room_rachels_office_cleaned
+      name: "Rachel's Office"
+      icon: mdi:desk
+      state_content: [state, at]
+      grid_options: {columns: 6}
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.rr_clean_rachels_office
+        confirmation:
+          text: "Send Miss Slave to clean Rachel's Office now?"
+      hold_action:
+        action: more-info
 
-  # 4. Alerts
+  # 3. Alerts (Miss Slave; Mr Slave only for a robot error)
   - type: grid
     cards:
     - type: heading
@@ -471,34 +363,27 @@ views:
       grid_options: {columns: 12}
       content: |-
         {%- set ns = namespace(n=0) -%}
-        {%- set v = states('vacuum.mr_slave_2') -%}
-        {%- set st = states('sensor.mr_slave_status_2') -%}
-        {%- set code = states('sensor.mr_slave_vacuum_error_2') -%}
+        {%- set v = states('vacuum.miss_slave') -%}
+        {%- set st = states('sensor.miss_slave_status') -%}
+        {%- set code = states('sensor.miss_slave_vacuum_error') -%}
         {%- set adv = state_attr('sensor.rr_vacuum_error', 'advice') or {} -%}
         {%- if v in ['unavailable', 'unknown'] %}{% set ns.n = ns.n + 1 %}
-        <ha-alert alert-type="error" title="Offline">Mr. Slave is unreachable. Put it on the dock and press power.</ha-alert>
+        <ha-alert alert-type="error" title="Offline">Miss Slave is unreachable. Put it on the dock and press power.</ha-alert>
         {%- endif %}
         {%- if code not in ['none', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
         {%- set w = states('sensor.rr_vacuum_error') %}
         {%- if w in ['unknown', 'unavailable'] %}{% set w = code | replace('_', ' ') %}{% endif %}
-        <ha-alert alert-type="error" title="{{ adv.title | default('Mr. Slave has an error') }}">{{ w[:1] | upper }}{{ w[1:] }}.</ha-alert>
-        {%- elif st in ['charger_disconnected', 'idle', 'paused', 'charging_problem'] and not is_state('binary_sensor.mr_slave_cleaning_2', 'on') %}{% set ns.n = ns.n + 1 %}
+        <ha-alert alert-type="error" title="{{ adv.title | default('Miss Slave has an error') }}">{{ w[:1] | upper }}{{ w[1:] }}.</ha-alert>
+        {%- elif st in ['charger_disconnected', 'idle', 'paused', 'charging_problem'] and not is_state('binary_sensor.miss_slave_cleaning', 'on') %}{% set ns.n = ns.n + 1 %}
         <ha-alert alert-type="warning" title="Off the charger">Status {{ st | replace('_', ' ') }}. It powers off after ~12 h off the dock.</ha-alert>
         {%- endif %}
-        {%- set de = states('sensor.mr_slave_dock_dock_error') %}
-        {%- if de not in ['ok', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
+        {%- set de = states('sensor.miss_slave_dock_dock_error') %}
+        {%- if de not in ['ok', 'water_empty', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
         <ha-alert alert-type="error" title="Dock error">{{ de | replace('_', ' ') | capitalize }}.</ha-alert>
         {%- endif %}
-        {%- if is_state('binary_sensor.mr_slave_dock_clean_water_box', 'on') %}{% set ns.n = ns.n + 1 %}
-        <ha-alert alert-type="warning" title="Clean-water tank">Out of the dock or empty.</ha-alert>
-        {%- endif %}
-        {%- if is_state('binary_sensor.mr_slave_dock_dirty_water_box', 'on') %}{% set ns.n = ns.n + 1 %}
-        <ha-alert alert-type="warning" title="Dirty-water tank">Out of the dock or full.</ha-alert>
-        {%- endif %}
-        {%- set cb = states.binary_sensor.mr_slave_dock_clean_water_box %}
-        {%- set wf = states.binary_sensor.mr_slave_water_shortage_2 %}
-        {%- if wf and wf.state == 'on' and not (cb and cb.last_changed > wf.last_changed) %}{% set ns.n = ns.n + 1 %}
-        <ha-alert alert-type="warning" title="Ran out of water">The robot reported a water shortage at {{ as_timestamp(wf.last_changed) | timestamp_custom('%a %H:%M') }}. Refill the clean tank.</ha-alert>
+        {%- set mr = states('sensor.mr_slave_vacuum_error_2') %}
+        {%- if mr not in ['none', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
+        <ha-alert alert-type="error" title="Mr. Slave has an error">{{ mr | replace('_', ' ') | capitalize }}.</ha-alert>
         {%- endif %}
         {%- set phase = states('input_text.rr_run_phase') %}
         {%- set po = states.input_text.rr_run_phase %}
@@ -506,13 +391,9 @@ views:
               and (now() - po.last_changed).total_seconds() < 86400 %}{% set ns.n = ns.n + 1 %}
         <ha-alert alert-type="info" title="Last run did not finish">{{ phase }} ({{ as_timestamp(po.last_changed) | timestamp_custom('%a %H:%M') }}).</ha-alert>
         {%- endif %}
-        {%- set ts = state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0) %}
-        {%- if now().timestamp() - ts > 7 * 86400 %}{% set ns.n = ns.n + 1 %}
-        <ha-alert alert-type="warning" title="Tank swap due">{{ 'No swap recorded yet.' if ts < 946684800 else 'Last swap ' ~ ((now().timestamp() - ts) / 86400) | round(0) | int ~ ' days ago.' }} Swap in the spare pair; it logs itself once both tanks are back in the dock (or tap Tanks swapped).</ha-alert>
-        {%- endif %}
-        {%- set parts = [('Main brush', 'sensor.mr_slave_main_brush_time_left_2', 3600), ('Side brush', 'sensor.mr_slave_side_brush_time_left_2', 3600),
-                         ('Filter', 'sensor.mr_slave_filter_time_left_2', 3600), ('Sensors', 'sensor.mr_slave_sensor_time_left_2', 3600),
-                         ('Dock strainer', 'sensor.mr_slave_dock_strainer_time_left', 1)] %}
+        {%- set parts = [('Main brush', 'sensor.miss_slave_main_brush_time_left', 1), ('Side brush', 'sensor.miss_slave_side_brush_time_left', 1),
+                         ('Filter', 'sensor.miss_slave_filter_time_left', 1), ('Sensors', 'sensor.miss_slave_sensor_time_left', 1),
+                         ('Dock strainer', 'sensor.miss_slave_dock_strainer_time_left', 1)] %}
         {%- for name, ent, div in parts %}
         {%- set h = states(ent) | float(-1) / div %}
         {%- if 0 <= h < 10 %}{% set ns.n = ns.n + 1 %}
@@ -528,18 +409,15 @@ views:
       grid_options: {columns: 12}
       target:
         entity_id:
+        - sensor.miss_slave_vacuum_error
+        - sensor.miss_slave_dock_dock_error
         - sensor.mr_slave_vacuum_error_2
-        - sensor.mr_slave_dock_dock_error
         - automation.roborock_stuck_or_error_alert
         - automation.roborock_dock_error_alert
         - automation.roborock_off_the_charger_alert
-        - automation.roborock_clean_water_tank_empty
         - automation.roborock_job_unfinished_before_do_not_disturb
-        - automation.roborock_weekly_water_tank_swap_reminder
-        - automation.roborock_tanks_back_in_the_dock_confirm_swap
-        - automation.roborock_record_water_tank_swap
 
-  # 5. Maintenance (chores live in Vikunja project 6; there are no rr_maint_*
+  # 4. Maintenance (chores live in Vikunja project 6; there are no rr_maint_*
   # helpers since 2026-09-21)
   - type: grid
     cards:
@@ -561,36 +439,16 @@ views:
         - {% if due is none or due.year < 2000 %}**{{ t.t }}** · no due date{% else %}{{ '⚠️ ' if due < now() else '' }}**{{ t.t }}** · due {{ as_timestamp(due) | timestamp_custom('%a %b %-d') }}{% endif %}
         {%- endfor %}
         {% endif %}
-        Completing a chore in Tasks resets the matching counter; water refills complete themselves when the dock tank comes back.
+        Completing a chore in Tasks resets the matching counter on that robot (Miss Slave: sensors, filter, dock strainer, side brush, main brush; Mr Slave: brushes, strainer, sensors, filter). "Change the bag" has no counter.
 
-        **Parts left**
+        **Parts left** (Miss Slave)
 
         | Part | Hours left |
         |:--|--:|
-        {%- for name, ent, div in [('Main brush', 'sensor.mr_slave_main_brush_time_left_2', 3600), ('Side brush', 'sensor.mr_slave_side_brush_time_left_2', 3600), ('Filter', 'sensor.mr_slave_filter_time_left_2', 3600), ('Sensors (wipe)', 'sensor.mr_slave_sensor_time_left_2', 3600), ('Dock strainer', 'sensor.mr_slave_dock_strainer_time_left', 1)] %}
+        {%- for name, ent, div in [('Main brush', 'sensor.miss_slave_main_brush_time_left', 1), ('Side brush', 'sensor.miss_slave_side_brush_time_left', 1), ('Filter', 'sensor.miss_slave_filter_time_left', 1), ('Sensors (wipe)', 'sensor.miss_slave_sensor_time_left', 1), ('Dock strainer', 'sensor.miss_slave_dock_strainer_time_left', 1)] %}
         {%- set h = states(ent) | float(-1) / div %}
         | {{ name }} | {% if h < 0 %}unknown{% else %}{{ '⚠️ ' if h < 10 else '' }}{{ h | round(0) | int }} h{% endif %} |
         {%- endfor %}
-
-        **Water tanks:** swap in the spare pair weekly. The swap logs itself when both tanks go back in the dock within 35 min; the button is the fallback.
-        {%- set ts = state_attr('input_datetime.rr_last_tank_swap', 'timestamp') | float(0) %}
-        {% if ts < 946684800 %}No swap recorded yet.{% else %}Last swapped {{ ts | timestamp_custom('%a %b %-d') }} ({{ ((now().timestamp() - ts) / 86400) | round(0) | int }} d ago){{ ' · ⚠️ overdue' if now().timestamp() - ts > 7 * 86400 else '' }}.{% endif %}
-    - type: button
-      name: Tanks swapped
-      icon: mdi:cup-water
-      show_state: false
-      grid_options: {columns: 6, rows: 2}
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.rr_tanks_swapped
-        confirmation:
-          text: "Record the weekly water-tank swap now?"
-    - type: tile
-      entity: sensor.rr_tank_swap_age
-      name: Days since swap
-      grid_options: {columns: 6, rows: 2}
 
 - title: Map
   path: map
@@ -604,155 +462,139 @@ views:
   - type: vertical-stack
     cards:
     - type: custom:xiaomi-vacuum-map-card
-      entity: vacuum.mr_slave_2
+      entity: vacuum.miss_slave
       vacuum_platform: Roborock
       title: ''
       map_source:
-        # Kodiak render from the roborock-map sidecar (packages/roborock.yaml).
-        # Same 1728x1568 geometry as image.mr_slave_main_floor_2, so the
-        # calibration points below are unchanged. Roll back = point this at
-        # image.mr_slave_main_floor_2 again.
+        # Kodiak render of Miss Slave's map from the roborock-map sidecar
+        # (packages/roborock.yaml; same 1204x1308 geometry as
+        # image.miss_slave_map_0). Calibration = the map parser's own
+        # calibration points: px = 1164 + (x - 25500) * 0.08,
+        # py = 356 - (y - 25500) * 0.08 (scale 4). Roll back the sidecar =
+        # point this at image.miss_slave_map_0.
         camera: image.mr_slave_map_kodiak
       calibration_source:
         calibration_points:
         - vacuum:
-            x: 12225
-            y: 17250
+            x: 15000
+            y: 20000
           map:
-            x: 350
-            y: 1224
+            x: 324
+            y: 796
         - vacuum:
-            x: 22675
-            y: 20450
+            x: 25000
+            y: 20000
           map:
-            x: 1186
-            y: 968
+            x: 1124
+            y: 796
         - vacuum:
-            x: 16425
-            y: 27950
+            x: 15000
+            y: 28000
           map:
-            x: 686
-            y: 368
+            x: 324
+            y: 156
       map_modes:
       - template: vacuum_clean_segment
         predefined_selections:
         - id: 1
           label:
             text: "1"
-            x: 12225
-            y: 17250
+            x: 15150
+            y: 16800
           icon:
             name: mdi:robot-vacuum
-            x: 12225
-            y: 17250
+            x: 15150
+            y: 16800
         - id: 2
           label:
             text: "2"
-            x: 13350
-            y: 20950
+            x: 12400
+            y: 17975
           icon:
             name: mdi:robot-vacuum
-            x: 13350
-            y: 20950
+            x: 12400
+            y: 17975
         - id: 3
           label:
             text: "3"
-            x: 13025
-            y: 27350
+            x: 21150
+            y: 22800
           icon:
             name: mdi:robot-vacuum
-            x: 13025
-            y: 27350
+            x: 21150
+            y: 22800
         - id: 4
           label:
             text: "4"
-            x: 14650
-            y: 17200
+            x: 12450
+            y: 22650
           icon:
             name: mdi:robot-vacuum
-            x: 14650
-            y: 17200
+            x: 12450
+            y: 22650
         - id: 5
           label:
             text: "5"
-            x: 13100
-            y: 24300
+            x: 14850
+            y: 23950
           icon:
             name: mdi:robot-vacuum
-            x: 13100
-            y: 24300
-        - id: 6
-          label:
-            text: "6"
-            x: 22650
-            y: 25250
-          icon:
-            name: mdi:robot-vacuum
-            x: 22650
-            y: 25250
+            x: 14850
+            y: 23950
         - id: 7
           label:
             text: "7"
-            x: 20525
-            y: 25300
+            x: 19200
+            y: 26025
           icon:
             name: mdi:robot-vacuum
-            x: 20525
-            y: 25300
+            x: 19200
+            y: 26025
         - id: 8
           label:
             text: "8"
-            x: 25125
-            y: 25775
+            x: 16550
+            y: 28750
           icon:
             name: mdi:robot-vacuum
-            x: 25125
-            y: 25775
+            x: 16550
+            y: 28750
         - id: 9
           label:
             text: "9"
-            x: 16425
-            y: 27950
+            x: 12675
+            y: 24425
           icon:
             name: mdi:robot-vacuum
-            x: 16425
-            y: 27950
+            x: 12675
+            y: 24425
         - id: 10
           label:
             text: "10"
-            x: 14775
-            y: 24825
+            x: 23375
+            y: 24750
           icon:
             name: mdi:robot-vacuum
-            x: 14775
-            y: 24825
+            x: 23375
+            y: 24750
         - id: 11
           label:
             text: "11"
-            x: 18125
-            y: 25300
+            x: 20500
+            y: 25250
           icon:
             name: mdi:robot-vacuum
-            x: 18125
-            y: 25300
+            x: 20500
+            y: 25250
         - id: 12
           label:
             text: "12"
-            x: 17650
-            y: 21725
+            x: 24700
+            y: 25475
           icon:
             name: mdi:robot-vacuum
-            x: 17650
-            y: 21725
-        - id: 13
-          label:
-            text: "13"
-            x: 22675
-            y: 20450
-          icon:
-            name: mdi:robot-vacuum
-            x: 22675
-            y: 20450
+            x: 24700
+            y: 25475
       - template: vacuum_clean_zone
       - template: vacuum_goto
     # Room key: the ONE place the number -> name mapping is written down.
@@ -761,22 +603,20 @@ views:
     - type: markdown
       content: |-
         ### Key
-        Tap a number to select that room, then start from the card. Robot app names are not confirmed yet (**?**).
+        Tap a number to select that room, then start from the card (the card does not set vacuum mode: the room buttons on the main tab do).
 
-        | # | Dashboard name | Robot app name | Notes |
-        |--:|---|---|---|
-        | 1 | Master Bedroom Closet | ? | |
-        | 2 | Master Bedroom | ? | |
-        | 3 | West Bedroom | ? | robot app name still ? |
-        | 4 | Master Bathroom | ? | |
-        | 5 | Bathroom 1 | ? | |
-        | 6 | Garage Entrance | ? | |
-        | 7 | Half Bath | ? | |
-        | 8 | Laundry Room | ? | dock drawn at its right edge |
-        | 9 | Rachel's Office | ? | |
-        | 10 | Hallway | ? | |
-        | 11 | Front Door Entry | ? | |
-        | 12 | Living Room | ? | |
-        | 13 | Kitchen | ? | |
+        | # | Dashboard name | Run order | Notes |
+        |--:|---|--:|---|
+        | 1 | Master Bathroom | 9 |  |
+        | 2 | Master Closet | 8 |  |
+        | 3 | Kitchen | 4 |  |
+        | 4 | Master Bedroom | 7 | daily run: two zones (west, east), bin emptied between |
+        | 5 | Hallway | 6 |  |
+        | 7 | Living Room | 5 | includes the front door entry |
+        | 8 | Rachel's Office | 11 | daily run: own job, last |
+        | 9 | Full Bath | 10 |  |
+        | 10 | Garage Entry | 2 |  |
+        | 11 | Half Bath | 3 |  |
+        | 12 | Laundry Room | 1 | dock; run starts here |
 
-        Robot = white circle, dock = teal half-disc, path = thin light-blue line (see docs: Map tab, path colour).
+        No room 6 on this map. Robot = white circle, dock = teal half-disc, path = thin light-blue line (see docs: Map tab, path colour).

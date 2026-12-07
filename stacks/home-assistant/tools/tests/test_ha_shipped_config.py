@@ -3,8 +3,10 @@
 pre_deploy copies with `cp -f` and never deletes, so a stray copy or a retired file in
 the repo would stay live on the host. Retired here: the per-exercise ex_* helpers and
 script.workout_mark_done (2026-11-06, wger won the tracking pilot) and the whole treadmill
-integration (2026-11-08: tm_* helpers, sensor.treadmill_*, the Treadmill dashboard), and
-the P1S AMS humidity adapter and its desiccant-alert limits (2026-11-30: EIBOS heater lid).
+integration (2026-11-08: tm_* helpers, sensor.treadmill_*, the Treadmill dashboard),
+the P1S AMS humidity adapter and its desiccant-alert limits (2026-11-30: EIBOS heater lid),
+and the Roborock mop day (2026-12-06: Miss Slave took the main floor, vacuum only; the
+mop/tank helpers, the water-empty alert, Spare Bedroom 1 and Front Door Entry rooms).
 """
 import re
 from pathlib import Path
@@ -17,6 +19,9 @@ RETIRED = re.compile(
     r"\b(input_number|input_datetime)\.ex_|workout_mark_done"
     r"|\b\w+\.tm_\w+|\bsensor\.treadmill_\w+|treadmill-workouts"
     r"|\bp1s_ams_humidity"
+    r"|\brr_mop_all_floors|\brr_tanks_swapped|\brr_\w*tank\w*|\brr_last_mop_run|\brr_next_mop"
+    r"|\brr_mopping_now|\brr_job_washes|\brr_water_empty|\bwater_shortage"
+    r"|\brr_\w*bedroom_1\b|\brr_\w*front_door_entry"
 )
 
 
@@ -43,6 +48,17 @@ def test_no_hex_or_brand_entity_ids():
     hits = [f"{p.name}: {m.group(0)}" for d in (DASH, PKG) for p in d.rglob("*.yaml")
             for m in LEGACY_NAMES.finditer(p.read_text(encoding="utf-8"))]
     assert hits == []
+
+
+def test_main_floor_vacuum_is_miss_slave():
+    """2026-12-06: Miss Slave cleans the main floor. Mr Slave may only appear in
+    the two-robot stuck alert (his error + battery) and the Roborock dashboard's
+    Mr Slave error line; image.mr_slave_map_kodiak is the template image's
+    registered id (unique_id rr_map_kodiak)."""
+    allowed = {"sensor.mr_slave_vacuum_error_2", "sensor.mr_slave_battery_2", "image.mr_slave_map_kodiak"}
+    hits = {f"{p.name}: {m}" for d in (DASH, PKG) for p in d.rglob("*.yaml")
+            for m in re.findall(r"\b[a-z_]+\.mr_slave\w*", p.read_text(encoding="utf-8")) if m not in allowed}
+    assert hits == set()
 
 
 # Dashboard standard (docs/reference/ha-dashboards.md): style B cards only, never card-mod.

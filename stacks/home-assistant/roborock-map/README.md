@@ -1,9 +1,11 @@
 # roborock-map
 
-Recolours Home Assistant's Roborock map (`image.mr_slave_main_floor_2`) into
-the Kodiak palette, keeps the cleaning path visible, and masks the glass-door
-LiDAR spill below the kitchen. Same image size and pixel geometry as the
-source, so the map card's calibration points do not change.
+Recolours Home Assistant's Roborock map (Miss Slave's `image.miss_slave_map_0`,
+the main floor since 2026-12-06; it was Mr Slave's `image.mr_slave_main_floor_2`)
+into the Kodiak palette, keeps the cleaning path visible, and masks the glass
+deck-door LiDAR spill below the kitchen. Same image size
+and pixel geometry as the source (1204x1308 for Miss Slave's map), so the map
+card's calibration points are the parser's own.
 
 Service docs: `docs/services/home-assistant.md` → *Map renderer*.
 
@@ -17,7 +19,8 @@ Service docs: `docs/services/home-assistant.md` → *Map renderer*.
    anti-aliasing, so every pixel is one exact palette colour (stray colours
    within 48 RGBA units are snapped to the nearest palette entry first).
 3. Rooms are identified by a seed pixel each plus a flood fill on the native
-   grid (image / 4), because two pairs of rooms share a parser colour.
+   grid (image / 4), because room pairs share a parser colour (2/12, 8/13,
+   10/15; on Miss Slave's map the closet (2) and the laundry room (12) do).
    Carpet stipple takes a lighter tint of the room under it.
 4. `mask.polygons` are cleared to transparent; `mask.seal` lines are drawn in
    wall colour to close the outline.
@@ -56,16 +59,19 @@ visible on every room.
 
 ## Config (`config.json`)
 
-- `rooms.<id>.seed` — an image pixel inside the room (here: the card's tap
-  bubble positions). `fill` — the room colour.
+- `rooms.<id>.seed` — an image pixel inside the room, on a native 4x4 cell of
+  the room's own parser colour (picked as the deepest point of each room on
+  the 2026-12-06 map). `fill` — the room colour. Ids are Miss Slave's
+  segments: 1-5, 7-12 (no 6).
 - `colors` — `path`, `wall`, `robot`, `robot_outline`, `charger`, `obstacle`,
   `room_fallback` (room-coloured pixels no seed claims), `carpet_tint`,
   `carpet_mix`.
 - `mask.polygons` — lists of `[x, y]` image pixels, cleared to transparent.
-  Current polygon: the spill below the kitchen, from the living-room bottom
-  wall line (y 1150) down to y 1350, x 930–1300.
-- `mask.seal` — `[x1, y1, x2, y2, width]` lines in wall colour (y 1147,
-  x 1040–1222: the patio-door line).
+  Current polygon: the glass deck-door spill below the kitchen on Miss
+  Slave's map, x 884-964, y 912-968 (the kitchen fill leaked through a gap in
+  the bottom wall).
+- `mask.seal` — `[x1, y1, x2, y2, width]` lines in wall colour: one line
+  across that gap (y 908, x 880-936, 8 px) to close the kitchen outline.
 
 A change is a number edit + PR + deploy (the image is rebuilt). Preview:
 
@@ -79,7 +85,7 @@ python render.py saved-ha-map.png preview.png --bg '#1b1a18'
 |---|---|---|
 | `HA_TOKEN` | — | long-lived HA token, from `/opt/kdk-lab/home-assistant/roborock-map.env` |
 | `HA_URL` | `http://host.docker.internal:8123` | |
-| `SOURCE_ENTITY` | `image.mr_slave_main_floor_2` | |
+| `SOURCE_ENTITY` | `image.miss_slave_map_0` | |
 | `CACHE_SECONDS` | `20` | |
 | `PORT` / `BIND` | `8125` / `0.0.0.0` | published on 127.0.0.1 only |
 

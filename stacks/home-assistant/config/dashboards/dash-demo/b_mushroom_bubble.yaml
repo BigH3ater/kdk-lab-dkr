@@ -44,23 +44,12 @@ sections:
       icon: mdi:home-thermometer
       content_info: state
     - type: entity
-      entity: vacuum.mr_slave_2
+      entity: vacuum.miss_slave
       icon: mdi:robot-vacuum
       content_info: state
       tap_action:
         action: navigate
         navigation_path: /roborock-vac
-    # alert chip: only while the dock's clean-water tank is empty
-    - type: conditional
-      conditions:
-      - condition: state
-        entity: binary_sensor.mr_slave_water_shortage_2
-        state: "on"
-      chip:
-        type: template
-        icon: mdi:water-off
-        icon_color: amber
-        content: Vacuum water empty
     - type: conditional
       conditions:
       - condition: state
@@ -116,11 +105,11 @@ sections:
     hvac_modes: [heat, cool, heat_cool, "off"]
     grid_options: {columns: 12}
   - type: custom:mushroom-template-card
-    entity: vacuum.mr_slave_2
-    primary: Mr. Slave
-    secondary: "{{ states(entity) | title }} · {{ states('sensor.mr_slave_battery_2') }}%"
+    entity: vacuum.miss_slave
+    primary: Miss Slave
+    secondary: "{{ states(entity) | title }} · {{ states('sensor.miss_slave_battery') }}%"
     icon: mdi:robot-vacuum
-    color: "{{ 'amber' if is_state('binary_sensor.mr_slave_water_shortage_2', 'on') else 'primary' }}"
+    color: "{{ 'amber' if states('sensor.miss_slave_vacuum_error') not in ['none', 'unknown', 'unavailable'] else 'primary' }}"
     grid_options: {columns: 12}
     tap_action:
       action: more-info

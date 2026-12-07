@@ -26,11 +26,6 @@ header:
 # Status strip that is ALWAYS visible: alert badges go green (clear_color) when fine.
 badges:
 - type: alert
-  entity: binary_sensor.mr_slave_water_shortage_2
-  name: Vacuum water
-  alert_color: amber
-  clear_color: green
-- type: alert
   entity: binary_sensor.p1s_smoke
   name: Printer smoke
   alert_color: red
@@ -98,8 +93,8 @@ sections:
     show_empty: false
     grid_options: {columns: 12}
     content: |-
-      {%- if is_state('binary_sensor.mr_slave_water_shortage_2', 'on') %}
-      <ha-alert alert-type="warning">Vacuum dock: clean-water tank is empty.</ha-alert>
+      {%- if states('sensor.miss_slave_vacuum_error') not in ['none', 'unknown', 'unavailable'] %}
+      <ha-alert alert-type="warning">Vacuum: {{ states('sensor.miss_slave_vacuum_error') | replace('_', ' ') }}.</ha-alert>
       {%- endif %}
       {%- if is_state('binary_sensor.p1s_smoke', 'on') %}
       <ha-alert alert-type="error">Printer: smoke detected.</ha-alert>
@@ -111,20 +106,19 @@ sections:
   - type: conditional
     conditions:
     - condition: state
-      entity: binary_sensor.mr_slave_water_shortage_2
+      entity: binary_sensor.p1s_smoke
       state: "on"
     card:
       type: tile
-      entity: binary_sensor.mr_slave_water_shortage_2
-      name: Refill the vacuum dock
-      icon: mdi:water-off
-      color: amber
+      entity: binary_sensor.p1s_smoke
+      name: Printer smoke
+      icon: mdi:smoke-detector-alert
+      color: red
       grid_options: {columns: 12}
   # 4. home summary
   - type: home-summary
     summary: alerts
     alert_entities:
-    - entity: binary_sensor.mr_slave_water_shortage_2
     - entity: binary_sensor.p1s_smoke
     - entity: binary_sensor.p1s_hms_serious
     - entity: input_boolean.p1s_panda_tripped

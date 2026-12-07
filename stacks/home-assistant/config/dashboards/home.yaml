@@ -15,7 +15,7 @@ views:
     entity: sensor.living_room_thermostat_humidity
     name: Humidity
   - type: entity
-    entity: vacuum.mr_slave_2
+    entity: vacuum.miss_slave
     name: Vacuum
   - type: entity
     entity: sensor.kitchen_dishwasher_operation_state
@@ -203,15 +203,6 @@ views:
       features:
       - type: cover-open-close
       - type: cover-position
-    - type: button
-      name: Vacuum West Bedroom
-      icon: mdi:robot-vacuum
-      show_state: false
-      tap_action:
-        action: call-service
-        service: input_button.press
-        target:
-          entity_id: input_button.rr_clean_bedroom_1
 
   - type: grid
     cards:
@@ -294,8 +285,8 @@ views:
         action: navigate
         navigation_path: /roborock-vac
     - type: tile
-      entity: vacuum.mr_slave_2
-      name: Mr. Slave
+      entity: vacuum.miss_slave
+      name: Miss Slave
       features:
       - type: vacuum-commands
         commands:
@@ -307,11 +298,11 @@ views:
       features:
       - type: toggle
     - type: tile
-      entity: sensor.mr_slave_battery_2
+      entity: sensor.miss_slave_battery
       name: Battery
     - type: tile
-      entity: binary_sensor.mr_slave_water_shortage_2
-      name: Clean Water Empty?
+      entity: sensor.rr_vacuum_error
+      name: Error
     - type: button
       name: Map & Schedule
       icon: mdi:robot-vacuum-variant
@@ -324,7 +315,7 @@ views:
       heading_style: subtitle
       icon: mdi:vacuum
     - type: button
-      name: Bathroom 1
+      name: Full Bath
       icon: mdi:robot-vacuum
       show_state: false
       tap_action:
@@ -368,15 +359,6 @@ views:
         service: input_button.press
         target:
           entity_id: input_button.rr_clean_hallway
-    - type: button
-      name: Front Door Entry
-      icon: mdi:robot-vacuum
-      show_state: false
-      tap_action:
-        action: call-service
-        service: input_button.press
-        target:
-          entity_id: input_button.rr_clean_front_door_entry
     - type: button
       name: Cancel / Return to Dock
       icon: mdi:stop-circle-outline
