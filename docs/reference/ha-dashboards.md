@@ -18,8 +18,9 @@ Names, areas, floors and labels are the ones applied on 2026-12-06
 `stacks/home-assistant/tools/registry_plan.json`). When this page and a dashboard
 disagree, the dashboard is wrong.
 
-Steps 5 to 7 build on this page: 5 rebuild Home, 6 rebuild Roborock, 7 retire the
-Homelab dashboard and the empty storage Map dashboard.
+Steps 5 to 7 build on this page: 5 rebuild Home, 6 move the vacuum UI into Home
+(done 2026-12-07), 7 retire `/roborock-vac`, the Homelab dashboard and the empty
+storage Map dashboard.
 
 ## 1. One dashboard, one tab order
 
@@ -32,7 +33,7 @@ keep the url path.
 | 1 | Main | `main` | per-floor sections view, Main rooms (§2, §3) |
 | 2 | Basement | `basement` | per-floor sections view, Basement rooms |
 | 3 | Systems | `systems` | Water, Air, Energy sections, label-driven (§5) |
-| 4 | Vacuums | `vacuums` | placeholder (§6) |
+| 4 | Vacuums | `vacuums` | the vacuum page: robots, rooms, alerts, maintenance (§6); the map is its subview `vacuum-map` |
 | 5 | Printer | `printer` | the existing 3D Printer view, as-is until the owner reworks that dashboard (§6) |
 | 6 | Phone (icon only, `mdi:cellphone`) | `phone` | the phone page (§4) |
 
@@ -45,8 +46,10 @@ keep the url path.
   deployed. Not built yet; the design notes in §4 stay for that PR.
 
 Tabs 1 to 4 have **no `icon:`**: the frontend shows a view with an icon as icon only
-(`hui-root.ts`), and these tabs should read as words. Every view except Printer (owned
-by the printer session, §6) sets `type: sections` and `theme: Bernese`
+(`hui-root.ts`), and these tabs should read as words. Every tab except Printer (owned
+by the printer session, §6) sets `type: sections` and `theme: Bernese`. The one hidden
+view is `vacuum-map` (`subview: true`, `back_path: /home-controls/vacuums`, `type:
+panel` for the full-width map card, `theme: Bernese`), listed after Vacuums
 (`config/themes/bernese.yaml`; Kodiak stays the backend default). Split the file with
 `!include` the way `dash-demo.yaml` does; `pre_deploy` copies the whole
 `config/dashboards/` tree.
@@ -59,6 +62,7 @@ views:
 - !include home/basement.yaml
 - !include home/systems.yaml
 - !include home/vacuums.yaml
+- !include home/vacuum-map.yaml   # subview of Vacuums
 - !include home/printer.yaml
 - !include home/phone.yaml
 ```
@@ -84,7 +88,7 @@ shows house devices only; homelab telemetry (UPS, Pi, iDRAC) belongs in Grafana.
 - **Heading**: native `heading` card (the only card that carries badges inside a section): room name, the area
   icon from the registry, badges for temperature, humidity and alerts. Alert badges carry
   a `visibility` condition so they appear only while true.
-- **Card order**: lights → shades → climate/fan → media → vacuum.
+- **Card order**: lights → shades → climate/fan → media. No vacuum cards: room cleans live on the Vacuums tab (§6).
 - **Sizes**: on/off tiles half width, one row (`grid_options: {columns: 6}`); cards with
   a slider, position control or graph full width (`columns: 12`).
 - **Sensors are badges**, not cards: temperature, humidity, battery, leak, door.
@@ -169,9 +173,10 @@ Media: Apple TVs and HomePods stay off dashboards until the HA voice pilot (owne
 **Phone page** (`path: phone`). Top: a `mushroom-chips-card` for weather, inside
 temperature and alert chips (conditional, only while on). Then one Bubble button per
 room in §2 phone order, then one pop-up per room holding that room's §3 cards in the
-same order. The `horizontal-buttons-stack` must be the **last card of the view**.
-Pop-up hash = area id with `-` for `_` (`#living-room`, `#master-bedroom`). Pop-ups do not
-show in the visual editor: edit them in YAML.
+same order, then the Vacuum pop-up (`#vacuum`, §6; footer entry only). The
+`horizontal-buttons-stack` must be the **last card of the view**. Room pop-up hash =
+area id with `-` for `_` (`#living-room`, `#master-bedroom`). Pop-ups do not show in the
+visual editor: edit them in YAML.
 
 ```yaml
 - type: custom:bubble-card
@@ -273,20 +278,50 @@ source (the target expands label → devices → their entities; config and diag
 entities show only when labelled directly); confirm on the live Systems tab before
 relying on device labels.
 
-## 6. Owned elsewhere: vacuums and the printer
+## 6. Vacuums, and the printer (owned elsewhere)
 
-- **Vacuums**: placeholder only. The owner is adding a new robot; vacuum controls (the
-  Vacuums tab, the room-section vacuum slot, the phone pop-up vacuum button, the kiosk
-  vacuum tile, Roborock entity names) are designed by a separate session **after** this
-  standard, then step 6 rebuilds Roborock. Until then the tab links to
-  `/roborock-vac` and room sections carry no vacuum cards. The vacuum cards Home already
-  had (the old Vacuum section and the per-room clean buttons) stay on the tab unchanged
-  until the vacuum session replaces them. Vacuum ids
-  (`vacuum.*`, `input_button.rr_*`, `binary_sensor.mr_slave_*`) were out of scope of the
-  2026-12 rename and do not yet meet §7.
-- **Printer**: Bambu (`/printer-bambu`, `dashboards/bambu.yaml`) and the 3D Printer view
-  belong to the printer session. The Printer tab holds the existing view as-is until
-  the owner reworks that dashboard (no extra Bambu link card); do not restyle either, and `p1s_*` ids keep their names.
+**Vacuums** (built in step 6, owner decisions 2026-12-07). The vacuum UI lives on Home;
+`/roborock-vac` stays registered until step 7 retires it, and nothing on Home links to
+it. Logic stays in `config/packages/roborock.yaml` and Node-RED; the dashboards only
+read it. Vacuum controls live on the Vacuums tab and the phone pop-up only: room
+sections (§3) carry no vacuum cards.
+
+Vacuums tab (`home/vacuums.yaml`), style B, Bernese, `max_columns: 3`, sections in order:
+
+| Section | Content |
+|---|---|
+| Miss Slave | chip row on top (battery, next clean `input_datetime.rr_next_run`, "Schedules paused" only while `input_boolean.rr_schedules_paused` is on); `mushroom-vacuum-card` (start/pause, stop, dock, locate); a Run card (State + since, Battery + charging, Room, Run phase, Dock + bin emptying, Last finished job); battery; progress while `binary_sensor.rr_job_active` is on, dock state otherwise; Daily clean and Return to dock (both ask first); Pause schedules toggle; Live map link to `/home-controls/vacuum-map` |
+| Mr Slave (inside the same section, subtitle heading) | hand-run, no schedule: status (vacuum card without commands), battery, error, Start (asks first), Dock |
+| Rooms | the 2+ days banner, then 11 `mushroom-template-card`s in Miss Slave's run order: Laundry Room, Garage Entry, Half Bath, Kitchen, Living Room (includes the entry), Hallway, Master Bedroom, Master Closet, Master Bathroom, Full Bath, Rachel's Office. Secondary "cleaned N d ago" from `sensor.rr_room_<key>_cleaned`; tap = `input_button.rr_clean_<key>` with confirmation; hold = more-info |
+| Alerts | ONE markdown block: offline, robot error with the advice text, off the charger, dock error, Mr Slave error, last run did not finish, paused to recharge, consumables under 10 h, else "All clear"; then a 24 h logbook |
+| Maintenance | Vikunja chores and the parts-left table (markdown) |
+
+Rules: every clean asks first (`confirmation.text`); a room's "when" comes from the
+Node-RED stamps, never `last_changed`; button entities hide their state (§3).
+
+Vacuum map (`home/vacuum-map.yaml`, subview `vacuum-map`, panel): the
+`xiaomi-vacuum-map-card` config (calibration, numbered `predefined_selections`,
+`image.mr_slave_map_kodiak` source) and the room Key, unchanged from `/roborock-vac/map`.
+**Theme:** Bernese carries the card's `map-card-*` variables, ported from Kodiak in
+step 6, so the map view uses Bernese like every other Home view; no Kodiak exception is
+needed. The colours are palette-mapped (Kodiak ink → Bernese ground `#100D0B` bubble,
+ember → rust `#D0703A` when selected, paper → cream `#F5EEE6` number, ground on rust
+for the selected number); the sizes are Kodiak's unchanged (glyph `0px`, bubble `38px`,
+number `20px`). The test
+checks that Bernese has every `map-card-*` key Kodiak has.
+
+Phone pop-up `#vacuum` (not an area, so its hash is not an area id): Miss Slave's vacuum
+card, battery and next clean chips, Daily clean and Return to dock (ask first), rooms not
+cleaned for 2+ days, a link to the Vacuums tab. The pop-up sets no vacuum `entity`
+(`button_type: name`): Bubble's default switch header would toggle the robot with no
+confirmation. Every action that starts a robot (`vacuum.start`, `vacuum.start_pause`)
+or presses an `input_button` asks first; the tests check both. Footer entry after the rooms; no room
+button.
+
+**Printer**: Bambu (`/printer-bambu`, `dashboards/bambu.yaml`) and the 3D Printer view
+belong to the printer session. The Printer tab holds the existing view as-is until
+the owner reworks that dashboard (no extra Bambu link card); do not restyle either, and
+`p1s_*` ids keep their names.
 
 ## 7. Naming
 
@@ -299,6 +334,14 @@ relying on device labels.
 
 Never: hex/IEEE ids, HA's auto `_2` duplicate suffixes (numbered sets are fine), brand or model names (Bosch, Apple TV, HomePod,
 T9), the area twice (`theater_theater_…`).
+
+**Exception: vacuums.** The robots keep their names and the Roborock helpers their
+`rr_*` ids: `vacuum.miss_slave` + `sensor.miss_slave_*`, `vacuum.mr_slave_2` +
+`sensor.mr_slave_*_2` (HA's `_2` suffix), `input_button.rr_*`, `input_datetime.rr_*`,
+`sensor.rr_room_<key>_cleaned` with the old helper keys (`garage_entrance`,
+`master_bedroom_closet`, `bathroom_1`). Node-RED, the package and the alerts use these
+ids. Renaming them (`mr_slave_2` first) is a separate follow-up PR, not part of a
+dashboard PR.
 
 Floors `main` (level 0) and `basement` (level -1); the 18 areas in §2, each on its
 floor; area ids drop apostrophes (`rachels_office`, `jacobs_office`). Areas, not names,
@@ -328,14 +371,14 @@ place a device on a floor.
 
 ## 9. Reviewer checklist
 
-- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer · Phone (icon-only, visible, no `subview`); tabs 1 to 4 without `icon:`; no kiosk view until the tablets; every view except Printer (owned by the printer session) `type: sections`, `theme: Bernese`.
+- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer · Phone (icon-only, visible, no `subview`); tabs 1 to 4 without `icon:`; no kiosk view until the tablets; every tab except Printer (owned by the printer session) `type: sections`, `theme: Bernese`; the only subview is `vacuum-map` (panel, Bernese, back to Vacuums).
 - [ ] Rooms in §2 order; Basement starts Theater, Main starts Master Bedroom then Living Room; no empty room sections.
 - [ ] One section per room, all `column_span: 1`; heading card with temperature/humidity and conditional alert badges.
-- [ ] Cards in order lights → shades → climate/fan → media → vacuum; on/off half width, sliders/graphs full width; sensors as badges.
+- [ ] Cards in order lights → shades → climate/fan → media (no vacuum cards); on/off half width, sliders/graphs full width; sensors as badges.
 - [ ] Control cards Mushroom, pop-ups/nav Bubble Card; no card-mod; no new custom card without an owner decision.
 - [ ] Every entity id follows §7 (no hex, `_2`, brand); card names drop the room and brands.
 - [ ] New devices have area and labels; Systems sections target labels, not entity lists.
-- [ ] No new vacuum controls designed (the existing vacuum cards stay unchanged on the Vacuums tab) and the Bambu / 3D Printer views untouched (§6).
-- [ ] Phone page: pop-up hashes match area ids, `horizontal-buttons-stack` is the last card.
+- [ ] Vacuum controls only on the Vacuums tab and the phone `#vacuum` pop-up, rooms in run order, every clean asks first, no link to `/roborock-vac`; the Bambu / 3D Printer views untouched (§6).
+- [ ] Phone page: room pop-up hashes match area ids (`#vacuum` is the one non-area pop-up, after the rooms), `horizontal-buttons-stack` is the last card.
 - [ ] Button entities (`button.*`, `input_button.*`) never show their state.
 - [ ] `stacks/home-assistant/tools/tests` green; `lovelace.yaml` changed only if a dashboard is added or removed (needs an HA restart).

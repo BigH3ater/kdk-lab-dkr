@@ -1,0 +1,178 @@
+# Vacuum map (docs/reference/ha-dashboards.md §6): a subview of the Vacuums tab
+# (back arrow -> /home-controls/vacuums), moved from /roborock-vac/map in redesign
+# step 6 with the card config and room Key unchanged.
+# Calibration comes from the map parser's own calibration points for
+# image.miss_slave_map_0 (mm -> px, px = 1164 + (x - 25500) * 0.08,
+# py = 356 - (y - 25500) * 0.08). Map labels are the segment ids; the number -> name
+# Key card under the map is the one place room names are listed for it
+# (docs/services/home-assistant.md, "Map view").
+# Bernese carries the card's map-card-* variables (themes/bernese.yaml: glyph hidden,
+# ground bubble, 20 px cream number, rust when selected), ported from Kodiak.
+title: Map
+path: vacuum-map
+subview: true
+back_path: /home-controls/vacuums
+type: panel
+theme: Bernese
+cards:
+- type: vertical-stack
+  cards:
+  - type: custom:xiaomi-vacuum-map-card
+    entity: vacuum.miss_slave
+    vacuum_platform: Roborock
+    title: ''
+    map_source:
+      # Kodiak render of Miss Slave's map from the roborock-map sidecar
+      # (packages/roborock.yaml; same 1204x1308 geometry as
+      # image.miss_slave_map_0). Calibration = the map parser's own
+      # calibration points: px = 1164 + (x - 25500) * 0.08,
+      # py = 356 - (y - 25500) * 0.08 (scale 4). Roll back the sidecar =
+      # point this at image.miss_slave_map_0.
+      camera: image.mr_slave_map_kodiak
+    calibration_source:
+      calibration_points:
+      - vacuum:
+          x: 15000
+          y: 20000
+        map:
+          x: 324
+          y: 796
+      - vacuum:
+          x: 25000
+          y: 20000
+        map:
+          x: 1124
+          y: 796
+      - vacuum:
+          x: 15000
+          y: 28000
+        map:
+          x: 324
+          y: 156
+    map_modes:
+    - template: vacuum_clean_segment
+      predefined_selections:
+      - id: 1
+        label:
+          text: "1"
+          x: 15150
+          y: 16800
+        icon:
+          name: mdi:robot-vacuum
+          x: 15150
+          y: 16800
+      - id: 2
+        label:
+          text: "2"
+          x: 12400
+          y: 17975
+        icon:
+          name: mdi:robot-vacuum
+          x: 12400
+          y: 17975
+      - id: 3
+        label:
+          text: "3"
+          x: 21150
+          y: 22800
+        icon:
+          name: mdi:robot-vacuum
+          x: 21150
+          y: 22800
+      - id: 4
+        label:
+          text: "4"
+          x: 12450
+          y: 22650
+        icon:
+          name: mdi:robot-vacuum
+          x: 12450
+          y: 22650
+      - id: 5
+        label:
+          text: "5"
+          x: 14850
+          y: 23950
+        icon:
+          name: mdi:robot-vacuum
+          x: 14850
+          y: 23950
+      - id: 7
+        label:
+          text: "7"
+          x: 19200
+          y: 26025
+        icon:
+          name: mdi:robot-vacuum
+          x: 19200
+          y: 26025
+      - id: 8
+        label:
+          text: "8"
+          x: 16550
+          y: 28750
+        icon:
+          name: mdi:robot-vacuum
+          x: 16550
+          y: 28750
+      - id: 9
+        label:
+          text: "9"
+          x: 12675
+          y: 24425
+        icon:
+          name: mdi:robot-vacuum
+          x: 12675
+          y: 24425
+      - id: 10
+        label:
+          text: "10"
+          x: 23375
+          y: 24750
+        icon:
+          name: mdi:robot-vacuum
+          x: 23375
+          y: 24750
+      - id: 11
+        label:
+          text: "11"
+          x: 20500
+          y: 25250
+        icon:
+          name: mdi:robot-vacuum
+          x: 20500
+          y: 25250
+      - id: 12
+        label:
+          text: "12"
+          x: 24700
+          y: 25475
+        icon:
+          name: mdi:robot-vacuum
+          x: 24700
+          y: 25475
+    - template: vacuum_clean_zone
+    - template: vacuum_goto
+  # Room key: the ONE place the number -> name mapping is written down.
+  # A correction from the owner = edit that room's row. The map labels are
+  # just the segment ids (predefined_selections above), so they never change.
+  - type: markdown
+    content: |-
+      ### Key
+      Tap a number to select that room, then start from the card (the card does not set vacuum mode: the room cards on the Vacuums tab do).
+
+      | # | Dashboard name | Run order | Notes |
+      |--:|---|--:|---|
+      | 1 | Master Bathroom | 9 |  |
+      | 2 | Master Closet | 8 |  |
+      | 3 | Kitchen | 4 |  |
+      | 4 | Master Bedroom | 7 | daily run: two zones (west, east), bin emptied between |
+      | 5 | Hallway | 6 |  |
+      | 7 | Living Room | 5 | includes the front door entry |
+      | 8 | Rachel's Office | 11 | daily run: own job, last |
+      | 9 | Full Bath | 10 |  |
+      | 10 | Garage Entry | 2 |  |
+      | 11 | Half Bath | 3 |  |
+      | 12 | Laundry Room | 1 | dock; run starts here |
+
+      No room 6 on this map. Robot = white circle, dock = teal half-disc, path = thin light-blue line (see docs: Map view, path colour).

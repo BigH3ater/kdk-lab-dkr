@@ -59,17 +59,17 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
   to the standard 2026-12) — tabs Main · Basement · Systems · Vacuums · Printer, then an
   icon-only Phone tab (room buttons, Bubble pop-ups, bottom nav; one tap in the
   Companion app). One section per room in standard order (Mushroom cards, Bernese
-  theme), Systems = Water/Air/Energy label sections, Vacuums = the Miss Slave vacuum
-  cards unchanged until the vacuum session replaces them. The wall-tablet kiosk view is
+  theme), Systems = Water/Air/Energy label sections, Vacuums = the vacuum page (since
+  redesign step 6, 2026-12-07: Miss Slave + compact Mr Slave, 11 rooms in run order,
+  one Alerts block, Maintenance) with the live map as the hidden `vacuum-map` subview,
+  and a `#vacuum` pop-up on the Phone tab. See
+  [Vacuums tab](#roborock-dashboard-2026-11-04-miss-slave-since-2026-12-06). The wall-tablet kiosk view is
   deferred until the tablets are deployed. Apple TV / HomePod players are off it until
   the voice pilot.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
-- **Roborock** (`/roborock-vac`) — Miss Slave (main floor, vacuum only since
-  2026-12-06): sections *Current status*, *Rooms*, *Alerts*, *Maintenance*,
-  plus the **Map** tab (Marketplace `lovelace-xiaomi-vacuum-map-card`,
-  calibration from the map parser; rooms numbered by segment id with a Key
-  card below). See
-  [Roborock dashboard](#roborock-dashboard-2026-11-04-miss-slave-since-2026-12-06).
+- **Roborock** (`/roborock-vac`) — superseded by Home's Vacuums tab in redesign
+  step 6 (2026-12-07); still registered, unchanged and unlinked from Home, until
+  step 7 retires it (with its Map view, which keeps `theme: Kodiak`).
 - **3D Printer** (`/home-controls/printer`, the Printer tab of the Home dashboard,
   `dashboards/home/printer.yaml`) — watchdog on/latched/reset, heater plugs and
   power, chamber temp, run-time counters, maintenance due tiles (tap = mark done).
@@ -120,18 +120,27 @@ ink-surface). Plain ash only reaches 3.94:1 there. Links use light-ember
 
 ## Roborock dashboard (2026-11-04; Miss Slave since 2026-12-06)
 
-`config/dashboards/roborock.yaml`, helpers in `config/packages/roborock.yaml`.
+Since redesign step 6 (2026-12-07) the vacuum page is Home's **Vacuums tab**
+(`config/dashboards/home/vacuums.yaml`, layout in the
+[dashboard standard §6](../reference/ha-dashboards.md#6-vacuums-and-the-printer-owned-elsewhere));
+helpers in `config/packages/roborock.yaml`. The old `config/dashboards/roborock.yaml`
+(`/roborock-vac`) stays until step 7.
 The main floor is **Miss Slave** (`vacuum.miss_slave`, Qrevo Edge 3 Pro) since
 2026-12-06, **vacuum only**. Mr Slave (`vacuum.mr_slave_2`, Qrevo Curv) is no
 longer driven by any schedule; only his stuck/error alert and his Vikunja
-consumable resets remain. See [Main floor run](#main-floor-run-miss-slave-2026-12-06).
+consumable resets remain, plus a compact hand-run section (status, battery, error,
+Start with confirmation, Dock) on the Vacuums tab. See
+[Main floor run](#main-floor-run-miss-slave-2026-12-06).
 
 | Section | Shows | Source |
 |---|---|---|
-| Current status | state + since, error in words with the fix, battery, room (only while cleaning), run phase + time, mode, dock error/activity, last job | `sensor.rr_vacuum_error`, `input_text.rr_run_phase/near`, dock sensors |
-| Rooms | 11 tiles in run order: tap = vacuum that room now (asks first); state = "2 days ago · Tue Nov 3 09:24"; banner for rooms not cleaned in 2+ days | `sensor.rr_room_<room>_cleaned` (timestamp view of the Node-RED stamps) |
-| Alerts | every active condition as a coloured banner (error, off charger, dock error, Mr Slave error, unfinished run, parts under 10 h), then a 24 h logbook of the error sensors and the `rr_*` automations | live states |
+| Miss Slave | chips (battery, next clean, "Schedules paused" while on), vacuum card (start/pause, stop, dock, locate), Run card (state + since, battery + charging, room, run phase + time, dock + bin emptying, last finished job; the old Mode line is dropped), battery, progress while a job runs / dock otherwise, Daily clean + Return to dock (ask first), Pause schedules, Live map link; then Mr Slave | `input_text.rr_run_phase/near`, `binary_sensor.rr_job_active`, dock sensors |
+| Rooms | banner for rooms not cleaned in 2+ days, then 11 cards in run order: "cleaned today / yesterday / N d ago" (calendar days), tap = vacuum that room now (asks first), hold = more-info (exact time in `at`) | `sensor.rr_room_<room>_cleaned` (timestamp view of the Node-RED stamps) |
+| Alerts | one block for every active condition (offline, error in words with the fix, off charger, recharge pause, dock error, Mr Slave error, unfinished run, parts under 10 h), then a 24 h logbook of the error sensors and the `rr_*` automations | live states |
 | Maintenance | Vikunja chores, Miss Slave's parts left in hours | `sensor.rr_vikunja_chores`, consumable sensors |
+
+The Phone tab's `#vacuum` pop-up repeats the quick controls (vacuum card, battery and
+next clean, Daily clean, Return to dock, the 2+ days list, a link to the tab).
 
 Rules the page follows:
 
@@ -155,16 +164,19 @@ Rules the page follows:
   `clean_carousel_*` blips (six on 11-03, Mr Slave) never page; a repeat
   counter would catch a failing wash tray.
 
-### Map tab: numbered rooms, key, path colour
+### Map view: numbered rooms, key, path colour
 
-The Map tab (`/roborock-vac/map`) is a panel view holding a `vertical-stack`:
-the `xiaomi-vacuum-map-card` on top, a markdown **Key** below.
+The map (`/home-controls/vacuum-map`, `config/dashboards/home/vacuum-map.yaml`) is a
+hidden panel subview of the Vacuums tab (back arrow to the tab, opened from its
+*Live map* card), holding a `vertical-stack`: the `xiaomi-vacuum-map-card` on top, a
+markdown **Key** below. `/roborock-vac/map` holds the same config until step 7.
 
 - **Numbers.** Each of the 11 `predefined_selections` has `label.text` = its
   segment id on Miss Slave's map (1-5, 7-12; no 6), at the room's deepest
-  interior point. The Kodiak theme carries the card's `map-card-room-*`
-  variables (glyph hidden, ink bubble, 20 px paper number, ember when
-  selected); the view sets `theme: Kodiak`. Tapping a number selects the room;
+  interior point. The Bernese theme carries the card's `map-card-room-*`
+  variables (glyph hidden, ground bubble, 20 px cream number, rust when
+  selected; ported from Kodiak in step 6) and the view sets `theme: Bernese`.
+  `/roborock-vac/map` keeps `theme: Kodiak` (Kodiak has the same keys). Tapping a number selects the room;
   the card's start does **not** set vacuum mode (the room buttons do).
 - **Key.** The table `# | Dashboard name | Run order | Notes` under the map is
   the only place the number → name mapping is written for the map.
@@ -199,7 +211,7 @@ every pixel is an exact palette colour).
   checked with a render of the 2026-12-06 map. (Mr Slave's own glass-door
   polygon went with his map.)
 - **Geometry** is untouched (same size and pixels), so the card's calibration
-  points are the parser's. The Map tab reads the template image
+  points are the parser's. The map view reads the template image
   `image.mr_slave_map_kodiak` (unique_id `rr_map_kodiak`; the registered id
   kept its old name, the friendly name is now "Main Floor Map Kodiak").
 - **Wiring.** Container `roborock-map`, bridge network, published on
@@ -221,7 +233,7 @@ every pixel is an exact palette colour).
   seeds (a pixel on a full 4 × 4 cell of the room's own parser colour).
 - **Check:** `ssh kdkadmin@10.1.30.21 'curl -s 127.0.0.1:8125/healthz'`
   (`last_error` null, `rendered_at` recent once the tab was viewed).
-- **Roll back:** point the Map tab at `image.miss_slave_map_0` (the original
+- **Roll back:** point the map view at `image.miss_slave_map_0` (the original
   entity is untouched).
 
 ### Job state and recharge pauses (2026-11-04)
@@ -339,7 +351,7 @@ Between stages the dock empties the bin (8 s settle, best-effort
 
 **Room buttons** (`t_1` … `t_25` → `f_btn`): each sets vacuum mode first
 (`s_btnmode`, 5 s settle), then `app_segment_clean` with that room's segment
-(`f_btn` `SEG` map, `msg.rr_segments`). The Map tab's own room and zone cleans
+(`f_btn` `SEG` map, `msg.rr_segments`). The map view's own room and zone cleans
 do **not** set vacuum mode: they run in whatever mode the robot is in.
 
 The run ends with the bin empty, then the end-of-run vacuum-mode set (`s_67`)
