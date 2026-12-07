@@ -15,7 +15,8 @@ tags: [homelab/stack, tier/internal, status/new]
 A furniture-layout planner for the house: place sofas, beds, tables and rugs on the
 floor plan, check the gaps to the walls, then look at it in 3D or walk through it.
 A **layout** is a whole-house option ("Option A"); duplicate it to try "Option B".
-Every save keeps a revision, so an older version can be restored. The Shopping tab
+Saves keep revisions (see "Saves and restore points" below), so an older version can
+be restored. The Shopping tab
 lists every piece with its price, status (considering / bought / owned) and link.
 
 **Related:** [[dashboard]] · [[identity]] · [[traefik]] · [[backups]]
@@ -68,7 +69,34 @@ ssh kdkadmin@10.1.20.20 "sudo docker ps --filter label=com.docker.compose.projec
 ```
 
 In a browser: the plan draws, **3D → Walk** moves with WASD (phone: left-thumb stick).
-"plan.json not found" on the page = the data file is missing.
+"plan.json not found" on the page = the data file is missing; "plan.json is not a
+valid house-planner plan" = the file is there but broken (re-export and copy again).
+
+## Saves and restore points
+
+Edits autosave after 2 s. One person's autosaves share one History entry for at most
+10 minutes from its first save, then a new entry starts. **Save** (or Ctrl+S) always
+keeps a restore point, even when the autosave already wrote the changes: the api then
+marks the newest autosave entry as a save (status "Saved (restore point)") and later
+autosaves never fold into it. History → Restore appends a new entry; nothing is
+rewritten.
+
+Schema note: `revisions.started_at` (the fold window's start) was added after the
+first deploy. The api adds the column on start if it is missing and fills it from
+`at`; no rows change otherwise. The older code still runs against the new table.
+
+## 3D needs WebGL 2
+
+The 3D tab needs WebGL 2 (graphics acceleration). Without it the 3D tab shows "!"
+and a help panel; Plan, layouts, saving and Shopping keep working. The panel's steps:
+
+- Chrome / Edge: Settings → System → "Use graphics acceleration when available",
+  restart; `chrome://gpu` shows WebGL 2 status.
+- Firefox: `about:config` → `webgl.disabled` = false; `about:support` → Graphics.
+- Safari / iOS: iOS or macOS 15+; Lockdown Mode blocks WebGL.
+- Remote desktop or a VM: open it on the device itself.
+- Test page: https://get.webgl.org/webgl2/ . "Try again" rebuilds the 3D view (also
+  after a GPU reset, which shows the same panel).
 
 Tests (repo root): `python3 -m unittest discover -s stacks/house-planner/api/tests`.
 

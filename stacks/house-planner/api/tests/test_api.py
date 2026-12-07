@@ -6,6 +6,7 @@ Run from the repo root:
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -28,6 +29,15 @@ import app  # noqa: E402
 
 JACOB = {"Remote-User": "jmack", "Remote-Name": "Jacob"}
 RACH = {"Remote-User": "rach", "Remote-Name": "Rachel"}
+
+# The revisions table exactly as PR #646 created it (live on the host).
+PR646_REVISIONS = """
+CREATE TABLE revisions (
+  layout_id TEXT NOT NULL, rev INTEGER NOT NULL, version INTEGER NOT NULL,
+  who TEXT, who_name TEXT, at REAL, note TEXT, kind TEXT NOT NULL,
+  name TEXT NOT NULL, item_count INTEGER NOT NULL, data TEXT NOT NULL,
+  PRIMARY KEY (layout_id, rev));
+"""
 
 
 def item(**kw):
@@ -85,8 +95,7 @@ class ApiTest(unittest.TestCase):
             st, body = self.call("GET", "/api/plan")
         finally:
             app.PLAN_PATH = old
-        self.assertEqual(st, 503)
-        self.assertIn("plan.json", body["error"])
+        self.assertEqual((st, body["error"]), (503, app.PLAN_MISSING))
 
     # -- layouts -------------------------------------------------------
     def test_layout_crud_and_soft_delete(self):
@@ -150,7 +159,21 @@ class ApiTest(unittest.TestCase):
             st, body = self.call("GET", "/api/plan")
         finally:
             app.PLAN_PATH = old
-        self.assertEqual((st, body["error"]), (503, app.PLAN_MISSING))
+        self.assertEqual(st, 503)
+        self.assertTrue(body["error"].startswith(app.PLAN_INVALID), body)
+
+    def test_plan_bad_json_is_503(self):
+        old = app.PLAN_PATH
+        bad = os.path.join(TMP, "broken.json")
+        with open(bad, "w") as f:
+            f.write('{"format": ')
+        app.PLAN_PATH = bad
+        try:
+            st, body = self.call("GET", "/api/plan")
+        finally:
+            app.PLAN_PATH = old
+        self.assertEqual(st, 503)
+        self.assertTrue(body["error"].startswith(app.PLAN_INVALID), body)
 
     def test_catalog_exposes_limits(self):
         body = self.call("GET", "/api/catalog")[1]
@@ -189,6 +212,63 @@ class ApiTest(unittest.TestCase):
         finally:
             app.now = real_now
         self.assertEqual(len(self.call("GET", f"/api/layouts/{lid}/history")[1]["history"]), 6)
+
+    def history(self, lid):
+        return self.call("GET", f"/api/layouts/{lid}/history")[1]["history"]
+
+    def test_explicit_save_of_clean_layout_is_a_restore_point(self):
+        lid = self.call("POST", "/api/layouts", {"name": "Check"})[1]["id"]
+        lay = self.call("PUT", f"/api/layouts/{lid}", {"version": 1, "autosave": True,
+                                                       "items": [item()]})[1]
+        v = lay["version"]
+        self.assertEqual(self.history(lid)[0]["kind"], "auto")
+        # Save clicked after the autosave already wrote the same items
+        st, lay = self.call("PUT", f"/api/layouts/{lid}", {"version": v, "name": "Check",
+                                                           "items": lay["items"]})
+        self.assertEqual((st, lay["version"]), (200, v))   # nothing changed: same version
+        h = self.history(lid)
+        self.assertEqual([(r["rev"], r["kind"], r["note"], r["item_count"]) for r in h],
+                         [(2, "save", "saved", 1), (1, "create", "created", 0)])
+        # a second click is a no-op, a stale one still gets 409
+        self.assertEqual(self.call("PUT", f"/api/layouts/{lid}", {"version": v, "items": lay["items"]})[0], 200)
+        self.assertEqual(len(self.history(lid)), 2)
+        self.assertEqual(self.call("PUT", f"/api/layouts/{lid}", {"version": v - 1, "items": lay["items"]})[0], 409)
+        # the next autosave by the same person starts a new revision: the restore point stays
+        self.call("PUT", f"/api/layouts/{lid}", {"version": v, "autosave": True, "items": []})
+        h = self.history(lid)
+        self.assertEqual([(r["rev"], r["kind"], r["item_count"]) for r in h],
+                         [(3, "auto", 0), (2, "save", 1), (1, "create", 0)])
+        con = app.db()
+        data = json.loads(con.execute("SELECT data FROM revisions WHERE layout_id=? AND rev=2",
+                                      (lid,)).fetchone()[0])
+        con.close()
+        self.assertEqual(data["items"], lay["items"])
+
+    def test_explicit_save_does_not_promote_after_a_change(self):
+        # a dirty explicit save still writes a new version and appends
+        lid = self.call("POST", "/api/layouts", {"name": "Dirty"})[1]["id"]
+        self.call("PUT", f"/api/layouts/{lid}", {"version": 1, "autosave": True, "items": []})
+        st, lay = self.call("PUT", f"/api/layouts/{lid}", {"version": 2, "items": [item()]})
+        self.assertEqual((st, lay["version"]), (200, 3))
+        self.assertEqual([r["kind"] for r in self.history(lid)], ["save", "auto", "create"])
+
+    def test_autosave_fold_window_is_10_min_from_first_save(self):
+        lid = self.call("POST", "/api/layouts", {"name": "Window"})[1]["id"]
+        real_now, t0, v = app.now, app.now(), 1
+        try:
+            for off, n in ((0, 1), (300, 2), (590, 3), (610, 4), (900, 5)):
+                app.now = lambda off=off: t0 + off
+                v = self.call("PUT", f"/api/layouts/{lid}", {"version": v, "autosave": True,
+                                                             "items": [item()] * n})[1]["version"]
+        finally:
+            app.now = real_now
+        h = self.history(lid)
+        # 0/300/590 share a revision; 610 is 610 s after its start, so it appends
+        # (the old code measured from the last fold, 20 s, and folded forever)
+        self.assertEqual([(r["rev"], r["kind"], r["item_count"]) for r in h],
+                         [(3, "auto", 5), (2, "auto", 3), (1, "create", 0)])
+        self.assertAlmostEqual(h[1]["at"], t0 + 590, places=3)
+        self.assertAlmostEqual(h[0]["at"], t0 + 900, places=3)
 
     def test_history_is_capped_newest_first(self):
         lid = self.call("POST", "/api/layouts", {"name": "Long"})[1]["id"]
@@ -274,6 +354,72 @@ class ApiTest(unittest.TestCase):
     def test_unknown_route_and_method(self):
         self.assertEqual(self.call("GET", "/api/nope")[0], 404)
         self.assertEqual(self.call("DELETE", "/api/catalog")[0], 405)
+
+
+class MigrationTest(unittest.TestCase):
+    """A layouts.db made by PR #646 keeps its rows and works after init_db."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="hp-mig-")
+        self.old_db = app.DB_PATH
+        app.DB_PATH = os.path.join(self.dir, "layouts.db")
+        con = sqlite3.connect(app.DB_PATH)
+        con.executescript(app.SCHEMA.split("CREATE TABLE IF NOT EXISTS revisions")[0] + PR646_REVISIONS)
+        items = [dict(item(), uid="a1")]
+        con.execute("INSERT INTO layouts VALUES ('L1','Old',3,?,'jmack',100,'jmack','Jacob',300,NULL)",
+                    (json.dumps(items),))
+        for rev, at, kind in ((1, 100, "create"), (2, 200, "save"), (3, 300, "auto")):
+            con.execute("INSERT INTO revisions VALUES ('L1',?,?,'jmack','Jacob',?,?,?,'Old',1,?)",
+                        (rev, rev, at, kind, kind, json.dumps({"name": "Old", "items": items})))
+        con.commit()
+        con.close()
+
+    def tearDown(self):
+        app.DB_PATH = self.old_db
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def rows(self):
+        con = app.db()
+        out = [dict(r) for r in con.execute("SELECT rev, at, started_at, kind FROM revisions ORDER BY rev")]
+        con.close()
+        return out
+
+    def test_rows_survive_and_new_saves_work(self):
+        app.init_db()
+        app.init_db()   # idempotent
+        self.assertEqual(self.rows(), [{"rev": 1, "at": 100, "started_at": 100, "kind": "create"},
+                                       {"rev": 2, "at": 200, "started_at": 200, "kind": "save"},
+                                       {"rev": 3, "at": 300, "started_at": 300, "kind": "auto"}])
+        con = app.db()
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM layouts").fetchone()[0], 1)
+        user = {"user": "jmack", "name": "Jacob"}
+        lay = app.save_layout(con, user, "L1", None, [], 3, "autosaved", "auto")   # rev 3 is old: appends
+        self.assertEqual(lay["version"], 4)
+        app.save_layout(con, user, "L1", None, [], 4, "saved", "save")              # unchanged: promotes
+        con.close()
+        self.assertEqual([(r["rev"], r["kind"]) for r in self.rows()],
+                         [(1, "create"), (2, "save"), (3, "auto"), (4, "save")])
+
+    def test_old_code_still_runs_on_migrated_db(self):
+        # Rollback claim: the PR #646 statements (named columns) work on the new
+        # table, and the new code copes with the NULL started_at they leave.
+        app.init_db()
+        con = app.db()
+        empty = json.dumps({"name": "Old", "items": []})
+        con.execute("INSERT INTO revisions (layout_id, rev, version, who, who_name, at, note, "
+                    "kind, name, item_count, data) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    ("L1", 4, 4, "jmack", "Jacob", app.now(), "autosaved", "auto", "Old", 0, empty))
+        con.execute("UPDATE revisions SET version=?, who_name=?, at=?, note=?, name=?, "
+                    "item_count=?, data=? WHERE layout_id=? AND rev=?",
+                    (4, "Jacob", app.now(), "autosaved", "Old", 0, empty, "L1", 4))
+        con.execute("SELECT rev, who, at, kind FROM revisions WHERE layout_id='L1' "
+                    "ORDER BY rev DESC LIMIT 1").fetchone()
+        self.assertIsNone(self.rows()[-1]["started_at"])
+        # new code: a fresh autosave folds into it (at stands in for started_at)
+        self.assertEqual(app.add_revision(con, "L1", 5, "jmack", "Jacob", "Old", [], "autosaved", "auto"), 4)
+        con.close()
+        app.init_db()   # the next start backfills it
+        self.assertIsNotNone(self.rows()[-1]["started_at"])
 
 
 if __name__ == "__main__":
