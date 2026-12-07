@@ -49,6 +49,7 @@ def test_no_hex_or_brand_entity_ids():
 THEMES = HA / "config" / "themes"
 CARD_MOD = re.compile(r"^\s*card_mod:|custom:(?:card-mod|mod-card)\b|^\s*card-mod-[a-z-]+:", re.MULTILINE)
 CUSTOM_CARD = re.compile(r"\bcustom:([a-z0-9-]+)")
+COMMENT = re.compile(r"(?:^|\s)#.*$", re.MULTILINE)  # YAML comment: line or trailing " #"
 STYLE_B = re.compile(r"mushroom-[a-z-]+|bubble-card")
 # Cards the standard does not cover, each owned by its own dashboard.
 CARD_OWNERS = {
@@ -71,7 +72,7 @@ def test_custom_cards_are_style_b_or_owned():
     hits = []
     for p in DASH.rglob("*.yaml"):
         rel = p.relative_to(DASH).as_posix()
-        for card in CUSTOM_CARD.findall(p.read_text(encoding="utf-8")):
+        for card in CUSTOM_CARD.findall(COMMENT.sub("", p.read_text(encoding="utf-8"))):
             if STYLE_B.fullmatch(card):
                 continue
             owner = CARD_OWNERS.get(card)

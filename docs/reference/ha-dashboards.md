@@ -35,13 +35,19 @@ keep the url path.
 | 4 | Vacuums | `vacuums` | placeholder (§6) |
 | 5 | Printer | `printer` | the existing 3D Printer view, moved as-is, plus a link to `/printer-bambu` (§6) |
 
-Two more views sit after the five tabs, one per device class:
+Two more views sit after the five tabs, one per device class. Proposed default (owner
+confirms in step 5): both set `subview: true`, so they stay out of the tab bar and are
+reached by URL:
 
 - **Phones**: `path: phone`, the style B page: room buttons, one Bubble Card pop-up per
-  room, a Bubble `horizontal-buttons-stack` as bottom navigation (§4).
-- **Wall tablets**: `path: kiosk`, the dedicated kiosk view (§4).
+  room, a Bubble `horizontal-buttons-stack` as bottom navigation (§4). Entry point: a
+  home-screen bookmark (or Companion app shortcut) to `/home-controls/phone`.
+- **Wall tablets**: `path: kiosk`, the dedicated kiosk view (§4). Entry point: the
+  tablet's browser or kiosk app opens `/home-controls/kiosk`. A subview shows a back
+  arrow until the HA chrome is hidden (§4).
 
-Computers use tabs 1 to 5. Every view sets `type: sections` and `theme: Bernese`
+Computers use tabs 1 to 5. Every view except Printer (owned by the printer session,
+moved unchanged, §6) sets `type: sections` and `theme: Bernese`
 (`config/themes/bernese.yaml`; Kodiak stays the backend default). Split the file with
 `!include` the way `dash-demo.yaml` does; `pre_deploy` copies the whole
 `config/dashboards/` tree.
@@ -77,7 +83,7 @@ shows house devices only; homelab telemetry (UPS, Pi, iDRAC) belongs in Grafana.
 
 - **One section per room**, `type: grid`, `column_span: 1` for every room (equal widths).
   View: `max_columns: 3`, `dense_section_placement: false` so room order holds.
-- **Heading**: native `heading` card (the only card with badges): room name, the area
+- **Heading**: native `heading` card (the only card that carries badges inside a section): room name, the area
   icon from the registry, badges for temperature, humidity and alerts. Alert badges carry
   a `visibility` condition so they appear only while true.
 - **Card order**: lights → shades → climate/fan → media → vacuum.
@@ -280,7 +286,7 @@ entities.
 | numbered set | `<room>_<thing>_<n>`, group plural | `light.theater_light_1` … `_8`, groups `light.theater_lights`, `light.theater_lights_1_2` |
 | things | generic words | TV, Speaker, Shade, Thermostat, Printer, Air Sensor, Outlet |
 
-Never: hex/IEEE ids, `_2` suffixes, brand or model names (Bosch, Apple TV, HomePod,
+Never: hex/IEEE ids, HA's auto `_2` duplicate suffixes (numbered sets are fine), brand or model names (Bosch, Apple TV, HomePod,
 T9), the area twice (`theater_theater_…`).
 
 Floors `main` (level 0) and `basement` (level -1); the 18 areas in §2, each on its
@@ -311,7 +317,7 @@ place a device on a floor.
 
 ## 9. Reviewer checklist
 
-- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer, then `phone`, `kiosk`; every view `type: sections`, `theme: Bernese`.
+- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer, then `phone`, `kiosk` (`subview: true`); every view except Printer (owned by the printer session) `type: sections`, `theme: Bernese`.
 - [ ] Rooms in §2 order; Basement starts Theater, Main starts Master Bedroom then Living Room; no empty room sections.
 - [ ] One section per room, all `column_span: 1`; heading card with temperature/humidity and conditional alert badges.
 - [ ] Cards in order lights → shades → climate/fan → media → vacuum; on/off half width, sliders/graphs full width; sensors as badges.
