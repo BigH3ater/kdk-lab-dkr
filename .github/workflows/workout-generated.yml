@@ -3,6 +3,7 @@
 #     validates, and gen_wger.py turns it into wger 2.7 writes and the --purge-kdk clean-up
 #     (fake API, tools/tests/test_gen_wger.py);
 #   - the shipped HA config dirs hold no *.bak and no retired helper (tools/tests/test_ha_shipped_config.py).
+#   - the Home dashboard follows docs/reference/ha-dashboards.md (tools/tests/test_ha_home_dashboard.py).
 # Retired: gen_workout.py and the /workout/ Today page (2026-11-06), the treadmill HA
 # integration (2026-11-08), gen-workout-guide.py, workout_catalog.* and wger_exercises.json
 # (2026-11-14, replaced by wger_plan.json).
@@ -38,7 +39,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Install pytest (+ requests for gen_wger, pyyaml for the vacuum-only guard test)
-        run: python -m pip install pytest==8.4.2 requests==2.32.3 pyyaml==6.0.3
+      - name: Install pytest (+ requests for gen_wger, pyyaml for the Home dashboard test and the vacuum-only guard test)
+        run: python -m pip install pytest==8.4.2 requests==2.32.3 pyyaml==6.0.2
       - name: Tests
         run: python -m pytest -q stacks/home-assistant/tools/tests

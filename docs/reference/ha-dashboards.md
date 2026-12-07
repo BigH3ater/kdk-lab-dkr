@@ -33,21 +33,20 @@ keep the url path.
 | 2 | Basement | `basement` | per-floor sections view, Basement rooms |
 | 3 | Systems | `systems` | Water, Air, Energy sections, label-driven (§5) |
 | 4 | Vacuums | `vacuums` | placeholder (§6) |
-| 5 | Printer | `printer` | the existing 3D Printer view, moved as-is, plus a link to `/printer-bambu` (§6) |
+| 5 | Printer | `printer` | the existing 3D Printer view, as-is until the owner reworks that dashboard (§6) |
+| 6 | Phone (icon only, `mdi:cellphone`) | `phone` | the phone page (§4) |
 
-Two more views sit after the five tabs, one per device class. Proposed default (owner
-confirms in step 5): both set `subview: true`, so they stay out of the tab bar and are
-reached by URL:
+- **Phones**: tab 6, `path: phone`, a **normal visible tab** (owner, step 5: the
+  Companion app has no URL bar or bookmark, so a hidden `subview` could not be reached).
+  It is the only icon-only tab, one tap from the tab bar. The style B page: room
+  buttons, one Bubble Card pop-up per room, a Bubble `horizontal-buttons-stack` as bottom
+  navigation (§4).
+- **Wall tablets**: the kiosk view (§4) is **deferred** until the two tablets are
+  deployed. Not built yet; the design notes in §4 stay for that PR.
 
-- **Phones**: `path: phone`, the style B page: room buttons, one Bubble Card pop-up per
-  room, a Bubble `horizontal-buttons-stack` as bottom navigation (§4). Entry point: a
-  home-screen bookmark (or Companion app shortcut) to `/home-controls/phone`.
-- **Wall tablets**: `path: kiosk`, the dedicated kiosk view (§4). Entry point: the
-  tablet's browser or kiosk app opens `/home-controls/kiosk`. A subview shows a back
-  arrow until the HA chrome is hidden (§4).
-
-Computers use tabs 1 to 5. Every view except Printer (owned by the printer session,
-moved unchanged, §6) sets `type: sections` and `theme: Bernese`
+Tabs 1 to 4 have **no `icon:`**: the frontend shows a view with an icon as icon only
+(`hui-root.ts`), and these tabs should read as words. Every view except Printer (owned
+by the printer session, §6) sets `type: sections` and `theme: Bernese`
 (`config/themes/bernese.yaml`; Kodiak stays the backend default). Split the file with
 `!include` the way `dash-demo.yaml` does; `pre_deploy` copies the whole
 `config/dashboards/` tree.
@@ -62,12 +61,11 @@ views:
 - !include home/vacuums.yaml
 - !include home/printer.yaml
 - !include home/phone.yaml
-- !include home/kiosk.yaml
 ```
 
 ## 2. Room order
 
-One order everywhere a floor's rooms are listed (computer tabs, kiosk, phone footer).
+One order everywhere a floor's rooms are listed (computer tabs, phone footer, kiosk when built).
 Rooms with nothing to show get no section; add one when the first device lands.
 
 | Floor | Order |
@@ -95,7 +93,11 @@ shows house devices only; homelab telemetry (UPS, Pi, iDRAC) belongs in Grafana.
   Mushroom has no equivalent: `heading`, `clock`, `weather-forecast` and strategy
   sections. Colour and shape come from the Bernese theme. **No card-mod**, no `mod-card`.
 - **Names on cards** drop the room (the heading says it): `Shade`, `North Shade`,
-  `Thermostat`, `Lights 1 & 2`. No brand names on cards either.
+  `Thermostat`, `Lights 1 & 2`, `Outlet`. No brand names on cards either.
+- **Button entities hide their state**: a `button.*` / `input_button.*` state is its
+  last-press time (`unknown` until pressed once), so Mushroom cards set
+  `secondary_info: none` and native cards `show_state: false` (tile: `hide_state: true`).
+  The tests check it.
 
 Computer tab section, assembled from `floors.yaml` (layout) and
 `b_mushroom_bubble.yaml` (cards):
@@ -123,8 +125,8 @@ Computer tab section, assembled from `floors.yaml` (layout) and
   # lights
   - type: custom:mushroom-entity-card
     entity: switch.living_room_outlet
-    name: Lamp
-    icon: mdi:lamp
+    name: Outlet
+    icon: mdi:power-socket-us
     tap_action: {action: toggle}
     grid_options: {columns: 6}
   # shades
@@ -192,8 +194,8 @@ show in the visual editor: edit them in YAML.
   cards:
   - type: custom:mushroom-entity-card
     entity: switch.living_room_outlet
-    name: Lamp
-    icon: mdi:lamp
+    name: Outlet
+    icon: mdi:power-socket-us
     tap_action: {action: toggle}
 
 # last card of the view
@@ -215,7 +217,8 @@ show in the visual editor: edit them in YAML.
 
 `auto_order` stays off until rooms have motion sensors.
 
-**Kiosk** (`path: kiosk`): `max_columns: 2`, a native `clock` (`clock_size: large`) and
+**Kiosk** (deferred, not built yet: added with the wall-tablet deployment, as a tab or
+`subview` decided then) (`path: kiosk`): `max_columns: 2`, a native `clock` (`clock_size: large`) and
 `weather-forecast` in the first section, then large controls (2 to 3 rows each, vertical
 layout) for the rooms the tablet serves, in §2 order. The demo kiosk used native vertical
 tiles; the kiosk PR switches the controls to Mushroom (`layout: vertical`). Hiding the
@@ -253,29 +256,37 @@ device joins by getting the label and the dashboard needs no edit
     title: Water
     target:
       label_id: [water]
+    entity_types: [binary_sensor, sensor, valve, switch]
     group_by: area
 ```
 
-`entity_types` (as in `patterns.yaml`) narrows a section; step 5 confirms the live
-frontend accepts a label target with no `entity_types`.
+`entity_types` is **required**: the 2026.11 frontend (20261028.8,
+`entities-section-strategy.ts`) draws only a "no criteria" note when it is empty, label
+target or not (checked in source in step 5). List plain domains (a domain without
+`/device_class` matches all of that domain inside the label), wide enough that a newly
+labelled device shows with no edit; `tools/tests/test_ha_home_dashboard.py` fails when a
+labelled entity's domain is missing.
 
 Labels: `water`, `air`, `energy`, `battery` (battery feeds alerts, not a section). The
-2026-12-06 pass put labels on entities. Step 5 confirms in the live 2026.11 frontend
-whether a label set on a device (not its entities) also matches; until then label the
-entities.
+2026-12-06 pass put labels on entities. A label on a device also matches in the same
+source (the target expands label → devices → their entities; config and diagnostic
+entities show only when labelled directly); confirm on the live Systems tab before
+relying on device labels.
 
 ## 6. Owned elsewhere: vacuums and the printer
 
 - **Vacuums**: placeholder only. The owner is adding a new robot; vacuum controls (the
   Vacuums tab, the room-section vacuum slot, the phone pop-up vacuum button, the kiosk
   vacuum tile, Roborock entity names) are designed by a separate session **after** this
-  standard, then step 6 rebuilds Roborock. Until then the tab holds one card linking to
-  `/roborock-vac` and room sections carry no vacuum cards. Vacuum ids
+  standard, then step 6 rebuilds Roborock. Until then the tab links to
+  `/roborock-vac` and room sections carry no vacuum cards. The vacuum cards Home already
+  had (the old Vacuum section and the per-room clean buttons) stay on the tab unchanged
+  until the vacuum session replaces them. Vacuum ids
   (`vacuum.*`, `input_button.rr_*`, `binary_sensor.mr_slave_*`) were out of scope of the
   2026-12 rename and do not yet meet §7.
 - **Printer**: Bambu (`/printer-bambu`, `dashboards/bambu.yaml`) and the 3D Printer view
-  belong to the printer session. The Printer tab moves the existing view unchanged and
-  links to Bambu; do not restyle either, and `p1s_*` ids keep their names.
+  belong to the printer session. The Printer tab holds the existing view as-is until
+  the owner reworks that dashboard (no extra Bambu link card); do not restyle either, and `p1s_*` ids keep their names.
 
 ## 7. Naming
 
@@ -304,7 +315,7 @@ place a device on a floor.
 4. Add the `water` / `air` / `energy` / `battery` label where it applies.
 5. Add the cards to the room section in §3 order (and to the room's phone pop-up). If
    the entity is bridged to HomeKit, add the new id to the bridge's include list.
-6. Run `python -m pytest -q stacks/home-assistant/tools/tests` (no hex/brand ids, no
+6. Run `uvx --with requests==2.32.3 --with pyyaml==6.0.2 pytest -q stacks/home-assistant/tools/tests` (no hex/brand ids, no
    card-mod, custom cards limited to style B).
 
 ## 8. Out of scope
@@ -317,13 +328,14 @@ place a device on a floor.
 
 ## 9. Reviewer checklist
 
-- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer, then `phone`, `kiosk` (`subview: true`); every view except Printer (owned by the printer session) `type: sections`, `theme: Bernese`.
+- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer · Phone (icon-only, visible, no `subview`); tabs 1 to 4 without `icon:`; no kiosk view until the tablets; every view except Printer (owned by the printer session) `type: sections`, `theme: Bernese`.
 - [ ] Rooms in §2 order; Basement starts Theater, Main starts Master Bedroom then Living Room; no empty room sections.
 - [ ] One section per room, all `column_span: 1`; heading card with temperature/humidity and conditional alert badges.
 - [ ] Cards in order lights → shades → climate/fan → media → vacuum; on/off half width, sliders/graphs full width; sensors as badges.
 - [ ] Control cards Mushroom, pop-ups/nav Bubble Card; no card-mod; no new custom card without an owner decision.
 - [ ] Every entity id follows §7 (no hex, `_2`, brand); card names drop the room and brands.
 - [ ] New devices have area and labels; Systems sections target labels, not entity lists.
-- [ ] No vacuum controls designed and the Bambu / 3D Printer views untouched (§6).
+- [ ] No new vacuum controls designed (the existing vacuum cards stay unchanged on the Vacuums tab) and the Bambu / 3D Printer views untouched (§6).
 - [ ] Phone page: pop-up hashes match area ids, `horizontal-buttons-stack` is the last card.
+- [ ] Button entities (`button.*`, `input_button.*`) never show their state.
 - [ ] `stacks/home-assistant/tools/tests` green; `lovelace.yaml` changed only if a dashboard is added or removed (needs an HA restart).

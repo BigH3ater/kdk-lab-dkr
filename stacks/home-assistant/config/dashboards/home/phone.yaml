@@ -1,0 +1,374 @@
+# Phone page (docs/reference/ha-dashboards.md §4), style B from dash-demo/b_mushroom_bubble.yaml.
+# A normal tab after Printer, icon only (mdi:cellphone), so the Companion app reaches it
+# in one tap from the tab bar (owner 2026-12-07; a subview had no way in from the app).
+# Top: chips (weather, inside temperature, alert chips only while on), then one Bubble
+# button per room in phone order (Theater, Master Bedroom, Living Room, rest of Main,
+# rest of Basement), then one pop-up per room with that room's cards from main.yaml /
+# basement.yaml in the same order. Pop-up hash = area id with "-" for "_".
+# The horizontal-buttons-stack MUST stay the last card of the view.
+# Pop-ups do not show in the visual editor: edit them here.
+# No vacuum controls (§6) and no Apple TV / HomePod players (§3).
+title: Phone
+path: phone
+icon: mdi:cellphone
+type: sections
+theme: Bernese
+max_columns: 3
+sections:
+
+# --- Overview: chips + room buttons ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: custom:mushroom-chips-card
+    grid_options: {columns: 12}
+    chips:
+    - type: weather
+      entity: weather.forecast_home
+      show_conditions: true
+      show_temperature: true
+    - type: entity
+      entity: sensor.living_room_thermostat_temperature
+      icon: mdi:home-thermometer
+      content_info: state
+    - type: entity
+      entity: sensor.theater_air_sensor_temperature
+      icon: mdi:home-floor-negative-1
+      content_info: state
+    # alert chips: only while on
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: binary_sensor.kitchen_dishwasher_aquastop
+        state: "on"
+      chip:
+        type: template
+        icon: mdi:water-alert
+        icon_color: red
+        content: Dishwasher leak
+        tap_action:
+          action: navigate
+          navigation_path: '#kitchen'
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: binary_sensor.p1s_smoke
+        state: "on"
+      chip:
+        type: template
+        icon: mdi:smoke-detector-variant-alert
+        icon_color: red
+        content: Printer smoke
+        tap_action:
+          action: navigate
+          navigation_path: /home-controls/printer
+  - type: custom:bubble-card
+    card_type: separator
+    name: Rooms
+    icon: mdi:floor-plan
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Theater
+    icon: mdi:theater
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#theater'
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Master Bedroom
+    icon: mdi:bed-king
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#master-bedroom'
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Living Room
+    icon: mdi:sofa
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#living-room'
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Kitchen
+    icon: mdi:silverware-fork-knife
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#kitchen'
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Master Bathroom
+    icon: mdi:shower
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#master-bathroom'
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Rachel's Office
+    icon: mdi:desk
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#rachels-office'
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Spare Bedroom 1
+    icon: mdi:bed
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#spare-bedroom-1'
+  - type: custom:bubble-card
+    card_type: button
+    button_type: name
+    name: Garage
+    icon: mdi:garage
+    grid_options: {columns: 6}
+    button_action:
+      tap_action:
+        action: navigate
+        navigation_path: '#garage'
+
+# --- Pop-ups (hidden until their hash is opened) + the footer stack ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#theater'
+    name: Theater
+    icon: mdi:theater
+    entity: light.theater_lights
+    cards:
+    - type: custom:mushroom-light-card
+      entity: light.theater_lights
+      name: All lights
+      show_brightness_control: true
+      use_light_color: true
+    - type: custom:mushroom-light-card
+      entity: light.theater_lights_1_2
+      name: Lights 1 & 2
+      show_brightness_control: true
+    - type: custom:mushroom-light-card
+      entity: light.theater_lights_3_4
+      name: Lights 3 & 4
+      show_brightness_control: true
+    - type: custom:mushroom-light-card
+      entity: light.theater_lights_5_6
+      name: Lights 5 & 6
+      show_brightness_control: true
+    - type: custom:mushroom-light-card
+      entity: light.theater_lights_7_8
+      name: Lights 7 & 8
+      show_brightness_control: true
+
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#master-bedroom'
+    name: Master Bedroom
+    icon: mdi:bed-king
+    entity: light.master_bedroom_ceiling_fan_light
+    cards:
+    - type: custom:mushroom-light-card
+      entity: light.master_bedroom_ceiling_fan_light
+      name: Fan Light
+    - type: custom:mushroom-cover-card
+      entity: cover.master_bedroom_north_shade
+      name: North Shade
+      show_position_control: true
+      show_buttons_control: true
+    - type: custom:mushroom-cover-card
+      entity: cover.master_bedroom_south_shade
+      name: South Shade
+      show_position_control: true
+      show_buttons_control: true
+    - type: custom:mushroom-fan-card
+      entity: fan.master_bedroom_ceiling_fan
+      name: Ceiling Fan
+      show_percentage_control: true
+      icon_animation: true
+
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#living-room'
+    name: Living Room
+    icon: mdi:sofa
+    entity: switch.living_room_outlet
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: switch.living_room_outlet
+      name: Outlet
+      icon: mdi:power-socket-us
+      tap_action: {action: toggle}
+    - type: custom:mushroom-cover-card
+      entity: cover.living_room_shade
+      name: Shade
+      show_position_control: true
+      show_buttons_control: true
+    - type: custom:mushroom-climate-card
+      entity: climate.living_room_thermostat
+      name: Thermostat
+      show_temperature_control: true
+      hvac_modes: [heat, cool, heat_cool, "off"]
+
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#kitchen'
+    name: Kitchen
+    icon: mdi:silverware-fork-knife
+    entity: switch.kitchen_outlet
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: switch.kitchen_outlet
+      name: Outlet
+      icon: mdi:power-socket-us
+      tap_action: {action: toggle}
+    - type: custom:mushroom-cover-card
+      entity: cover.kitchen_north_shade
+      name: North Shade
+      show_position_control: true
+      show_buttons_control: true
+    - type: custom:mushroom-cover-card
+      entity: cover.kitchen_south_shade
+      name: South Shade
+      show_position_control: true
+      show_buttons_control: true
+    - type: custom:bubble-card
+      card_type: separator
+      name: Dishwasher
+      icon: mdi:dishwasher
+    - type: custom:mushroom-entity-card
+      entity: sensor.kitchen_dishwasher_operation_state
+      name: Status
+      icon: mdi:dishwasher
+    - type: custom:mushroom-entity-card
+      entity: sensor.kitchen_dishwasher_remaining_program_time
+      name: Time Remaining
+      icon: mdi:timer-outline
+    - type: custom:mushroom-select-card
+      entity: select.kitchen_dishwasher_selected_program
+      name: Program
+    - type: custom:mushroom-entity-card
+      entity: button.kitchen_dishwasher_start
+      secondary_info: none            # a button's state is its last-press time
+      name: Start
+      icon: mdi:play
+      icon_color: green
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target: {entity_id: button.kitchen_dishwasher_start}
+    - type: custom:mushroom-entity-card
+      entity: button.kitchen_dishwasher_abort
+      secondary_info: none            # a button's state is its last-press time
+      name: Stop
+      icon: mdi:stop
+      icon_color: red
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target: {entity_id: button.kitchen_dishwasher_abort}
+        confirmation:
+          text: "Stop the dishwasher program?"
+    - type: custom:mushroom-entity-card
+      entity: switch.kitchen_dishwasher_power
+      name: Power
+      tap_action: {action: toggle}
+
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#master-bathroom'
+    name: Master Bathroom
+    icon: mdi:shower
+    cards:
+    - type: custom:mushroom-cover-card
+      entity: cover.master_bathroom_shade
+      name: Shade
+      show_position_control: true
+      show_buttons_control: true
+
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#rachels-office'
+    name: Rachel's Office
+    icon: mdi:desk
+    cards:
+    - type: custom:mushroom-cover-card
+      entity: cover.rachels_office_shade
+      name: Shade
+      show_position_control: true
+      show_buttons_control: true
+
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#spare-bedroom-1'
+    name: Spare Bedroom 1
+    icon: mdi:bed
+    cards:
+    - type: custom:mushroom-cover-card
+      entity: cover.spare_bedroom_1_shade
+      name: Shade
+      show_position_control: true
+      show_buttons_control: true
+
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: '#garage'
+    name: Garage
+    icon: mdi:garage
+    entity: switch.garage_spot_lights
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: switch.garage_spot_lights
+      name: Can Lights
+      icon: mdi:light-recessed
+      tap_action: {action: toggle}
+
+  # Footer nav, LAST card of the view. auto_order stays off until rooms have motion sensors.
+  - type: custom:bubble-card
+    card_type: horizontal-buttons-stack
+    auto_order: false
+    highlight_current_view: true
+    1_name: Theater
+    1_icon: mdi:theater
+    1_link: '#theater'
+    1_entity: light.theater_lights
+    2_name: Master Bedroom
+    2_icon: mdi:bed-king
+    2_link: '#master-bedroom'
+    3_name: Living Room
+    3_icon: mdi:sofa
+    3_link: '#living-room'
+    4_name: Kitchen
+    4_icon: mdi:silverware-fork-knife
+    4_link: '#kitchen'
+    5_name: Master Bathroom
+    5_icon: mdi:shower
+    5_link: '#master-bathroom'
+    6_name: Rachel's Office
+    6_icon: mdi:desk
+    6_link: '#rachels-office'
+    7_name: Spare Bedroom 1
+    7_icon: mdi:bed
+    7_link: '#spare-bedroom-1'
+    8_name: Garage
+    8_icon: mdi:garage
+    8_link: '#garage'
