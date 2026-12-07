@@ -585,6 +585,12 @@ console.log("Stage dock watcher -- behaviour");
   // the old any-time retry loop (f_dockevt) stands aside during a watched stage
   const ev = { payload: "idle", data: { old_state: { state: "returning" } } };
   eq(run("f_dockevt", ev, runFlow("w_42")), null, "f_dockevt: watched stage -> stands aside");
+  // every dock wait f_dw watches must also be in f_dockevt's list (2026-12-06 review: w_R2 was missing)
+  for (const w of ["w_48", "w_54", "w_R2", OFFICE.wait]) {
+    const fw = runFlow(w);
+    eq(run("f_dockevt", ev, fw), null, `f_dockevt: ${w} watched -> stands aside`);
+    ok(!fw.get("rr_dock"), `f_dockevt: ${w} -> no own retry loop started`);
+  }
   eq(run("f_dockevt", ev, mkFlow({ rr_pending: "", rr_dw: { state: "hold", wid: "w_42" } })), null, "f_dockevt: watcher holding -> stands aside");
   const fo = mkFlow({ rr_pending: "" });
   r = run("f_dockevt", ev, fo);
@@ -952,8 +958,8 @@ console.log("M2 -- vacuum only: no mop day, mop steps, water watch or mop helper
   const modes = flows.filter((n) => n.action === "select.select_option");
   ok(modes.length >= 10 && modes.every((n) => JSON.parse(n.data).option === "vacuum" && JSON.parse(n.data).entity_id === "select.miss_slave_cleaning_mode"),
      "every cleaning-mode call sets select.miss_slave_cleaning_mode to vacuum");
-  eq(byId["d_57"].wires, [["s_67"]], "end of run: final empty -> vacuum mode -> done (no mop gate)");
-  eq(byId["s_67"].wires, [["f_ev_done"]], "s_67 -> evt done");
+  eq(byId["d_57"].wires, [["s_67", "f_ev_done"]], "end of run: final empty -> vacuum mode AND evt done side by side (no mop gate)");
+  eq(byId["s_67"].wires, [[]], "s_67 (end-of-run mode set) is a leaf: a failed call can't leave the run active");
   eq(byId["f_pre"].outputs, 2, "f_pre: 2 outputs (no mop-only route)");
   eq(byId["f_pre"].wires, [["lo_R", "f_ev_start"], ["lo_n_pre"]], "f_pre -> main sweep + start evt / preflight note");
   const pre = (st) => run("f_pre", { a: 1 }, mkFlow({}), mkGlobal(state(st)));
@@ -964,6 +970,26 @@ console.log("M2 -- vacuum only: no mop day, mop steps, water watch or mop helper
   r = pre({ "vacuum.miss_slave": "error", "sensor.miss_slave_vacuum_error": "main_brush_jammed" });
   ok(r[0] && /robot error main brush jammed/.test(r[1].notify.message), "robot error -> note");
   eq(run("f_35", { b: 2 }, mkFlow({ rr_cancel: true, rr_pending: "w_42" })).b, 2, "f_35 passes the msg");
+  // a hand stop during the 120 s start-retry wait (f_39 -> d_40 -> f_35) cancels the retry
+  {
+    const fr = mkFlow({ rr_daily_retry: 0 });
+    const m0 = run("f_35", { a: 1, rr_noorder: true }, fr);
+    ok(fr.get("rr_cancel") === false && fr.get("rr_startgen") === 1 && !("rr_noorder" in m0), "fresh start: cancel cleared, startgen 1, ordered clean again");
+    const t = run("f_39", Object.assign({}, m0), fr);
+    ok(t[0] && t[0].rr_retry_gen === 1, "f_39 stamps the start generation on the retry");
+    eq(byId["d_40"].wires, [["f_35"]], "retry wait -> f_35");
+    fr.set("rr_cancel", true);                                    // f_hstop during the wait
+    eq(run("f_35", Object.assign({}, t[0]), fr), null, "hand stop during the retry wait -> retry dropped");
+    ok(fr.get("rr_cancel") === true, "and the cancel stays");
+    const fr2 = mkFlow({ rr_startgen: 1 });
+    const t2 = run("f_39", { a: 1 }, fr2)[0];
+    run("f_35", { a: 2 }, fr2);                                   // someone pressed Daily clean meanwhile
+    eq(run("f_35", Object.assign({}, t2), fr2), null, "newer start during the wait -> old retry dropped");
+    const fr3 = mkFlow({ rr_startgen: 4 });
+    const t3 = run("f_39", { a: 3, rr_noorder: true }, fr3)[0];
+    const m3 = run("f_35", t3, fr3);
+    ok(m3 && m3.a === 3 && !("rr_noorder" in m3) && fr3.get("rr_cancel") === false, "plain retry (no stop) still restarts, ordered again");
+  }
 }
 
 console.log("M3 -- schedule: weekdays 08:00, weekends 09:00, through the pause gate");
@@ -1036,7 +1062,12 @@ console.log("M4 -- room order: five jobs, ordered segments, office last");
   eq(byId["w_R2"].wires, [["f_r2done"], ["f_to_w_R2"]], "wait -> done? / timeout");
   eq(byId["f_r2done"].wires, [[OFFICE.settle, "f_ev_r2done"], [OFFICE.settle], ["lo_n_short"]], "done -> office stage (+r2done)");
   eq(byId["f_to_w_R2"].wires, [["lo_stop_R2"]], "timeout -> stop");
-  ok(byId["li_stop"].links.includes("lo_stop_R2") && byId["li_stop"].links.includes("lo_stop_Abat"), "li_stop lists the new stops");
+  ok(byId["li_stop"].links.includes("lo_stop_R2"), "li_stop lists the closet + baths stop");
+  ok(!byId["lo_stop_Abat"] && !byId["li_stop"].links.includes("lo_stop_Abat"), "no stop link for the master bedroom battery gate (it continues)");
+  // every stage f_dw watches is one f_dockevt stands aside for
+  const STG = [...byId["f_dw"].func.match(/const STAGES = \{([^}]*)\}/)[1].matchAll(/^\s*'?(\w+)'?:/gm)].map((m) => m[1]);
+  const WAT = byId["f_dockevt"].func.match(/const _watched = \[([^\]]*)\]/)[1].replace(/'/g, "").split(/,\s*/);
+  ok(STG.length >= 5 && STG.every((k) => WAT.includes(k)), `f_dockevt watched list covers every f_dw stage (${STG.join(", ")})`);
   eq(byId[OFFICE.done].wires, [["d_55", OFFICE.evtDone], ["d_55"], ["lo_n_short"]], "office last -> final empty");
   // catches: the first robot command retries the start; later commands cancel
   eq(byId["cat_38"].scope, ["s_mv_R", "s_mv2_R"], "start retry covers the first mode calls");
@@ -1063,6 +1094,23 @@ console.log("M5 -- ordered clean refused -> one plain resend, then the old failu
   ok(!r[0] && !r[1] && !r[2] && r[3], "s_R2 plain form fails too -> f_fail (alert + cancel)");
   r = run("f_ordfb", err("x"), mkFlow({}));
   ok(r[3] && !r[0], "unknown source -> f_fail");
+  // only a refusal drops the order; a transient error keeps it and takes the normal path
+  const terr = (src, m) => ({ error: { message: m, source: { id: src } }, rr_wgen: 1 });
+  for (const m of ["Connection lost", "timeout", "Failed to send command: no response", "HA not connected"]) {
+    r = run("f_ordfb", terr("s_49", m), mkFlow({}));
+    ok(!r[0] && r[2] && r[2].rr_noorder !== true, `s_49 "${m}" -> start retry, still ordered`);
+    r = run("f_ordfb", terr("s_R2", m), mkFlow({}));
+    ok(!r[1] && r[3] && r[3].rr_noorder !== true, `s_R2 "${m}" -> f_fail (mid-run path), no unordered resend`);
+  }
+  for (const m of ["unknown_method", "Unknown method: app_segment_clean", "invalid_param", "Invalid params", "not supported", "error -10000"]) {
+    r = run("f_ordfb", terr("s_49", m), mkFlow({}));
+    ok(r[0] && r[0].rr_noorder === true, `refusal "${m}" -> one plain resend`);
+  }
+  // the flag is per stage: cleared before the closet + baths job and on every (re)start
+  const g = mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum" }));
+  r = run("f_mv_R2", { rr_noorder: true, x: 1 }, mkFlow({}), g);
+  ok(r[0] && r[0].x === 1 && !("rr_noorder" in r[0]), "f_mv_R2 clears rr_noorder: closet + baths is ordered again");
+  ok(!("rr_noorder" in run("f_35", { rr_noorder: true }, mkFlow({}))), "f_35 clears rr_noorder");
   // f_39 counts the start retries (bounded at 8): the plain resend does not loop
   const f = mkFlow({ rr_daily_retry: 8 });
   const t = run("f_39", {}, f);
@@ -1077,12 +1125,18 @@ console.log("M6 -- master bedroom: two zones on Miss Slave's map, dump between t
   ok(z("s_37").command === "app_zoned_clean" && z("s_43").command === "app_zoned_clean", "zones are app_zoned_clean");
   ok(z("s_37").params[0][2] === z("s_43").params[0][0], "halves meet at x 13170, no gap");
   eq(run("f_ev_za", {}).rr_evt, "zoneA", "f_ev_za emits zoneA");
-  // battery gate timeout stops the run with its own wording
-  let r = run("f_Abat_to", { rr_wgen: 2 }, mkFlow({ rr_waitgen: 2, rr_pending: "w_Abat" }));
-  ok(r && r.rr_stage === "Master bedroom (battery wait)" && r.rr_mins === 120 && /50%/.test(r.rr_why), "battery timeout -> stall msg");
-  eq(byId["f_Abat_to"].wires, [["lo_stop_Abat"]], "-> li_stop");
-  const s = run("f_stall", r, mkFlow({}), mkGlobal(state({ "sensor.miss_slave_status": "charging" })));
-  ok(/^The battery did not reach 50% within 120 min after the main sweep \(is it charging\?\)\. Vacuum is charging\./.test(s[0].notify.message), "f_stall uses rr_why");
+  // battery gate timeout (owner 2026-12-06): carry on with the master bedroom;
+  // the robot recharge-resumes by itself mid-job. Never a stall.
+  const fA = mkFlow({ rr_waitgen: 2, rr_pending: "w_Abat" });
+  let r = run("f_Abat_to", { rr_wgen: 2, k: 7 }, fA);
+  ok(r && r.k === 7 && !("rr_stage" in r) && fA.get("rr_pending") === "" && !fA.get("rr_cancel"), "battery timeout -> continue (no stall msg, run not cancelled)");
+  eq(byId["f_Abat_to"].wires, [["lo_runA"]], "battery timeout -> master bedroom zone A (same as battery ok)");
+  eq(byId["g_Abat"].wires, [["lo_runA"]], "battery ok -> master bedroom zone A");
+  ok(/recharge/.test(byId["f_Abat_to"].func) && /50%/.test(byId["f_Abat_to"].func), "f_Abat_to explains why it continues");
+  eq(run("f_Abat_to", { rr_wgen: 2 }, mkFlow({ rr_waitgen: 2, rr_cancel: true })), null, "battery timeout after a cancel -> nothing");
+  // f_stall still uses rr_why when a stage passes one
+  const s = run("f_stall", { rr_stage: "X", rr_mins: 5, rr_why: "Custom why." }, mkFlow({}), mkGlobal(state({ "sensor.miss_slave_status": "charging" })));
+  ok(/^Custom why\. Vacuum is charging\./.test(s[0].notify.message), "f_stall uses rr_why");
   eq(run("f_Abat_to", { rr_wgen: 1 }, mkFlow({ rr_waitgen: 2 })), null, "stale battery timeout dropped");
   const fa = mkFlow({ rr_waitgen: 3 });
   const m = {};

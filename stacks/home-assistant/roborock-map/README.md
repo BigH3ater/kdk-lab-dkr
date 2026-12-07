@@ -2,7 +2,8 @@
 
 Recolours Home Assistant's Roborock map (Miss Slave's `image.miss_slave_map_0`,
 the main floor since 2026-12-06; it was Mr Slave's `image.mr_slave_main_floor_2`)
-into the Kodiak palette and keeps the cleaning path visible. Same image size
+into the Kodiak palette, keeps the cleaning path visible, and masks the glass
+deck-door LiDAR spill below the kitchen. Same image size
 and pixel geometry as the source (1204x1308 for Miss Slave's map), so the map
 card's calibration points are the parser's own.
 
@@ -66,10 +67,11 @@ visible on every room.
   `room_fallback` (room-coloured pixels no seed claims), `carpet_tint`,
   `carpet_mix`.
 - `mask.polygons` — lists of `[x, y]` image pixels, cleared to transparent.
-  None on Miss Slave's map (Mr Slave's glass-door spill polygon was for his
-  map's geometry). A small kitchen-coloured wedge below the kitchen
-  (px ~880-955, y ~890-945) may be the same spill; mask it here if so.
-- `mask.seal` — `[x1, y1, x2, y2, width]` lines in wall colour. None.
+  Current polygon: the glass deck-door spill below the kitchen on Miss
+  Slave's map, x 884-964, y 912-968 (the kitchen fill leaked through a gap in
+  the bottom wall).
+- `mask.seal` — `[x1, y1, x2, y2, width]` lines in wall colour: one line
+  across that gap (y 908, x 880-936, 8 px) to close the kitchen outline.
 
 A change is a number edit + PR + deploy (the image is rebuilt). Preview:
 

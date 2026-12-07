@@ -684,7 +684,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "start daily run",
-        "func": "// Start a daily run (schedule via f_pause, or the Daily Clean button t_33).\n// Vacuum only since 2026-12-06: no mop day, no mop pass.\nflow.set('rr_cancel', false);\nflow.set('rr_pending', '');\nreturn msg;",
+        "func": "// Start a daily run (schedule via f_pause, or the Daily Clean button t_33),\n// or a start retry from f_39 (d_40, 120 s later; msg.rr_retry_gen set).\n// Vacuum only since 2026-12-06: no mop day, no mop pass.\n// A hand stop (f_hstop sets rr_cancel) or a newer start during the retry wait\n// drops the pending retry: rr_startgen is bumped by every fresh start and\n// stamped on the retry msg by f_39.\nif (msg.rr_retry_gen !== undefined) {\n    if (flow.get('rr_cancel') || msg.rr_retry_gen !== flow.get('rr_startgen')) {\n        node.status({fill:'grey', shape:'ring', text:'start retry dropped (stopped or restarted)'});\n        return null;\n    }\n} else {\n    flow.set('rr_startgen', (flow.get('rr_startgen') || 0) + 1);\n}\nflow.set('rr_cancel', false);\nflow.set('rr_pending', '');\ndelete msg.rr_noorder;   // ordered clean again on every start / retry\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -787,7 +787,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "retry daily start?",
-        "func": "let n=(flow.get('rr_daily_retry')||0)+1; flow.set('rr_daily_retry',n);\nif(n<=8){ node.status({fill:'yellow',shape:'ring',text:'retry '+n+'/8'}); return [msg,null]; }\nreturn [null,msg];",
+        "func": "let n=(flow.get('rr_daily_retry')||0)+1; flow.set('rr_daily_retry',n);\nif(n<=8){ msg.rr_retry_gen=flow.get('rr_startgen')||0; node.status({fill:'yellow',shape:'ring',text:'retry '+n+'/8'}); return [msg,null]; }\nreturn [null,msg];",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -1310,7 +1310,8 @@
         "y": 885,
         "wires": [
             [
-                "s_67"
+                "s_67",
+                "f_ev_done"
             ]
         ],
         "g": "g_sweep"
@@ -1340,9 +1341,7 @@
         "x": 2360,
         "y": 940,
         "wires": [
-            [
-                "f_ev_done"
-            ]
+            []
         ],
         "g": "g_sweep"
     },
@@ -2891,7 +2890,6 @@
             "lo_stop_48",
             "lo_stop_54",
             "lo_stop_dw",
-            "lo_stop_Abat",
             "lo_stop_R2"
         ],
         "x": 150,
@@ -3421,7 +3419,6 @@
             "f_r2done",
             "f_ev_r2",
             "f_ev_r2done",
-            "lo_stop_Abat",
             "lo_runA",
             "d_rc",
             "f_rc",
@@ -3730,7 +3727,7 @@
         "z": "rr_tab_1",
         "g": "g_dock",
         "name": "did not dock? / docked",
-        "func": "const _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\n\n// Robot gave up on the way home (returning -> idle) -> start the retry loop.\n// Back on the dock -> reset, and clear the alert if one was sent.\nconst nu = msg.payload;\nconst old = msg.data && msg.data.old_state && msg.data.old_state.state;\nconst d = flow.get('rr_dock') || {busy: false, n: 0, alerted: false};\nif (nu === 'docked') {\n    if (!d.busy && !d.alerted) return null;\n    flow.set('rr_dock', {busy: false, n: 0, alerted: false});\n    node.status({fill: 'green', text: 'docked after ' + d.n + ' retr' + (d.n === 1 ? 'y' : 'ies')});\n    const ok = d.alerted ? {notify: {title: 'Vacuum: back on the dock',\n        message: 'The vacuum docked and is charging again.', tag: 'rr_dock_failed', urgent: false}} : null;\n    return [null, ok, {rr_evt: 'dock', rr_phase: 'Docked after retry'}];\n}\n// During a daily-run stage the stage dock watcher (f_dw, group 9) handles it.\nconst _dw = flow.get('rr_dw') || {};\nconst _watched = ['w_42', 'w_48', 'w_54', '207dee7e272ef8ca'].includes(flow.get('rr_pending'));\nif (old === 'returning' && nu === 'idle' && (_watched || _dw.state === 'retry' || _dw.state === 'hold')) {\n    node.status({fill: 'grey', shape: 'ring', text: 'daily run: stage dock watcher handles it'});\n    return null;\n}\n// Not a failed dock (2026-11-19, the loop is live now that t_dock passes msg.data):\n//   - a person stopped it on the way home: a user on the change that is not\n//     Node-RED's own (rr_nr_uid; not learned yet -> own only within 2 min of\n//     rr_own_cmd_at, as in f_ev_idle);\n//   - a hand stop is being handled: rr_cancel and a Node-RED stop / return within\n//     2 min (f_hstop stops a returning robot too; f_hs_home sends it home).\nconst OWN_MS = 2 * 60 * 1000;\nconst ctx = (msg.data && msg.data.new_state && msg.data.new_state.context) || {};\nconst uid = ctx.user_id || '';\nconst ownUid = flow.get('rr_nr_uid') || '';\nconst recentOwn = (Date.now() - (flow.get('rr_own_cmd_at') || 0)) < OWN_MS;\nconst person = !!uid && (ownUid ? uid !== ownUid : !recentOwn);\nif (old === 'returning' && nu === 'idle' && (person || (flow.get('rr_cancel') && recentOwn))) {\n    node.status({fill: 'grey', shape: 'ring', text: person ? 'stopped by a person: no retry' : 'hand stop handles it'});\n    return null;\n}\nif (old === 'returning' && nu === 'idle' && !d.busy) {\n    flow.set('rr_dock', {busy: true, n: 0, alerted: false});\n    node.status({fill: 'yellow', text: 'did not dock \u2014 retrying'});\n    return [msg, null, null];\n}\nreturn null;\n",
+        "func": "const _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\n\n// Robot gave up on the way home (returning -> idle) -> start the retry loop.\n// Back on the dock -> reset, and clear the alert if one was sent.\nconst nu = msg.payload;\nconst old = msg.data && msg.data.old_state && msg.data.old_state.state;\nconst d = flow.get('rr_dock') || {busy: false, n: 0, alerted: false};\nif (nu === 'docked') {\n    if (!d.busy && !d.alerted) return null;\n    flow.set('rr_dock', {busy: false, n: 0, alerted: false});\n    node.status({fill: 'green', text: 'docked after ' + d.n + ' retr' + (d.n === 1 ? 'y' : 'ies')});\n    const ok = d.alerted ? {notify: {title: 'Vacuum: back on the dock',\n        message: 'The vacuum docked and is charging again.', tag: 'rr_dock_failed', urgent: false}} : null;\n    return [null, ok, {rr_evt: 'dock', rr_phase: 'Docked after retry'}];\n}\n// During a daily-run stage the stage dock watcher (f_dw, group 9) handles it.\nconst _dw = flow.get('rr_dw') || {};\nconst _watched = ['w_42', 'w_48', 'w_54', 'w_R2', '207dee7e272ef8ca'].includes(flow.get('rr_pending'));\nif (old === 'returning' && nu === 'idle' && (_watched || _dw.state === 'retry' || _dw.state === 'hold')) {\n    node.status({fill: 'grey', shape: 'ring', text: 'daily run: stage dock watcher handles it'});\n    return null;\n}\n// Not a failed dock (2026-11-19, the loop is live now that t_dock passes msg.data):\n//   - a person stopped it on the way home: a user on the change that is not\n//     Node-RED's own (rr_nr_uid; not learned yet -> own only within 2 min of\n//     rr_own_cmd_at, as in f_ev_idle);\n//   - a hand stop is being handled: rr_cancel and a Node-RED stop / return within\n//     2 min (f_hstop stops a returning robot too; f_hs_home sends it home).\nconst OWN_MS = 2 * 60 * 1000;\nconst ctx = (msg.data && msg.data.new_state && msg.data.new_state.context) || {};\nconst uid = ctx.user_id || '';\nconst ownUid = flow.get('rr_nr_uid') || '';\nconst recentOwn = (Date.now() - (flow.get('rr_own_cmd_at') || 0)) < OWN_MS;\nconst person = !!uid && (ownUid ? uid !== ownUid : !recentOwn);\nif (old === 'returning' && nu === 'idle' && (person || (flow.get('rr_cancel') && recentOwn))) {\n    node.status({fill: 'grey', shape: 'ring', text: person ? 'stopped by a person: no retry' : 'hand stop handles it'});\n    return null;\n}\nif (old === 'returning' && nu === 'idle' && !d.busy) {\n    flow.set('rr_dock', {busy: true, n: 0, alerted: false});\n    node.status({fill: 'yellow', text: 'did not dock \u2014 retrying'});\n    return [msg, null, null];\n}\nreturn null;\n",
         "outputs": 3,
         "timeout": 0,
         "noerr": 0,
@@ -5444,7 +5441,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "master bedroom battery timeout -> stop",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// The master bedroom zones, the closet + baths and the office all still follow\n// the 6-room sweep, which can dock low. Not reaching 50% in 120 min means it is\n// not charging: stop the run (f_stall: alert, cancel, restore the mode).\nnode.status({fill:'red', text:'battery did not reach 50%'});\nreturn {rr_stage: 'Master bedroom (battery wait)', rr_mins: 120,\n        rr_why: 'The battery did not reach 50% within 120 min after the main sweep (is it charging?).'};",
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Not at 50% within 120 min: carry on with the master bedroom anyway (owner,\n// 2026-12-06). The robot pauses at <= 20 % mid-job, recharges and resumes by\n// itself (binary_sensor.rr_recharge_pause), so a slow charge costs time, not\n// the run. 50% is measured: ~0.85 %/m2, the tail after the sweep is ~25 % plus\n// reserve. Not a stall, unlike the office gate this never skips a room.\nnode.status({fill:'yellow', text:'battery < 50% after 120 min: continuing'});\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -5455,23 +5452,9 @@
         "y": 1085,
         "wires": [
             [
-                "lo_stop_Abat"
+                "lo_runA"
             ]
         ],
-        "g": "g_sweep"
-    },
-    {
-        "id": "lo_stop_Abat",
-        "type": "link out",
-        "z": "rr_tab_1",
-        "name": "\u2192 stop",
-        "mode": "link",
-        "links": [
-            "li_stop"
-        ],
-        "x": 1440,
-        "y": 1085,
-        "wires": [],
         "g": "g_sweep"
     },
     {
@@ -5587,7 +5570,7 @@
         "id": "f_mv_R2",
         "type": "function",
         "name": "mode is vacuum? (C)",
-        "func": "if (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\n\nflow.set('rr_zone_t', Date.now());\nconst m = st('select.miss_slave_cleaning_mode');\nif (m === 'vacuum' || m === undefined) { node.status({fill:'green',text:String(m)}); return [msg, null]; }\nnode.warn('cleaning mode is ' + m + ' after set; retrying once (C)');\nnode.status({fill:'yellow',text:'retry: was ' + m});\nreturn [null, msg];\n",
+        "func": "// Per-stage ordered-clean fallback: a refusal in the main sweep (f_ordfb,\n// msg.rr_noorder) must not drop the order for the closet + baths job.\ndelete msg.rr_noorder;\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\n\nflow.set('rr_zone_t', Date.now());\nconst m = st('select.miss_slave_cleaning_mode');\nif (m === 'vacuum' || m === undefined) { node.status({fill:'green',text:String(m)}); return [msg, null]; }\nnode.warn('cleaning mode is ' + m + ' after set; retrying once (C)');\nnode.status({fill:'yellow',text:'retry: was ' + m});\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -5854,7 +5837,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "ordered clean refused? resend plain once",
-        "func": "// The two multi-room jobs (s_49 main sweep, s_R2 closet + baths) ask the robot\n// to follow the list order with clean_order_mode 1 (app \"clean in order\";\n// Miss Slave reports feature isOrderCleanSupported). If the firmware refuses\n// that form, send the same segments ONCE more without it (rr_noorder): the\n// stage boundaries still keep the coarse order, the robot then picks the order\n// inside the job. A second failure is a real one:\n//   s_49 (first robot command of the run) -> f_39 start retry (connection lost)\n//   s_R2 (mid-run)                        -> f_fail (alert, cancel the rest)\n// out0 -> s_49, out1 -> s_R2, out2 -> f_39, out3 -> f_fail\nconst src = (msg.error && msg.error.source && msg.error.source.id) || '';\nconst i = src === 's_49' ? 0 : src === 's_R2' ? 1 : -1;\nif (i < 0) return [null, null, null, msg];\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null, null, null]; }\nif (msg.rr_noorder !== true) {\n    node.warn('ordered segment clean refused (' + ((msg.error && msg.error.message) || '?') + '); resending without clean_order_mode');\n    node.status({fill:'yellow', text:'no order: ' + src});\n    msg.rr_noorder = true;\n    delete msg.error;\n    const out = [null, null, null, null];\n    out[i] = msg;\n    return out;\n}\nnode.status({fill:'red', text:'failed twice: ' + src});\nreturn i === 0 ? [null, null, msg, null] : [null, null, null, msg];",
+        "func": "// The two multi-room jobs (s_49 main sweep, s_R2 closet + baths) ask the robot\n// to follow the list order with clean_order_mode 1 (app \"clean in order\";\n// Miss Slave reports feature isOrderCleanSupported). Only if the robot REFUSES\n// that form (unknown method / invalid params / not supported) is the same\n// segment list sent ONCE more without it (msg.rr_noorder): the stage\n// boundaries still keep the coarse order, the robot then picks the order\n// inside the job. Any other error (e.g. \"Connection lost\") keeps the ordered\n// form and takes the stage's normal failure path, as does a second failure:\n//   s_49 (first robot command of the run) -> f_39 start retry (ordered again:\n//        f_35 clears rr_noorder)\n//   s_R2 (mid-run)                        -> f_fail (alert, cancel the rest)\n// rr_noorder is per stage: f_35 and f_mv_R2 delete it, so one refusal never\n// carries into the next stage or the next run.\n// out0 -> s_49, out1 -> s_R2, out2 -> f_39, out3 -> f_fail\nconst REFUSED = /unknown[ _]?method|invalid[ _]?param|bad[ _]?param|not[ _]?support|unsupported|-3260[12]|-10000/i;\nconst src = (msg.error && msg.error.source && msg.error.source.id) || '';\nconst i = src === 's_49' ? 0 : src === 's_R2' ? 1 : -1;\nif (i < 0) return [null, null, null, msg];\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null, null, null]; }\nconst why = String((msg.error && msg.error.message) || '');\nif (msg.rr_noorder !== true && REFUSED.test(why)) {\n    node.warn('ordered segment clean refused (' + why + '); resending without clean_order_mode');\n    node.status({fill:'yellow', text:'no order: ' + src});\n    msg.rr_noorder = true;\n    delete msg.error;\n    const out = [null, null, null, null];\n    out[i] = msg;\n    return out;\n}\nnode.status({fill:'red', text:(msg.rr_noorder ? 'failed twice: ' : 'failed: ') + src});\nreturn i === 0 ? [null, null, msg, null] : [null, null, null, msg];",
         "outputs": 4,
         "timeout": 0,
         "noerr": 0,
@@ -5884,7 +5867,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "room button -> segment (vacuum mode first)",
-        "func": "// Room buttons (input_button.rr_clean_<room>) -> one app_segment_clean on Miss\n// Slave's map (2026-12-06 segment ids). Vacuum only: s_btnmode sets the\n// cleaning mode to vacuum before every job (the robots go back to vac_and_mop\n// after a job). Ids kept from Mr Slave's buttons; only the segments changed.\nconst SEG = {\"laundry_room\": 12, \"garage_entrance\": 10, \"half_bath\": 11, \"kitchen\": 3, \"living_room\": 7, \"hallway\": 5, \"master_bedroom\": 4, \"master_bedroom_closet\": 2, \"master_bathroom\": 1, \"bathroom_1\": 9, \"rachels_office\": 8};\nconst key = String(msg.topic || '').replace('input_button.rr_clean_', '');\nconst seg = SEG[key];\nif (!seg) { node.warn('no segment for ' + msg.topic); return null; }\nmsg.rr_segments = [seg];\nnode.status({fill:'blue', text: key + ' -> segment ' + seg});\nreturn msg;",
+        "func": "// Room buttons (input_button.rr_clean_<room>) -> one app_segment_clean on Miss\n// Slave's map (2026-12-06 segment ids). Vacuum only: s_btnmode sets the\n// cleaning mode to vacuum before every job (the mode is whatever the last job\n// or the app left). Ids kept from Mr Slave's buttons; only the segments changed.\nconst SEG = {\"laundry_room\": 12, \"garage_entrance\": 10, \"half_bath\": 11, \"kitchen\": 3, \"living_room\": 7, \"hallway\": 5, \"master_bedroom\": 4, \"master_bedroom_closet\": 2, \"master_bathroom\": 1, \"bathroom_1\": 9, \"rachels_office\": 8};\nconst key = String(msg.topic || '').replace('input_button.rr_clean_', '');\nconst seg = SEG[key];\nif (!seg) { node.warn('no segment for ' + msg.topic); return null; }\nmsg.rr_segments = [seg];\nnode.status({fill:'blue', text: key + ' -> segment ' + seg});\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,

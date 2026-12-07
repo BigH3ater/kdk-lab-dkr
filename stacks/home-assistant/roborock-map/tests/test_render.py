@@ -102,6 +102,8 @@ def test_shipped_config_is_valid():
     assert len(set(fills)) == 11
     for poly in cfg["mask"]["polygons"]:
         assert len(poly) >= 3
+    # glass deck-door spill below the kitchen: one polygon + one seal line
+    assert len(cfg["mask"]["polygons"]) == 1 and len(cfg["mask"]["seal"]) == 1
     for spec in cfg["rooms"].values():
         x, y = spec["seed"]
         assert 0 <= x < 1204 and 0 <= y < 1308   # inside image.miss_slave_map_0

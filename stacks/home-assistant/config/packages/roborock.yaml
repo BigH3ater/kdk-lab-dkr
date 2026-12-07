@@ -438,7 +438,8 @@ automation:
               - action: input_boolean.turn_off
                 target: { entity_id: input_boolean.rr_off_charger_alerted }
 
-  # Job still open at 21:55. Do-not-disturb (22:00-08:00) stops the robot from
+  # Job still open at 21:55. Do-not-disturb (robot-side setting on Miss Slave:
+  # 22:00-07:55, time.miss_slave_do_not_disturb_begin/_end) stops the robot from
   # resuming after a recharge, so a sweep that is recharging (or will need to)
   # won't finish tonight. This only fires on an unusually long day. No auto-clear: tag
   # replaces it the next time, and a clear on every job end would be noise.
@@ -471,8 +472,9 @@ automation:
   # Robot error, both robots (2026-12-06). Miss Slave (main floor): titled by
   # kind from sensor.rr_vacuum_error advice (stuck/trapped, jam, charging, dock
   # wash tray, dock water, dirty sensor), tag rr_stuck. Mr Slave (no schedule
-  # any more, still hand-run): his raw error code in words, own tag
-  # rr_stuck_mr_slave so the two never replace each other's alert.
+  # any more, still hand-run): his raw error code in words, normal priority
+  # (not time-sensitive), own tag rr_stuck_mr_slave so the two never replace
+  # each other's alert.
   # 2026-10-25 12:52 the robot was robot_trapped for 14 min mid-sweep with no
   # phone alert. 1 min debounce so a self-clearing blip doesn't page (the 1-3 s
   # clean_carousel_exception blips of 2026-11-03 never page; see the follow-up
@@ -533,7 +535,8 @@ automation:
                     Clear it, then press the power button or put him on the dock.
                     The Roborock app has the details.
                   tag: "{{ tag }}"
-                  urgent: true
+                  # normal priority (owner 2026-12-06): he is hand-run now
+                  urgent: false
           - conditions: "{{ trigger.id == 'cleared' }}"
             sequence:
               - action: script.rr_notify

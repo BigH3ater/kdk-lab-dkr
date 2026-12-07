@@ -138,8 +138,9 @@ Rules the page follows:
   page, in `f_pre` and in `rr_dock_error_alert`.
 - **Alerts.** `rr_stuck_alert` pages for **both** robots: Miss Slave titled by
   error kind (stuck, jam, can't charge, dock wash tray, dock water, dirty
-  sensor; tag `rr_stuck`), Mr Slave with his raw error in words (tag
-  `rr_stuck_mr_slave`, so neither replaces the other). `rr_dock_error_alert`,
+  sensor; tag `rr_stuck`), Mr Slave with his raw error in words at normal
+  priority (not time-sensitive; tag `rr_stuck_mr_slave`, so neither replaces
+  the other). `rr_dock_error_alert`,
   `rr_off_charger_alert` and `rr_dnd_unfinished_alert` watch Miss Slave only.
   The off-charger alert stays quiet while the robot reports an error (the
   error alert has already paged). Follow-up, not built: the 1-3 s
@@ -182,10 +183,13 @@ every pixel is an exact palette colour).
   `#ece2d0`, dock ember, robot paper. Rooms 2/12 (closet / laundry on this
   map), 8/13 and 10/15 share a parser colour, so rooms are told apart by a
   seed pixel each and a flood fill, not by colour alone.
-- **Mask.** None on Miss Slave's map (Mr Slave's glass-door spill polygon was
-  dropped with his map). A small kitchen-coloured wedge below the kitchen
-  (px ~880-955, y ~890-945) may be the same spill: add a `mask.polygons`
-  entry if the owner wants it gone.
+- **Mask.** The glass deck-door spill below the kitchen (LiDAR through the
+  glass): the kitchen fill leaked through a gap in the bottom wall. A polygon
+  in `roborock-map/config.json` (`mask`, image px x 884-964, y 912-968) is
+  cleared to transparent and a `seal` line in wall colour (y 908, x 880-936,
+  8 px) closes the kitchen outline. Image pixels on the 1204 × 1308 render;
+  checked with a render of the 2026-12-06 map. (Mr Slave's own glass-door
+  polygon went with his map.)
 - **Geometry** is untouched (same size and pixels), so the card's calibration
   points are the parser's. The Map tab reads the template image
   `image.mr_slave_map_kodiak` (unique_id `rr_map_kodiak`; the registered id
@@ -238,14 +242,17 @@ The page reads the job from the robot through two package helpers:
 Node-RED drives Miss Slave on the main floor, vacuum only. Schedule:
 **weekdays 08:00** (`i_31`, `0 8 * * 1-5`) and **weekends 09:00** (`i_32`,
 `0 9 * * 0,6`), both through the pause gate `f_pause`
-(`input_boolean.rr_schedules_paused`). The Daily clean button (`t_33`)
-bypasses the pause. Do-not-disturb on the robot is 22:00-08:00, so the
-weekday start is right at its end.
+(`input_boolean.rr_schedules_paused`; while it is on no scheduled run fires).
+The Daily clean button (`t_33`) bypasses the pause. The dashboard's "Next
+clean" badge (`rr_next_run`) ignores the pause: it shows the next slot either
+way. Do-not-disturb is a **robot-side setting** on Miss Slave: 22:00-07:55
+(`time.miss_slave_do_not_disturb_begin` / `_end`, set 2026-12-06 so the 08:00
+weekday start is outside it). Mr Slave's DND is unchanged.
 
 | Seg | Room (HA area) | `input_button` / stamp key | Run order |
 |--:|---|---|--:|
 | 12 | Laundry Room (`laundry_room`), dock | `rr_clean_laundry_room` | 1 |
-| 10 | Garage Entry (`garage`) | `rr_clean_garage_entrance` | 2 |
+| 10 | Garage Entry (area `garage`) | `rr_clean_garage_entrance` | 2 |
 | 11 | Half Bath (`half_bath`) | `rr_clean_half_bath` | 3 |
 | 3 | Kitchen (`kitchen`) | `rr_clean_kitchen` | 4 |
 | 7 | Living Room (`living_room`), includes the front door entry | `rr_clean_living_room` | 5 |
@@ -259,7 +266,9 @@ weekday start is right at its end.
 The helper ids keep their old keys (`bathroom_1` = Full Bath, …); only the
 friendly names changed. Spare Bedroom 1 is not on Miss Slave's map: its
 button, stamp and tile are gone. The Front Door Entry button is gone too:
-segment 7 (Living Room) covers the entry.
+segment 7 (Living Room) covers the entry. "Garage Entry" is the owner's
+name for segment 10; it maps to the HA area `garage` (#640), whose name is
+just "Garage".
 
 **Stages** (each its own robot job; the flow waits for the dock,
 `sensor.miss_slave_status` = `charging`, before the next):
@@ -267,18 +276,25 @@ segment 7 (Living Room) covers the entry.
 | # | Phase (`input_text.rr_run_phase`) | Robot job | Dock wait | Stamps |
 |---|---|---|---|---|
 | 1 | Main floor sweep (6 rooms) | vacuum mode, then `app_segment_clean` [12, 10, 11, 3, 7, 5], ordered | 150 min (+ recharge watcher) | the 6 rooms |
-| 2 | Master bedroom — zone A | battery gate ≥ 50 % (120 min), vacuum mode, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 40 min | — |
+| 2 | Master bedroom — zone A | battery gate ≥ 50 % (120 min, then continue anyway), vacuum mode, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 40 min | — |
 | 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 40 min | master bedroom |
 | 4 | Closet and baths (3 rooms) | vacuum mode, `app_segment_clean` [2, 1, 9], ordered | 60 min | closet, master bath, full bath |
 | 5 | Rachel's office (last) | battery gate ≥ 30 % (90 min, skip on timeout), vacuum mode, `app_segment_clean` [8] | 40 min | Rachel's office |
 
 Between stages the dock empties the bin (8 s settle, best-effort
-`app_start_collect_dust`, 50 s) and the run checks `rr_cancel`. The master
-bedroom battery gate timing out is a stall (`f_Abat_to` → `f_stall`: "The
-battery did not reach 50% within 120 min after the main sweep"); the office
-gate timing out skips the office (as before). Zone coordinates come from
-room 4's extent on the map (x 11100-15240, y 18662-23250 mm); y starts at
-18760 to stay out of the closet/bath strip at y 18750.
+`app_start_collect_dust`, 50 s) and the run checks `rr_cancel`.
+
+- **Master bedroom battery gate.** 50 % is measured (owner, two runs): ~0.85 %
+  per m², a full house about 70 %, charging about 2.5 min per 1 %; the tail
+  after the sweep (bedroom, closet, baths, office) is ~25 % plus reserve. If
+  50 % is not reached within 120 min, `f_Abat_to` **continues** with zone A
+  anyway: the robot pauses at ≤ 20 % mid-job, recharges and resumes by itself
+  (`binary_sensor.rr_recharge_pause`). It is never a stall. The office gate
+  (≥ 30 %, 90 min) still skips the office on timeout.
+- **Zones.** Room 4 spans x 11100-15240, y 18662-23250 mm on the map. The
+  zones cover 99.5 % of segment 4 and also take in about 1.3 m² of the master
+  closet and about 1.5 m² of the master bathroom where those rooms meet the
+  bedroom: harmless, both are vacuumed in the next job.
 
 **Room order inside a job.** Stage boundaries guarantee the coarse order
 (sweep → bedroom → closet/baths → office). Inside the two multi-room jobs:
@@ -293,11 +309,18 @@ room 4's extent on the map (x 11100-15240, y 18662-23250 mm); y starts at
   feature bit 123, `is_order_clean_supported`). `get_clean_sequence` could not
   be read back through the local server log.
 - Design. `s_49` and `s_R2` send the list with `clean_order_mode: 1`
-  (JSONata, `dataType: jsonata`). If the robot refuses the call, `cat_ord` →
-  `f_ordfb` resends it **once** without the flag (`msg.rr_noorder`): the room
-  set still gets cleaned, in the robot's own order. A second failure goes to
-  the old paths: `s_49` to the start retry (`f_39`, bounded at 8), `s_R2` to
-  `f_fail` (alert + cancel).
+  (JSONata, `dataType: jsonata`). Only if the robot **refuses** the call
+  (error text like unknown method / invalid params / not supported) does
+  `cat_ord` → `f_ordfb` resend it **once** without the flag
+  (`msg.rr_noorder`): the room set still gets cleaned, in the robot's own
+  order. A transient error ("Connection lost", timeout) keeps the ordered
+  form and takes the stage's normal path, as does a second failure: `s_49` to
+  the start retry (`f_39`, bounded at 8; ordered again), `s_R2` to `f_fail`
+  (alert + cancel). The flag is per stage: `f_35` (every start or retry) and
+  `f_mv_R2` (before the closet + baths job) delete it.
+- Start retry. A hand stop during the 120 s start-retry wait (`f_39` →
+  `d_40` → `f_35`) cancels the retry; so does a newer start (generation
+  `rr_startgen`).
 - Verify on the first run (hand test): watch `sensor.miss_slave_current_room`
   / the live map during stage 1. Laundry first, then garage entry, half bath,
   kitchen, living room, hallway. If the order is wrong but the call was
@@ -305,7 +328,12 @@ room 4's extent on the map (x 11100-15240, y 18662-23250 mm); y starts at
 
 **Room buttons** (`t_1` … `t_25` → `f_btn`): each sets vacuum mode first
 (`s_btnmode`, 5 s settle), then `app_segment_clean` with that room's segment
-(`f_btn` `SEG` map, `msg.rr_segments`).
+(`f_btn` `SEG` map, `msg.rr_segments`). The Map tab's own room and zone cleans
+do **not** set vacuum mode: they run in whatever mode the robot is in.
+
+The run ends with the bin empty, then the end-of-run vacuum-mode set (`s_67`)
+and the done event side by side, so a failed mode call can't leave the run
+marked active.
 
 ## Roborock ↔ Vikunja bridge (Node-RED)
 

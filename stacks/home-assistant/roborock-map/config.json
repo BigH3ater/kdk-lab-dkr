@@ -26,8 +26,10 @@
     "12": {"name": "Laundry Room", "seed": [1102, 354], "fill": "#534d6e"}
   },
   "mask": {
-    "_comment": "polygons = cleared to transparent; seal = [x1,y1,x2,y2,width] lines drawn in wall colour to close the outline. Empty: Mr Slave's glass-door spill polygon does not apply to Miss Slave's map.",
-    "polygons": [],
-    "seal": []
+    "_comment": "Glass deck-door spill below the kitchen (LiDAR through the glass): the kitchen fill leaks through a gap in the bottom wall between x 884 and 932. polygons = cleared to transparent; seal = [x1,y1,x2,y2,width] lines drawn in wall colour to close the outline.",
+    "polygons": [
+      [[884, 912], [964, 912], [964, 968], [884, 968]]
+    ],
+    "seal": [[880, 908, 936, 908, 8]]
   }
 }
