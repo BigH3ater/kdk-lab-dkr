@@ -621,7 +621,7 @@ automation:
   # unknown/unavailable; the comeback trigger owns a robot that reconnects
   # already in a mop mode.
   - id: rr_force_vacuum_only
-    alias: "Roborock: force vacuum only (both robots)"
+    alias: "Roborock: force vacuum only"
     mode: queued
     max: 5
     max_exceeded: silent
