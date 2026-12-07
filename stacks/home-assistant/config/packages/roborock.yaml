@@ -559,8 +559,10 @@ automation:
       - trigger: state
         id: cleared
         entity_id: sensor.miss_slave_dock_dock_error
-        to: ok
-        not_from: [unknown, unavailable, water_empty]
+        # water_empty is her resting state (dry dock, vacuum only), so going
+        # back to it clears the alert too
+        to: [ok, water_empty]
+        not_from: [unknown, unavailable, ok, water_empty]
     actions:
       - choose:
           - conditions: "{{ trigger.id == 'error' }}"
