@@ -34,7 +34,7 @@ sections:
     show_forecast: true
     grid_options: {columns: 12}
   - type: tile
-    entity: climate.t9_thermostat
+    entity: climate.living_room_thermostat
     name: Thermostat
     vertical: true
     grid_options: {columns: 12, rows: 3}
@@ -60,14 +60,14 @@ sections:
     vertical: true
     grid_options: {columns: 6, rows: 3}
   - type: tile
-    entity: cover.0xbc026efffe579f1b
+    entity: cover.kitchen_north_shade
     name: Kitchen N blind
     vertical: true
     grid_options: {columns: 6, rows: 3}
     features:
     - type: cover-open-close
   - type: tile
-    entity: cover.0x3425b4fffe32a918
+    entity: cover.kitchen_south_shade
     name: Kitchen S blind
     vertical: true
     grid_options: {columns: 6, rows: 3}

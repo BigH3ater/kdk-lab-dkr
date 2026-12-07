@@ -41,7 +41,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | Theme | **Kodiak** (INK GROUND dark, `config/themes/kodiak.yaml`), a dark-only `modes:` theme set as backend default on start; carries the MD3 / `ha-color-*` tokens the 2026.4+ frontend uses (see [Theme tokens after 2026.4](#theme-tokens-after-20264)) |
 | Dashboards | **Home** (iOS-Home-style rooms, sections+tile; second view **3D Printer**), **Roborock**, **Homelab**, **Dashboard Demo** (admin) — YAML-mode, registered in `config/packages/lovelace.yaml` (since the dash-demo PR; before that in the host `configuration.yaml`). Storage dashboards (Bambu, Map) and resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS) |
 | 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, printer wired 2026-11-30 (plugs, smoke alarm, Panda not yet) — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
-| Home controls | per-room sections: blinds (Zigbee covers), theater lights (+group), T9 thermostat, ceiling fan, outlets, Bosch dishwasher, HomePods/Apple TVs |
+| Home controls | per-room sections: shades (Zigbee covers), theater lights (+group), thermostat, ceiling fan, outlets, dishwasher, speakers/TVs; names, areas and floors follow [Areas, floors and naming](#areas-floors-and-naming-2026-12) |
 | Homelab telemetry | REST sensors pulling [[observability]] Prometheus (`10.1.20.30:9090`): iDRAC fans/temps/power + per-host CPU/mem/uptime, plus the [[nut]] UPS |
 | Roborock | fully local vacuum — live map (tap-to-clean), per-room buttons, routines, per-room last-cleaned stamps, next-run; automation in Node-RED |
 | Maintenance chores | **Vikunja is the single source of truth** (tasks.kmkdp.com project 6); HA shows them via a command_line sensor; Node-RED bridges completions both ways |
@@ -788,6 +788,34 @@ set, and a note says the hours were not reset.
   `binary_sensor.p1s_<task>_due` turns on, and calls `script.p1s_maintenance_done`
   when the chore is completed. Vikunja stays the single source of truth, so this
   package sends no maintenance notes.
+
+## Areas, floors and naming (2026-12)
+
+The standard: entity_id `<domain>.<room>_<thing>[_<qualifier>]` (snake_case room), device
+name "<Room> <Thing>", no hex ids, no `_2` suffixes, no brand names ("TV", "Speaker",
+"Shade", "Thermostat", "Printer").
+
+- **Floors**: `main` (Main, level 0) and `basement` (Basement, level -1).
+- **Areas**: Main = Master Bedroom, Living Room, Kitchen, Master Closet, Master Bathroom,
+  Rachel's Office (`rachels_office`), Spare Bedroom 1, Full Bath, Half Bath, Laundry Room,
+  Entry (incl. drop zone), Hallway, Garage. Basement = Theater, Guest Room, Jacob's Office
+  (`jacobs_office`), Basement Bathroom, Mechanical Room (the old Datacenter and Computer
+  Room areas). HA builds an area id from the name ("Rachel's Office" gives
+  `rachel_s_office`), so an apostrophe area is created without the apostrophe and renamed
+  afterwards; the id stays.
+- **Labels**: `water`, `air`, `energy`, `battery` feed the label-driven Systems views.
+- **Zigbee devices**: the z2m friendly_name *is* the device name (HA picks it up from
+  discovery). Rename in z2m with `homeassistant_rename: false`, then rename the entity_id
+  in HA's entity registry; z2m unique ids are IEEE based, so HA ids never follow a z2m
+  rename on their own, and the registry rename keeps history.
+- **Tool**: `stacks/home-assistant/tools/ha_registry.py` + `registry_plan.json`
+  (`snapshot`, `plan` dry-run, `apply`, `rollback <snapshot>`, `verify`, `z2m`, `refs`).
+  It needs an admin long-lived token (temporary 1Password item, revoked after the run).
+  The HomeKit bridge filters by entity_id: `apply` rewrites its include list through
+  the options flow so renamed entities stay bridged (accessory ids are unique-id based,
+  so Home-app rooms survive).
+- Out of scope of the 2026-12 pass: Roborock/vacuum, P1S/Bambu ids, homelab REST/NUT
+  sensors, the two Aqara door contacts.
 
 ## Verify
 

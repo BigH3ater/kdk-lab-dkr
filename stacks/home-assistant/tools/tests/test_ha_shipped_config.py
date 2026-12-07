@@ -33,3 +33,13 @@ def test_no_retired_entities_anywhere():
     assert not list(PKG.glob("workout_strength*.yaml"))
     assert not list(PKG.glob("treadmill*.yaml"))
     assert not list(DASH.glob("workout*.yaml"))
+
+
+LEGACY_NAMES = re.compile(r"\b[a-z_]+\.(0x[0-9a-f]{16}|bosch_dishwasher_\w+|t9_thermostat\w*|\w*dcp_j152w\w*|theater_theater_\w+|apple_tv_\w+)")
+
+
+def test_no_hex_or_brand_entity_ids():
+    """Naming standard (2026-12 registry cleanup): no z2m hex ids or brand ids in shipped config."""
+    hits = [f"{p.name}: {m.group(0)}" for d in (DASH, PKG) for p in d.rglob("*.yaml")
+            for m in LEGACY_NAMES.finditer(p.read_text(encoding="utf-8"))]
+    assert hits == []

@@ -40,7 +40,7 @@ sections:
       show_conditions: true
       show_temperature: true
     - type: entity
-      entity: sensor.t9_thermostat_current_temperature
+      entity: sensor.living_room_thermostat_temperature
       icon: mdi:home-thermometer
       content_info: state
     - type: entity
@@ -110,7 +110,7 @@ sections:
     name: House
     icon: mdi:home
   - type: custom:mushroom-climate-card
-    entity: climate.t9_thermostat
+    entity: climate.living_room_thermostat
     name: Thermostat
     show_temperature_control: true
     hvac_modes: [heat, cool, heat_cool, "off"]
@@ -144,16 +144,16 @@ sections:
       icon: mdi:lamp
       tap_action: {action: toggle}
     - type: custom:mushroom-cover-card
-      entity: cover.0xbc026efffe57b2fc
+      entity: cover.living_room_shade
       name: Blind
       show_position_control: true
       show_buttons_control: true
     - type: custom:mushroom-climate-card
-      entity: climate.t9_thermostat
+      entity: climate.living_room_thermostat
       name: Thermostat
       show_temperature_control: true
     - type: custom:mushroom-media-player-card
-      entity: media_player.living_room
+      entity: media_player.living_room_tv
       name: HomePod
       use_media_info: true
       volume_controls: [volume_set]
@@ -184,25 +184,19 @@ sections:
       name: Outlet
       tap_action: {action: toggle}
     - type: custom:mushroom-cover-card
-      entity: cover.0xbc026efffe579f1b
+      entity: cover.kitchen_north_shade
       name: North Blind
       show_position_control: true
       show_buttons_control: true
     - type: custom:mushroom-cover-card
-      entity: cover.0x3425b4fffe32a918
+      entity: cover.kitchen_south_shade
       name: South Blind
       show_position_control: true
       show_buttons_control: true
-    - type: custom:mushroom-media-player-card
-      entity: media_player.kitchen
-      name: HomePod
-      use_media_info: true
-      volume_controls: [volume_set]
-      media_controls: [play_pause_stop]
     - type: custom:mushroom-template-card
-      entity: sensor.bosch_dishwasher_operation_state
+      entity: sensor.kitchen_dishwasher_operation_state
       primary: Dishwasher
-      secondary: "{{ states(entity) }}{% if is_state(entity, 'Run') %} · {{ states('sensor.bosch_dishwasher_remaining_program_time') }}{% endif %}"
+      secondary: "{{ states(entity) }}{% if is_state(entity, 'Run') %} · {{ states('sensor.kitchen_dishwasher_remaining_program_time') }}{% endif %}"
       icon: mdi:dishwasher
       tap_action: {action: more-info}
     - type: custom:bubble-card
@@ -232,27 +226,27 @@ sections:
       show_brightness_control: true
       use_light_color: true
     - type: custom:mushroom-light-card
-      entity: light.theater_1_2
+      entity: light.theater_lights_1_2
       name: Lights 1 & 2
       show_brightness_control: true
     - type: custom:mushroom-light-card
-      entity: light.theater_3_4
+      entity: light.theater_lights_3_4
       name: Lights 3 & 4
       show_brightness_control: true
     - type: custom:mushroom-light-card
-      entity: light.theater_5_6
+      entity: light.theater_lights_5_6
       name: Lights 5 & 6
       show_brightness_control: true
     - type: custom:mushroom-light-card
-      entity: light.theater_7_8
+      entity: light.theater_lights_7_8
       name: Lights 7 & 8
       show_brightness_control: true
     - type: custom:bubble-card
       card_type: media-player
-      entity: media_player.theater_2
+      entity: media_player.theater_tv
       name: Apple TV
     - type: custom:mushroom-media-player-card
-      entity: media_player.theater_theater_homepod
+      entity: media_player.theater_speaker
       name: HomePod
       volume_controls: [volume_set]
 

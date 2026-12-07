@@ -30,13 +30,13 @@ sections:
     icon: mdi:home-floor-1
     badges:
     - type: entity
-      entity: sensor.t9_thermostat_current_temperature
+      entity: sensor.living_room_thermostat_temperature
       name: Inside
     - type: entity
-      entity: sensor.t9_thermostat_current_humidity
+      entity: sensor.living_room_thermostat_humidity
       name: Humidity
     - type: entity
-      entity: climate.t9_thermostat
+      entity: climate.living_room_thermostat
       state_content: hvac_action
 
 - type: grid
@@ -71,14 +71,14 @@ sections:
       confirmation:
         text: "Vacuum Living Room now?"
   - type: tile
-    entity: cover.0xbc026efffe57b2fc
+    entity: cover.living_room_shade
     name: Blind
     grid_options: {columns: 12}
     features_position: inline
     features:
     - type: cover-position
   - type: tile
-    entity: climate.t9_thermostat
+    entity: climate.living_room_thermostat
     name: Thermostat
     grid_options: {columns: 12}
     features_position: inline
@@ -116,14 +116,14 @@ sections:
       confirmation:
         text: "Vacuum Kitchen now?"
   - type: tile
-    entity: cover.0xbc026efffe579f1b
+    entity: cover.kitchen_north_shade
     name: North Blind
     grid_options: {columns: 12}
     features_position: inline
     features:
     - type: cover-position
   - type: tile
-    entity: cover.0x3425b4fffe32a918
+    entity: cover.kitchen_south_shade
     name: South Blind
     grid_options: {columns: 12}
     features_position: inline
@@ -161,14 +161,14 @@ sections:
       confirmation:
         text: "Vacuum Master Bedroom now?"
   - type: tile
-    entity: cover.0x3425b4fffe32a911
+    entity: cover.master_bedroom_north_shade
     name: North Blind
     grid_options: {columns: 12}
     features_position: inline
     features:
     - type: cover-position
   - type: tile
-    entity: cover.south_bedroom
+    entity: cover.master_bedroom_south_shade
     name: South Blind
     grid_options: {columns: 12}
     features_position: inline
@@ -223,13 +223,13 @@ sections:
     icon: mdi:home-floor-b
     badges:
     - type: entity
-      entity: sensor.living_room_air_sensor_01_temperature_sensor
+      entity: sensor.theater_air_sensor_temperature
       name: Basement
     - type: entity
-      entity: sensor.living_room_air_sensor_01_humidity_sensor
+      entity: sensor.theater_air_sensor_humidity
       name: Humidity
     - type: entity
-      entity: binary_sensor.living_room_air_sensor_01_motion_sensor
+      entity: binary_sensor.theater_air_sensor_motion
       name: Motion
 
 - type: grid
@@ -247,25 +247,10 @@ sections:
     features:
     - type: light-brightness
   - type: tile
-    entity: media_player.theater_2
+    entity: media_player.theater_tv
     name: Apple TV
     grid_options: {columns: 6, rows: 1}
   - type: tile
-    entity: media_player.theater_theater_homepod
+    entity: media_player.theater_speaker
     name: HomePod
     grid_options: {columns: 6, rows: 1}
-
-- type: grid
-  column_span: 1
-  cards:
-  - type: heading
-    heading: Basement (open area)
-    icon: mdi:sofa-outline
-    heading_style: subtitle
-  - type: tile
-    entity: media_player.basement
-    name: HomePod
-    grid_options: {columns: 12}
-    features_position: inline
-    features:
-    - type: media-player-volume-slider
