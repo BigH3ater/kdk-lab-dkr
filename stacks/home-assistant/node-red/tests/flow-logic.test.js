@@ -845,12 +845,16 @@ console.log("H10 -- hand stop from a vacuum service call (f_hcall: HomeKit has n
     const feeders = flows.filter((n) => (n.wires || []).some((w) => w.includes(c.id))).map((n) => n.id);
     ok(feeders.length && feeders.every((id) => stampers.has(id)), `${c.id} (${c.action}) is fed only by own-command stampers (${feeders})`);
   }
-  // no HA automation / script in this repo calls these vacuum services
+  // no HA automation / script in this repo calls these vacuum services.
+  // Dashboards are skipped (2026-12-06, #652's Mr Slave "Dock" button): a tap is a
+  // person acting, the call carries their user id, so f_hcall rightly reads it as a
+  // hand stop -- only automation/script calls (no user) would be misread.
   const cfg = path.join(__dirname, "..", "..", "config");
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   const offenders = walk(cfg).filter((p) => /\.ya?ml$/.test(p))
+    .filter((p) => !path.relative(cfg, p).split(path.sep).includes("dashboards"))
     .filter((p) => /vacuum\.(stop|pause|return_to_base|turn_off)\b|app_(stop|pause|charge)/.test(fs.readFileSync(p, "utf8")));
-  eq(offenders, [], "no HA automation/script calls vacuum stop/pause/return/turn_off (none to exclude)");
+  eq(offenders, [], "no HA automation/script (dashboards excluded) calls vacuum stop/pause/return/turn_off");
 }
 
 // ===========================================================================
