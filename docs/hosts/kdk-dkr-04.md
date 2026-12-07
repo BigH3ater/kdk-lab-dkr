@@ -5,15 +5,15 @@ fqdn: kdk-dkr-04.kmkdp.com
 ip: 10.1.20.22
 role: docker-host
 tier: internal
-status: building
+status: live
 provisioner: truenas-vm
 hypervisor: kdk-nas-01
 vmid: kdkdkr04
 console: TrueNAS UI → Virtualization → kdkdkr04 → Console
 standards: baseline-at-build
 secrets: []
-updated: 2026-12-02
-tags: [homelab/host, role/docker-host, status/building, tier/internal]
+updated: 2026-12-06
+tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
 # kdk-dkr-04 — second internal compose host
@@ -21,9 +21,9 @@ tags: [homelab/host, role/docker-host, status/building, tier/internal]
 A second internal Docker host, added 2026-10-30 to split heavy render/encode
 work off the over-committed kdk-dkr-01 (load 14 on 2026-10-30: a Tdarr ffmpeg at
 ~790 % CPU, two WeasyPrint renders OOM-killed). It is a TrueNAS VM on kdk-nas-01,
-which was running only ~13 vCPU of VMs at load ~3. Phase A (this build) stands
-the host up, hardened and enrolled in Komodo, running only the agent stacks.
-Phase B moves workloads in later PRs.
+which was running only ~13 vCPU of VMs at load ~3. Phase A stood the host up,
+hardened and enrolled in Komodo, with only the agent stacks; the workloads in
+the Runs row below moved in after that.
 
 **Related:** [[kdk-nas-01]] · [[kdk-dkr-01]] · [[komodo-gitops]] · [[network]]
 
@@ -32,15 +32,15 @@ Phase B moves workloads in later PRs.
 | Field | Value |
 |---|---|
 | Purpose | Internal compose host for heavy CPU/memory work moved off kdk-dkr-01 |
-| Status | 🟡 Building (Phase A) — periphery installed, auth + enrol after merge |
+| Status | 🟢 Live — periphery enrolled in Komodo; agents up, nightly and weekly one-shots exit 0 (checked 2026-12-06) |
 | Host | VM `kdkdkr04` on kdk-nas-01 (TrueNAS `vm.*` API) |
 | Address | `10.1.20.22/27` (VLAN 20, br20) · storage `172.16.30.52` (br0) |
 | OS | Debian 13 (trixie) genericcloud, stock cloud kernel |
 | Hardware | 12 vCPU / 32 GiB / 120 GB vmpool zvol · no PCI passthrough |
 | Docker pool | `10.214.0.0/16` size 24 ([[docker-ipam]]) |
 | Managed by | cloud-init (NoCloud seed ISO) at build; Komodo periphery thereafter |
-| Runs | agents (node-exporter, observability-agent) + the `offsite` stage of `nightly-backups`, the hourly `storage-health-dkr04` (migration B1, 2026-10-30), the nightly `insta360-flat` one-shot ([[insta360-flat]], 2026-11), and the weekly `trivy-scan-dkr04` one-shot ([[trivy-scan]], 2026-12) |
-| Blast radius | Its own agents + the nightly offsite backup (best-effort; `backup-verify` on dkr-01 still pages). Further workloads in later phases |
+| Runs | agents (node-exporter, observability-agent) + the `offsite` and `photos` stages of `nightly-backups` (`backup-offsite`, `backup-photos`), the hourly `storage-health-dkr04` (migration B1, 2026-10-30), the nightly `insta360-flat` one-shot ([[insta360-flat]], 2026-11), and the weekly `trivy-scan-dkr04` one-shot ([[trivy-scan]], 2026-12) |
+| Blast radius | Its own agents, the nightly offsite and photo backups, insta360-flat and its trivy scan (best-effort; `backup-verify` on dkr-01 still pages) |
 
 ## Access
 

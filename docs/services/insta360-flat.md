@@ -3,11 +3,11 @@ title: insta360-flat
 host: kdk-dkr-04
 stack: insta360-flat
 tier: internal
-status: building
+status: live
 storage: yes
 secrets: [kdk-nas-01-insta360-upload-smb]
-updated: 2026-12-03
-tags: [homelab/stack, tier/internal, status/building]
+updated: 2026-12-06
+tags: [homelab/stack, tier/internal, status/live]
 ---
 
 # insta360-flat
@@ -25,7 +25,7 @@ external library and files into one album per trip. How to add a trip: [[imaging
 | Field | Value |
 |---|---|
 | Purpose | Raw Insta360 trips → two flat stills per capture for Immich |
-| Status | 🟡 Building — validated on kdk-dkr-04 against the real mounts 2026-11-16 (draft PR) |
+| Status | 🟢 Live — nightly job on kdk-dkr-04 (validated against the real mounts 2026-11-16) |
 | Host | [[kdk-dkr-04]] |
 | Endpoint | none (no port, no UI) |
 | Image | `kdk/insta360-flat:pc0.23.1-ff9.0.2-39`, built on the host from `stacks/insta360-flat/Dockerfile` (python 3.12 slim + BtbN FFmpeg n9.0.2 + PhotoCraft CLI 0.23.1, sha256-pinned) |
