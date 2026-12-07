@@ -6,7 +6,8 @@
 # 2026-12-06: the main floor moved from Mr Slave (Qrevo Curv, now hand-run only)
 # to Miss Slave, vacuum only. The mop day, the mop helpers, the water-tank swap
 # log and the water-empty alert are gone. Nothing drives Mr Slave on a schedule;
-# rr_stuck_alert still pages for both robots. The input_button / input_datetime
+# rr_stuck_alert still pages for both robots, and rr_force_vacuum_only keeps
+# both robots on vacuum only (no mop mode, mop intensity off). The input_button / input_datetime
 # ids keep their old room keys (rr_clean_bathroom_1 = Full Bath, ...): only the
 # friendly names follow the HA areas. Segment ids are on Miss Slave's map.
 #
@@ -594,6 +595,96 @@ automation:
                 data:
                   message: clear_notification
                   tag: rr_dock_error
+
+  # Vacuum only, both robots. Owner decision 2026-12-06: "Vac & Mop should be
+  # disabled". Neither robot ever mops; no water goes into either unit and the
+  # docks stay dry. No firmware setting removes the mode, and the robots (the
+  # Curv at least) put the cleaning mode back to vac_and_mop at the end of each
+  # job. The LocalRock app, map-card room/zone cleans (they send no mode) and
+  # the robot's own buttons can all leave a mop mode set. Node-RED sets vacuum
+  # before every stage too, so the two agree. Quiet: logbook only, no phone.
+  #
+  # Loop safety:
+  # - the drift trigger fires only on a change INTO a non-target state that
+  #   then holds for 5 s (a transient during the robot's end-of-job update
+  #   that settles back to vacuum never fires it);
+  # - the action only ever writes the target (vacuum / off), and only when the
+  #   live state is off-target, so its own writes cannot retrigger it;
+  # - a refused write leaves the state unchanged: no state change, no retrigger
+  #   (continue_on_error keeps one refusal from stopping the other robot);
+  # - the only ping-pong left is the robot or app actively reverting, which
+  #   costs one write per revert; max 5 queued runs, extras dropped silently.
+  # Every run checks all four selects (not just trigger.entity_id), so the
+  # start and comeback triggers reuse the same action. Mode is written first:
+  # vacuum usually drops the mop intensity to off by itself, so intensity is
+  # read again live after a 5 s wait. The drift trigger ignores changes from
+  # unknown/unavailable; the comeback trigger owns a robot that reconnects
+  # already in a mop mode.
+  - id: rr_force_vacuum_only
+    alias: "Roborock: force vacuum only (both robots)"
+    mode: queued
+    max: 5
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        id: drift
+        entity_id:
+          - select.miss_slave_cleaning_mode
+          - select.mr_slave_cleaning_mode
+          - select.miss_slave_mop_intensity
+          - select.mr_slave_mop_intensity_2
+        not_from: [unknown, unavailable]
+        not_to: [vacuum, "off", unknown, unavailable]
+        for: "00:00:05"
+      - trigger: homeassistant
+        id: start
+        event: start
+      - trigger: state
+        id: comeback
+        entity_id:
+          - select.miss_slave_cleaning_mode
+          - select.mr_slave_cleaning_mode
+          - select.miss_slave_mop_intensity
+          - select.mr_slave_mop_intensity_2
+        from: [unknown, unavailable]
+        not_to: [unknown, unavailable]
+        for: "00:00:10"
+    actions:
+      - if: "{{ trigger.id == 'start' }}"
+        then:
+          - delay: "00:00:30"
+      - repeat:
+          for_each:
+            - robot: Miss Slave
+              mode: select.miss_slave_cleaning_mode
+              water: select.miss_slave_mop_intensity
+            - robot: Mr Slave
+              mode: select.mr_slave_cleaning_mode
+              water: select.mr_slave_mop_intensity_2
+          sequence:
+            - if: "{{ states(repeat.item.mode) not in ['vacuum', 'unknown', 'unavailable'] }}"
+              then:
+                - action: logbook.log
+                  data:
+                    name: "{{ repeat.item.robot }}"
+                    message: "cleaning mode was {{ states(repeat.item.mode) }}; set back to vacuum (vacuum only since 2026-12-06)"
+                    entity_id: "{{ repeat.item.mode }}"
+                - action: select.select_option
+                  continue_on_error: true
+                  target: { entity_id: "{{ repeat.item.mode }}" }
+                  data: { option: vacuum }
+                - delay: "00:00:05"
+            - if: "{{ states(repeat.item.water) not in ['off', 'unknown', 'unavailable'] }}"
+              then:
+                - action: logbook.log
+                  data:
+                    name: "{{ repeat.item.robot }}"
+                    message: "mop intensity was {{ states(repeat.item.water) }}; set back to off (vacuum only since 2026-12-06)"
+                    entity_id: "{{ repeat.item.water }}"
+                - action: select.select_option
+                  continue_on_error: true
+                  target: { entity_id: "{{ repeat.item.water }}" }
+                  data: { option: "off" }
 
 # Not on the HA HomeKit bridge: none of these helpers nor the vacuum are in its
 # include list (33 entities, no Roborock, checked 2026-11-19; the list lives in
