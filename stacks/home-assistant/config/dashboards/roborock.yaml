@@ -114,7 +114,7 @@ views:
         {%- set po = states.input_text.rr_run_phase %}
         - **{{ 'Run' if job else 'Last run' }}:** {% if phase in ['', 'unknown', 'unavailable'] %}none tracked yet{% else %}{{ phase }}{{ (' · ' ~ hm(po.last_changed)) if po else '' }}{% endif %}
         {%- set mode = states('select.miss_slave_cleaning_mode') %}
-        - **Mode:** {{ {'vacuum': 'Vacuum only', 'vac_and_mop': 'Vacuum + mop', 'mop': 'Mop only'}.get(mode, mode | replace('_', ' ')) }} *(Node-RED sets vacuum before every job)*
+        - **Mode:** {{ {'vacuum': 'Vacuum only', 'vac_and_mop': 'Vacuum + mop', 'mop': 'Mop only', 'unknown': 'Custom (app preset)'}.get(mode, mode | replace('_', ' ')) }} *(vacuum only: HA puts it back to vacuum if anything changes it)*
         {%- set de = states('sensor.miss_slave_dock_dock_error') %}
         {%- set act = [] %}
         {%- if is_state('switch.miss_slave_dock_dust_emptying', 'on') or st == 'emptying_the_bin' %}{% set act = act + ['emptying the bin'] %}{% endif %}

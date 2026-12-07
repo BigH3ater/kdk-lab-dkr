@@ -43,7 +43,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, printer wired 2026-11-30 (plugs, smoke alarm, Panda not yet) — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
 | Home controls | per-room sections: shades (Zigbee covers), theater lights (+group), thermostat, ceiling fan, outlets, dishwasher, speakers/TVs; names, areas and floors follow [Areas, floors and naming](#areas-floors-and-naming-2026-12) |
 | Homelab telemetry | REST sensors pulling [[observability]] Prometheus (`10.1.20.30:9090`): iDRAC fans/temps/power + per-host CPU/mem/uptime, plus the [[nut]] UPS |
-| Roborock | fully local vacuum — live map (tap-to-clean), per-room buttons, routines, per-room last-cleaned stamps, next-run; automation in Node-RED |
+| Roborock | fully local vacuum — live map (tap-to-clean), per-room buttons, routines, per-room last-cleaned stamps, next-run; automation in Node-RED; HA keeps both robots vacuum only (`rr_force_vacuum_only`) |
 | Maintenance chores | **Vikunja is the single source of truth** (tasks.kmkdp.com project 6); HA shows them via a command_line sensor; Node-RED bridges completions both ways |
 | Other integrations | Apple TV ×several, Lutron Caséta, Zigbee2MQTT (Sonoff dongle), HomeKit bridge/controller, [[nut]] UPS |
 | Node-RED | `nodered.kmkdp.com`; editor + admin API need a login (`adminAuth`, user `jmack`, bcrypt hash in host `node-red.env`); `flows_cred.json` encrypted with `credentialSecret`; admin API audit events in the container log; HA access through the dedicated, local-only HA user `node-red` (Administrator **on**: the websocket nodes refused a non-admin user on 2026-10-28, "User required to have admin privileges") |
@@ -268,6 +268,33 @@ clean" badge (`rr_next_run`) ignores the pause: it shows the next slot either
 way. Do-not-disturb is a **robot-side setting** on Miss Slave: 22:00-07:55
 (`time.miss_slave_do_not_disturb_begin` / `_end`, set 2026-12-06 so the 08:00
 weekday start is outside it). Mr Slave's DND is unchanged.
+
+### Vacuum only, both robots (2026-12-06)
+
+Owner decision: neither robot ever mops, no water goes into either unit and
+the docks stay dry. No firmware setting removes the mop modes, and both
+robots change the mode on their own. Miss Slave ends each job on a custom
+preset with medium water. Her mode select has no `custom` option, so HA shows
+it as `unknown`, and her intensity also reads `unknown` for water codes
+outside her list. Mr Slave goes to `vac_and_mop` / low while returning and is
+back at vacuum 2-4 min later. The LocalRock app, map-card room/zone cleans
+(they send no mode) and the robot buttons use whatever is set.
+
+So the HA automation `rr_force_vacuum_only` (`config/packages/roborock.yaml`)
+sets `select.*_cleaning_mode` back to `vacuum` and `select.*_mop_intensity*`
+back to `off` on both robots. It runs when a select holds another value for
+5 s, 30 s after HA starts, and when `vacuum.miss_slave` / `vacuum.mr_slave_2`
+come back from unavailable. **`unknown` counts as off-target** whenever the
+robot's vacuum entity is available; only `unavailable` is skipped. Writing
+`vacuum` sends fan Balanced, water off and mop route Standard, which clears a
+custom preset. Mode and intensity are one robot setting, so intensity drops
+to `off` within the HA refresh; the 5 s intensity re-read is a safety net.
+The automation writes only off-target selects and only the target value, and
+it logs to the logbook (no phone alert), so it cannot retrigger itself. Side
+effect: every write resets suction to Balanced, including mid-job and 5 s
+into each of Mr Slave's returns. Node-RED already sets `vacuum` before every
+stage; no flow node sets a mop mode (asserted in
+`node-red/tests/flow-logic.test.js`).
 
 | Seg | Room (HA area) | `input_button` / stamp key | Run order |
 |--:|---|---|--:|
