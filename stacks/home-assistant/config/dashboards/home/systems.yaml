@@ -1,0 +1,50 @@
+# Systems tab: Water, Air, Energy (docs/reference/ha-dashboards.md §5). Label-driven:
+# each section is an `entities` strategy section targeting one label, so a device or
+# entity joins by getting the label and this file needs no edit.
+#
+# entity_types is REQUIRED: the HA 2026.11 frontend (20261028.8,
+# strategies/entities/entities-section-strategy.ts) renders only a "no criteria" note
+# when entity_types is empty, label target or not. Plain domains are listed (a domain
+# with no "/device_class" matches every entity of that domain inside the label), wide
+# enough that a newly labelled leak sensor, valve, fan or plug shows without an edit.
+# tools/tests/test_ha_home_dashboard.py checks that every labelled entity in
+# tools/registry_plan.json has its domain listed here.
+# A label on a DEVICE also matches (the target expands label -> devices -> their
+# entities, same source), config/diagnostic entities only when labelled directly.
+title: Systems
+path: systems
+type: sections
+theme: Bernese
+max_columns: 3
+dense_section_placement: false
+sections:
+
+- type: grid
+  column_span: 1
+  strategy:
+    type: entities
+    title: Water
+    target:
+      label_id: [water]
+    entity_types: [binary_sensor, sensor, valve, switch]
+    group_by: area
+
+- type: grid
+  column_span: 1
+  strategy:
+    type: entities
+    title: Air
+    target:
+      label_id: [air]
+    entity_types: [climate, sensor, binary_sensor, fan, humidifier]
+    group_by: area
+
+- type: grid
+  column_span: 1
+  strategy:
+    type: entities
+    title: Energy
+    target:
+      label_id: [energy]
+    entity_types: [sensor, switch]
+    group_by: area

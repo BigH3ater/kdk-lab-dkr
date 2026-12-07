@@ -55,9 +55,14 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.md)
 (tab order, room order, section anatomy, naming, reviewer checklist).
 
-- **Home** (`/home-controls`) — sections per room (Living Room, Kitchen,
-  Dishwasher, Master Bedroom, Master Bathroom, Bedrooms, Theater, Basement,
-  Garage, Vacuum), tile cards with features, emulating the iOS Home app.
+- **Home** (`/home-controls`, `dashboards/home.yaml` + `dashboards/home/`, rebuilt
+  to the standard 2026-12) — tabs Main · Basement · Systems · Vacuums · Printer, then an
+  icon-only Phone tab (room buttons, Bubble pop-ups, bottom nav; one tap in the
+  Companion app). One section per room in standard order (Mushroom cards, Bernese
+  theme), Systems = Water/Air/Energy label sections, Vacuums = the Miss Slave vacuum
+  cards unchanged until the vacuum session replaces them. The wall-tablet kiosk view is
+  deferred until the tablets are deployed. Apple TV / HomePod players are off it until
+  the voice pilot.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
 - **Roborock** (`/roborock-vac`) — Miss Slave (main floor, vacuum only since
   2026-12-06): sections *Current status*, *Rooms*, *Alerts*, *Maintenance*,
@@ -65,8 +70,8 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
   calibration from the map parser; rooms numbered by segment id with a Key
   card below). See
   [Roborock dashboard](#roborock-dashboard-2026-11-04-miss-slave-since-2026-12-06).
-- **3D Printer** (`/home-controls/printer`, a second view on the Home dashboard,
-  not linked from the Home view) — watchdog on/latched/reset, heater plugs and
+- **3D Printer** (`/home-controls/printer`, the Printer tab of the Home dashboard,
+  `dashboards/home/printer.yaml`) — watchdog on/latched/reset, heater plugs and
   power, chamber temp, run-time counters, maintenance due tiles (tap = mark done).
   See [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29).
 - **Homelab** (`/homelab-hw`) — iDRAC gauges for [[kdk-hyp-01]] and
