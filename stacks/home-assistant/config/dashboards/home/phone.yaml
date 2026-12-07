@@ -351,7 +351,9 @@ sections:
     hash: '#vacuum'
     name: Vacuum
     icon: mdi:robot-vacuum
-    entity: vacuum.miss_slave
+    # no entity: Bubble's default button_type (switch) would toggle the vacuum
+    # from the pop-up header with no confirmation
+    button_type: name
     cards:
     - type: custom:mushroom-vacuum-card
       entity: vacuum.miss_slave
@@ -413,13 +415,15 @@ sections:
           ('Kitchen', 'kitchen'), ('Living Room', 'living_room'), ('Hallway', 'hallway'),
           ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_bedroom_closet'), ('Master Bathroom', 'master_bathroom'),
           ('Full Bath', 'bathroom_1'), ("Rachel's Office", 'rachels_office')] -%}
-        {%- set ns = namespace(old=[]) -%}
+        {%- set ns = namespace(old=[], never=[]) -%}
         {%- for name, key in rooms -%}
         {%- set ts = state_attr('input_datetime.rr_last_clean_' ~ key, 'timestamp') | float(0) -%}
-        {%- if ts < 946684800 or now().timestamp() - ts > 2 * 86400 -%}{% set ns.old = ns.old + [name] %}{%- endif -%}
+        {%- if ts < 946684800 -%}{% set ns.never = ns.never + [name] %}
+        {%- elif now().timestamp() - ts > 2 * 86400 -%}{% set ns.old = ns.old + [name ~ ' (' ~ ((now().timestamp() - ts) / 86400) | round(0) | int ~ ' d)'] %}
+        {%- endif -%}
         {%- endfor -%}
-        {%- if ns.old -%}
-        <ha-alert alert-type="warning">Not cleaned for 2+ days: {{ ns.old | join(', ') }}.</ha-alert>
+        {%- if ns.old or ns.never -%}
+        <ha-alert alert-type="warning">{% if ns.old %}Not cleaned for 2+ days: {{ ns.old | join(', ') }}.{% endif %}{% if ns.never %} No clean recorded yet: {{ ns.never | join(', ') }}.{% endif %}</ha-alert>
         {%- else -%}
         <ha-alert alert-type="success">Every room cleaned in the last 2 days.</ha-alert>
         {%- endif %}

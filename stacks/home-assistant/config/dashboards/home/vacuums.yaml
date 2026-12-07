@@ -71,33 +71,40 @@ sections:
     icon_animation: true
     commands: [start_pause, stop, return_home, locate]
     grid_options: {columns: 12}
-  # Run: what she is doing now (problems are in the Alerts section).
+  # Run: what she is doing now, one line each (State, Battery, Room, Run, Dock, Last
+  # finished job: the old /roborock-vac status lines). Problems are in the Alerts
+  # section. The old Mode line is dropped: Node-RED sets vacuum before every job.
   - type: custom:mushroom-template-card
-    entity: binary_sensor.rr_job_active
+    entity: vacuum.miss_slave
     icon: mdi:progress-clock
     color: "{{ 'deep-orange' if is_state('binary_sensor.rr_job_active', 'on') else 'disabled' }}"
-    primary: "{{ 'Run' if is_state('binary_sensor.rr_job_active', 'on') else 'Last run' }}"
+    primary: "{{ 'Run' if is_state('binary_sensor.rr_job_active', 'on') else 'Now' }}"
     multiline_secondary: true
     secondary: |-
       {%- macro hm(t) -%}{{ as_timestamp(t, 0) | timestamp_custom('%a %H:%M') }}{%- endmacro -%}
+      {%- set v = states('vacuum.miss_slave') -%}
       {%- set st = states('sensor.miss_slave_status') -%}
       {%- set job = is_state('binary_sensor.rr_job_active', 'on') -%}
       {%- set pause = is_state('binary_sensor.rr_recharge_pause', 'on') -%}
+      {%- set vo = states.vacuum.miss_slave -%}
       {%- set phase = states('input_text.rr_run_phase') -%}
       {%- set po = states.input_text.rr_run_phase -%}
       {%- set near = states('input_text.rr_run_near') -%}
       {%- set room = near if near not in ['', 'unknown', 'unavailable'] else states('sensor.miss_slave_current_room') -%}
-      {%- if phase in ['', 'unknown', 'unavailable'] %}none tracked yet{% else %}{{ phase }}{{ (' · ' ~ hm(po.last_changed)) if po else '' }}{% endif %}
-      {%- if pause %} · on the dock, recharging mid-job
-      {%- elif job and st in ['going_to_wash_the_mop', 'washing_the_mop', 'emptying_the_bin', 'charging'] %} · at the dock mid-job ({{ st | replace('_', ' ') }})
-      {%- elif job and room not in ['unknown', 'unavailable'] %} · near {{ room }} (robot's room name)
-      {%- endif %}
-      {%- set b = states('sensor.miss_slave_last_clean_begin') -%}
-      {%- set e = states('sensor.miss_slave_last_clean_end') -%}
-      {%- if not job and as_timestamp(b, 0) > 0 and as_timestamp(e, 0) >= as_timestamp(b, 0) %}
-      {%- set m = ((as_timestamp(e) - as_timestamp(b)) / 60) | round(0) | int %} · last job {{ hm(b) }} → {{ hm(e) }} ({{ m // 60 }} h {{ m % 60 }} min)
+      State: {% if pause %}paused to recharge, resumes at 80 %{% else %}{{ st | replace('_', ' ') }}{{ (' since ' ~ hm(vo.last_changed)) if vo else '' }}{% endif %}
+      Battery: {{ states('sensor.miss_slave_battery') }} %{{ ' · charging' if is_state('binary_sensor.miss_slave_charging', 'on') else '' }}
+      Room: {% if pause %}on the dock, recharging mid-job{% elif job and st in ['going_to_wash_the_mop', 'washing_the_mop', 'emptying_the_bin', 'charging'] %}at the dock mid-job ({{ st | replace('_', ' ') }}){% elif job and room not in ['unknown', 'unavailable'] %}near {{ room }} (robot's room name){% elif v == 'docked' %}on the dock{% else %}not cleaning{% endif %}
+      {{ 'Run' if job else 'Last run' }}: {% if phase in ['', 'unknown', 'unavailable'] %}none tracked yet{% else %}{{ phase }}{{ (' · ' ~ hm(po.last_changed)) if po else '' }}{% endif %}
+      {%- set de = states('sensor.miss_slave_dock_dock_error') %}
+      {%- set busy = is_state('switch.miss_slave_dock_dust_emptying', 'on') or st == 'emptying_the_bin' %}
+      Dock: {% if de in ['ok', 'water_empty'] %}OK{% elif de in ['unknown', 'unavailable'] %}unknown{% else %}{{ de | replace('_', ' ') }}{% endif %}{{ ' · emptying the bin' if busy else '' }}
+      {%- set b = states('sensor.miss_slave_last_clean_begin') %}
+      {%- set e = states('sensor.miss_slave_last_clean_end') %}
+      {%- if as_timestamp(b, 0) > 0 %}
+      Last finished job: {{ hm(b) }} → {% if as_timestamp(e, 0) >= as_timestamp(b, 0) %}{% set m = ((as_timestamp(e) - as_timestamp(b)) / 60) | round(0) | int %}{{ hm(e) }} ({{ m // 60 }} h {{ m % 60 }} min){% else %}running{% endif %}
       {%- endif %}
     tap_action: {action: none}
+    hold_action: {action: more-info}
     grid_options: {columns: 12}
   - type: custom:mushroom-entity-card
     entity: sensor.miss_slave_battery
@@ -208,7 +215,7 @@ sections:
 
 # --- 2. Rooms, in the daily run's order. Tap = clean that room now (asks first;
 # Node-RED sets vacuum mode), hold = more-info (exact time in attribute `at`).
-# "N d ago" counts from when that room's stage of the daily run FINISHED. Icon amber
+# "N d ago" counts calendar days from when that room's stage of the daily run FINISHED. Icon amber
 # after 2 days, grey before the first stamp. The Living Room includes the front door
 # entry. Keys are the helper keys (garage_entrance, master_bedroom_closet, bathroom_1
 # stay as they are). ---
@@ -240,7 +247,7 @@ sections:
       <ha-alert alert-type="success">Every room cleaned in the last 2 days.</ha-alert>
       {%- endif %}
 
-      Tap a room to send Miss Slave there now (it asks first). The Living Room includes the front door entry.
+      Tap a room to send Miss Slave there now (it asks first; vacuum only). Rooms are in the daily run's order. The time is when that room's stage of the daily run **finished**; a cancelled or cut-short run leaves it unchanged. The Living Room includes the front door entry.
   - type: custom:mushroom-template-card
     entity: sensor.rr_room_laundry_room_cleaned
     primary: "Laundry Room"
@@ -250,8 +257,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -270,8 +277,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -290,8 +297,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -310,8 +317,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -330,8 +337,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -350,8 +357,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -370,8 +377,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -390,8 +397,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -410,8 +417,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -430,8 +437,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action
@@ -450,8 +457,8 @@ sections:
       {{ 'disabled' if ts == 0 else ('amber' if now().timestamp() - ts > 2 * 86400 else 'green') }}
     secondary: >-
       {%- set ts = as_timestamp(states(entity), 0) -%}
-      {%- set d = ((now().timestamp() - ts) / 86400) | int -%}
-      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else 'cleaned ' ~ d ~ ' d ago') }}
+      {%- set d = (now().date() - (ts | as_datetime | as_local).date()).days if ts else 0 -%}
+      {{ 'never cleaned' if ts == 0 else ('cleaned today' if d == 0 else ('cleaned yesterday' if d == 1 else 'cleaned ' ~ d ~ ' d ago')) }}
     grid_options: {columns: 6}
     tap_action:
       action: perform-action

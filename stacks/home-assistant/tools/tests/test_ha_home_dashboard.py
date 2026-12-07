@@ -284,6 +284,56 @@ def test_vacuums_rooms_in_run_order_and_every_clean_asks_first():
     assert {"input_button.rr_daily_clean", "input_button.rr_return_dock"} <= set(
         pressed
     )
+    # every action that starts a robot asks first (Mr Slave's Start card)
+    starts = []
+    for v in _home()["views"]:
+        for path, action in _actions(v):
+            if action.get("perform_action") in START_ACTIONS:
+                starts.append(f"{v['path']}: {path}")
+                assert (action.get("confirmation") or {}).get("text"), starts[-1]
+    assert starts  # Mr Slave's Start is one
+
+
+START_ACTIONS = ("vacuum.start", "vacuum.start_pause")
+
+
+def _actions(node, path=""):
+    """(where, action) for every *_action mapping under node (any card, any depth)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k.endswith("_action") and isinstance(v, dict):
+                yield f"{path}.{k}", v
+            yield from _actions(v, f"{path}.{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from _actions(v, f"{path}[{i}]")
+
+
+def _walk(node):
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from _walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk(v)
+
+
+def test_no_bubble_card_toggles_a_vacuum():
+    """Bubble's default button_type is switch: a pop-up header or button with a vacuum
+    entity would start/stop it on one tap, with no confirmation."""
+    hits = []
+    for v in _home()["views"]:
+        for c in _walk(v):
+            if c.get("type") != "custom:bubble-card":
+                continue
+            if c.get("card_type") not in ("pop-up", "button"):
+                continue
+            if not str(c.get("entity", "")).startswith("vacuum."):
+                continue
+            if c.get("button_type", "switch") not in ("name", "state"):
+                hits.append(f"{v['path']}: {c.get('hash') or c.get('name')}")
+    assert hits == []
 
 
 def test_vacuums_sections_and_alerts():

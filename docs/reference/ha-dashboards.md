@@ -290,7 +290,7 @@ Vacuums tab (`home/vacuums.yaml`), style B, Bernese, `max_columns: 3`, sections 
 
 | Section | Content |
 |---|---|
-| Miss Slave | chip row on top (battery, next clean `input_datetime.rr_next_run`, "Schedules paused" only while `input_boolean.rr_schedules_paused` is on); `mushroom-vacuum-card` (start/pause, stop, dock, locate); a Run line (phase, robot's room, last job); battery; progress while `binary_sensor.rr_job_active` is on, dock state otherwise; Daily clean and Return to dock (both ask first); Pause schedules toggle; Live map link to `/home-controls/vacuum-map` |
+| Miss Slave | chip row on top (battery, next clean `input_datetime.rr_next_run`, "Schedules paused" only while `input_boolean.rr_schedules_paused` is on); `mushroom-vacuum-card` (start/pause, stop, dock, locate); a Run card (State + since, Battery + charging, Room, Run phase, Dock + bin emptying, Last finished job); battery; progress while `binary_sensor.rr_job_active` is on, dock state otherwise; Daily clean and Return to dock (both ask first); Pause schedules toggle; Live map link to `/home-controls/vacuum-map` |
 | Mr Slave (inside the same section, subtitle heading) | hand-run, no schedule: status (vacuum card without commands), battery, error, Start (asks first), Dock |
 | Rooms | the 2+ days banner, then 11 `mushroom-template-card`s in Miss Slave's run order: Laundry Room, Garage Entry, Half Bath, Kitchen, Living Room (includes the entry), Hallway, Master Bedroom, Master Closet, Master Bathroom, Full Bath, Rachel's Office. Secondary "cleaned N d ago" from `sensor.rr_room_<key>_cleaned`; tap = `input_button.rr_clean_<key>` with confirmation; hold = more-info |
 | Alerts | ONE markdown block: offline, robot error with the advice text, off the charger, dock error, Mr Slave error, last run did not finish, paused to recharge, consumables under 10 h, else "All clear"; then a 24 h logbook |
@@ -303,13 +303,19 @@ Vacuum map (`home/vacuum-map.yaml`, subview `vacuum-map`, panel): the
 `xiaomi-vacuum-map-card` config (calibration, numbered `predefined_selections`,
 `image.mr_slave_map_kodiak` source) and the room Key, unchanged from `/roborock-vac/map`.
 **Theme:** Bernese carries the card's `map-card-*` variables, ported from Kodiak in
-step 6 (glyph hidden, ground bubble, cream number, rust when selected), so the map view
-uses Bernese like every other Home view; no Kodiak exception is needed. The test
+step 6, so the map view uses Bernese like every other Home view; no Kodiak exception is
+needed. The colours are palette-mapped (Kodiak ink → Bernese ground `#100D0B` bubble,
+ember → rust `#D0703A` when selected, paper → cream `#F5EEE6` number, ground on rust
+for the selected number); the sizes are Kodiak's unchanged (glyph `0px`, bubble `38px`,
+number `20px`). The test
 checks that Bernese has every `map-card-*` key Kodiak has.
 
 Phone pop-up `#vacuum` (not an area, so its hash is not an area id): Miss Slave's vacuum
 card, battery and next clean chips, Daily clean and Return to dock (ask first), rooms not
-cleaned for 2+ days, a link to the Vacuums tab. Footer entry after the rooms; no room
+cleaned for 2+ days, a link to the Vacuums tab. The pop-up sets no vacuum `entity`
+(`button_type: name`): Bubble's default switch header would toggle the robot with no
+confirmation. Every action that starts a robot (`vacuum.start`, `vacuum.start_pause`)
+or presses an `input_button` asks first; the tests check both. Footer entry after the rooms; no room
 button.
 
 **Printer**: Bambu (`/printer-bambu`, `dashboards/bambu.yaml`) and the 3D Printer view
