@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>House planner</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports": {"three": "./vendor/three-0.187.0/three.module.js", "three/addons/": "./vendor/three-0.187.0/addons/"}}
+</script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header id="top">
+  <div class="row">
+    <select id="view-select" aria-label="Floor"></select>
+    <select id="layout-select" aria-label="Layout"></select>
+    <button id="layout-menu-btn" class="icon" aria-label="Layout actions" title="Layout actions">⋯</button>
+    <span id="save-state" class="save-state">…</span>
+    <button id="save-btn" title="Save now">Save</button>
+    <span id="me" class="me"></span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="plan" class="on" role="tab">Plan</button>
+    <button data-tab="3d" role="tab">3D</button>
+    <button data-tab="shop" role="tab">Shopping</button>
+  </nav>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<main>
+  <aside id="palette" class="sheet">
+    <div class="sheet-head"><b>Add furniture</b><button class="icon sheet-close" data-close="palette" aria-label="Close">✕</button></div>
+    <input id="search" type="search" placeholder="Search furniture…" autocomplete="off">
+    <div id="palette-list"></div>
+    <button id="custom-new" class="wide">+ Custom item</button>
+  </aside>
+
+  <section id="plan-pane" class="pane on">
+    <svg id="plan" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="toolbar">
+      <button id="add-btn" class="primary">+ Add</button>
+      <button id="undo-btn" title="Undo (Ctrl+Z)">↶</button>
+      <button id="redo-btn" title="Redo (Ctrl+Shift+Z)">↷</button>
+      <button id="fit-btn" title="Fit to screen">Fit</button>
+      <label class="chk"><input type="checkbox" id="grid-chk"> 1″ grid</label>
+      <label class="chk"><input type="checkbox" id="clear-chk" checked> Clearances</label>
+    </div>
+  </section>
+
+  <section id="pane-3d" class="pane">
+    <div id="gl-wrap"></div>
+    <div class="toolbar">
+      <button id="orbit-btn" class="on">Dollhouse</button>
+      <button id="walk-btn">Walk</button>
+      <label class="chk orbit-only"><input type="checkbox" id="cut-chk"> Cut walls at 4 ft</label>
+      <span id="level-toggles" class="orbit-only"></span>
+    </div>
+    <div id="walk-help" class="walk-help" hidden></div>
+    <div id="joy" class="joy" hidden><div class="knob"></div></div>
+  </section>
+
+  <section id="shop-pane" class="pane">
+    <div class="shop-totals" id="shop-totals"></div>
+    <label class="chk">Room <select id="shop-room"><option value="">All rooms</option></select></label>
+    <table id="shop-table"><thead><tr><th>Item</th><th>Room</th><th>Status</th><th class="num">Price</th><th>Link</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <aside id="edit-hint" class="sheet hint">
+    <p><b>Tip</b></p>
+    <p>Add furniture from the list, then drag it into place. Select a piece to edit, rotate or delete it.</p>
+    <p class="muted">Keys: R / Shift+R rotate 15°, arrows nudge 1″ (Shift: 1 ft), Del delete, Ctrl+D duplicate, Ctrl+Z / Ctrl+Shift+Z undo / redo, Ctrl+S save.</p>
+    <p class="muted">Red outline = overlaps a wall or another piece. The red dashed line is the gap to the nearest wall.</p>
+  </aside>
+  <aside id="edit" class="sheet" hidden>
+    <div class="sheet-head"><b id="edit-title">Item</b><button class="icon sheet-close" data-close="edit" aria-label="Close">✕</button></div>
+    <div class="edit-actions">
+      <button id="rot-l" title="Rotate left 15° (Shift+R)">⟲ 15°</button>
+      <button id="rot-r" title="Rotate right 15° (R)">⟳ 15°</button>
+      <button id="dup-btn" title="Duplicate (Ctrl+D)">Duplicate</button>
+      <button id="del-btn" class="danger" title="Delete (Del)">Delete</button>
+    </div>
+    <form id="edit-form" autocomplete="off">
+      <label>Name <input name="name" maxlength="120"></label>
+      <div class="three">
+        <label>W (in) <input name="w" type="number" step="0.5" min="0.5"></label>
+        <label>D (in) <input name="d" type="number" step="0.5" min="0.5"></label>
+        <label>H (in) <input name="h" type="number" step="0.5" min="0.1"></label>
+      </div>
+      <div class="three">
+        <label>Mount (in) <input name="z" type="number" step="1" min="0"></label>
+        <label>Rotation° <input name="rot_deg" type="number" step="15"></label>
+        <label>Color <input name="color" type="color"></label>
+      </div>
+      <div class="two">
+        <label>Price ($) <input name="price" type="number" step="1" min="0"></label>
+        <label>Status <select name="status"><option value="considering">Considering</option><option value="bought">Bought</option><option value="owned">Owned</option></select></label>
+      </div>
+      <label>Link <input name="url" type="url" placeholder="https://"></label>
+      <label>Note <textarea name="note" rows="2" maxlength="2000"></textarea></label>
+    </form>
+  </aside>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlg-form">
+    <h3 id="dlg-title"></h3>
+    <div id="dlg-body"></div>
+    <div class="dlg-btns" id="dlg-btns"></div>
+  </form>
+</dialog>
+</body>
+</html>

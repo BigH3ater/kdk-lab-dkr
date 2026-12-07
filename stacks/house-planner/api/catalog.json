@@ -1,0 +1,507 @@
+{
+ "comment": "Built-in furniture catalog for house-planner. Generic sizes in inches: w = width, d = depth, h = height, z = mount height above the floor (wall-mounted items). A placed item copies these values, so editing this file never resizes furniture already in a layout.",
+ "items": [
+  {
+   "key": "sofa",
+   "name": "Sofa",
+   "category": "Living",
+   "w": 84,
+   "d": 38,
+   "h": 34,
+   "color": "#7d8a96",
+   "shape": "sofa"
+  },
+  {
+   "key": "loveseat",
+   "name": "Loveseat",
+   "category": "Living",
+   "w": 64,
+   "d": 38,
+   "h": 34,
+   "color": "#7d8a96",
+   "shape": "sofa"
+  },
+  {
+   "key": "sectional-l",
+   "name": "Sectional (L)",
+   "category": "Living",
+   "w": 112,
+   "d": 84,
+   "h": 34,
+   "color": "#6f7f8c",
+   "shape": "sectional-L",
+   "params": {
+    "seat_d": 38,
+    "leg_w": 38
+   }
+  },
+  {
+   "key": "sectional-chaise",
+   "name": "Sectional with chaise",
+   "category": "Living",
+   "w": 112,
+   "d": 66,
+   "h": 34,
+   "color": "#6f7f8c",
+   "shape": "sectional-L",
+   "params": {
+    "seat_d": 38,
+    "leg_w": 36
+   },
+   "note": "112x38 sofa + 36x66 chaise"
+  },
+  {
+   "key": "armchair",
+   "name": "Armchair",
+   "category": "Living",
+   "w": 34,
+   "d": 36,
+   "h": 34,
+   "color": "#a0846a",
+   "shape": "chair"
+  },
+  {
+   "key": "recliner",
+   "name": "Recliner",
+   "category": "Living",
+   "w": 36,
+   "d": 40,
+   "h": 40,
+   "color": "#5e4b3c",
+   "shape": "chair"
+  },
+  {
+   "key": "coffee-table",
+   "name": "Coffee table",
+   "category": "Living",
+   "w": 48,
+   "d": 24,
+   "h": 18,
+   "color": "#8b6b4a",
+   "shape": "table"
+  },
+  {
+   "key": "coffee-table-round",
+   "name": "Round coffee table (36 in)",
+   "category": "Living",
+   "w": 36,
+   "d": 36,
+   "h": 18,
+   "color": "#8b6b4a",
+   "shape": "round-table"
+  },
+  {
+   "key": "side-table",
+   "name": "Side table",
+   "category": "Living",
+   "w": 22,
+   "d": 22,
+   "h": 24,
+   "color": "#8b6b4a",
+   "shape": "table"
+  },
+  {
+   "key": "tv-console",
+   "name": "TV console",
+   "category": "Living",
+   "w": 70,
+   "d": 18,
+   "h": 24,
+   "color": "#4a4038",
+   "shape": "cabinet"
+  },
+  {
+   "key": "tv-65",
+   "name": "TV 65 in (wall mount)",
+   "category": "Living",
+   "w": 57,
+   "d": 3,
+   "h": 37,
+   "color": "#111111",
+   "shape": "tv",
+   "z": 40
+  },
+  {
+   "key": "tv-75",
+   "name": "TV 75 in (wall mount)",
+   "category": "Living",
+   "w": 66,
+   "d": 3,
+   "h": 42,
+   "color": "#111111",
+   "shape": "tv",
+   "z": 40
+  },
+  {
+   "key": "rug-5x8",
+   "name": "Rug 5x8",
+   "category": "Living",
+   "w": 96,
+   "d": 60,
+   "h": 0.5,
+   "color": "#c9b79c",
+   "shape": "rug"
+  },
+  {
+   "key": "rug-8x10",
+   "name": "Rug 8x10",
+   "category": "Living",
+   "w": 120,
+   "d": 96,
+   "h": 0.5,
+   "color": "#c9b79c",
+   "shape": "rug"
+  },
+  {
+   "key": "rug-9x12",
+   "name": "Rug 9x12",
+   "category": "Living",
+   "w": 144,
+   "d": 108,
+   "h": 0.5,
+   "color": "#c9b79c",
+   "shape": "rug"
+  },
+  {
+   "key": "bookshelf",
+   "name": "Bookshelf",
+   "category": "Living",
+   "w": 36,
+   "d": 14,
+   "h": 72,
+   "color": "#8b6b4a",
+   "shape": "cabinet"
+  },
+  {
+   "key": "floor-lamp",
+   "name": "Floor lamp",
+   "category": "Living",
+   "w": 18,
+   "d": 18,
+   "h": 60,
+   "color": "#d9c27a",
+   "shape": "stool"
+  },
+  {
+   "key": "dining-60",
+   "name": "Dining table 60x36",
+   "category": "Dining",
+   "w": 60,
+   "d": 36,
+   "h": 30,
+   "color": "#8b6b4a",
+   "shape": "table"
+  },
+  {
+   "key": "dining-72",
+   "name": "Dining table 72x40",
+   "category": "Dining",
+   "w": 72,
+   "d": 40,
+   "h": 30,
+   "color": "#8b6b4a",
+   "shape": "table"
+  },
+  {
+   "key": "dining-84",
+   "name": "Dining table 84x42",
+   "category": "Dining",
+   "w": 84,
+   "d": 42,
+   "h": 30,
+   "color": "#8b6b4a",
+   "shape": "table"
+  },
+  {
+   "key": "dining-round-48",
+   "name": "Round dining table (48 in)",
+   "category": "Dining",
+   "w": 48,
+   "d": 48,
+   "h": 30,
+   "color": "#8b6b4a",
+   "shape": "round-table"
+  },
+  {
+   "key": "dining-round-60",
+   "name": "Round dining table (60 in)",
+   "category": "Dining",
+   "w": 60,
+   "d": 60,
+   "h": 30,
+   "color": "#8b6b4a",
+   "shape": "round-table"
+  },
+  {
+   "key": "dining-chair",
+   "name": "Dining chair",
+   "category": "Dining",
+   "w": 20,
+   "d": 22,
+   "h": 38,
+   "color": "#6b5440",
+   "shape": "chair"
+  },
+  {
+   "key": "dining-bench",
+   "name": "Dining bench",
+   "category": "Dining",
+   "w": 60,
+   "d": 16,
+   "h": 18,
+   "color": "#6b5440",
+   "shape": "table"
+  },
+  {
+   "key": "buffet",
+   "name": "Buffet / sideboard",
+   "category": "Dining",
+   "w": 60,
+   "d": 18,
+   "h": 34,
+   "color": "#4a4038",
+   "shape": "cabinet"
+  },
+  {
+   "key": "bar-stool",
+   "name": "Bar stool (30 in)",
+   "category": "Dining",
+   "w": 18,
+   "d": 18,
+   "h": 30,
+   "color": "#3d3d3d",
+   "shape": "stool"
+  },
+  {
+   "key": "counter-stool",
+   "name": "Counter stool (26 in)",
+   "category": "Dining",
+   "w": 18,
+   "d": 18,
+   "h": 26,
+   "color": "#3d3d3d",
+   "shape": "stool"
+  },
+  {
+   "key": "bed-twin",
+   "name": "Twin bed",
+   "category": "Bedroom",
+   "w": 45,
+   "d": 81,
+   "h": 50,
+   "color": "#b8c4cf",
+   "shape": "bed",
+   "note": "39x75 mattress + frame"
+  },
+  {
+   "key": "bed-full",
+   "name": "Full bed",
+   "category": "Bedroom",
+   "w": 60,
+   "d": 81,
+   "h": 50,
+   "color": "#b8c4cf",
+   "shape": "bed",
+   "note": "54x75 mattress + frame"
+  },
+  {
+   "key": "bed-queen",
+   "name": "Queen bed",
+   "category": "Bedroom",
+   "w": 66,
+   "d": 86,
+   "h": 50,
+   "color": "#b8c4cf",
+   "shape": "bed",
+   "note": "60x80 mattress + frame"
+  },
+  {
+   "key": "bed-king",
+   "name": "King bed",
+   "category": "Bedroom",
+   "w": 82,
+   "d": 86,
+   "h": 50,
+   "color": "#b8c4cf",
+   "shape": "bed",
+   "note": "76x80 mattress + frame"
+  },
+  {
+   "key": "bed-calking",
+   "name": "California king bed",
+   "category": "Bedroom",
+   "w": 78,
+   "d": 90,
+   "h": 50,
+   "color": "#b8c4cf",
+   "shape": "bed",
+   "note": "72x84 mattress + frame"
+  },
+  {
+   "key": "nightstand",
+   "name": "Nightstand",
+   "category": "Bedroom",
+   "w": 24,
+   "d": 18,
+   "h": 26,
+   "color": "#8b6b4a",
+   "shape": "cabinet"
+  },
+  {
+   "key": "dresser",
+   "name": "Dresser",
+   "category": "Bedroom",
+   "w": 60,
+   "d": 20,
+   "h": 34,
+   "color": "#8b6b4a",
+   "shape": "cabinet"
+  },
+  {
+   "key": "tall-chest",
+   "name": "Tall chest",
+   "category": "Bedroom",
+   "w": 36,
+   "d": 20,
+   "h": 48,
+   "color": "#8b6b4a",
+   "shape": "cabinet"
+  },
+  {
+   "key": "desk",
+   "name": "Desk",
+   "category": "Bedroom",
+   "w": 48,
+   "d": 24,
+   "h": 30,
+   "color": "#8b6b4a",
+   "shape": "table"
+  },
+  {
+   "key": "office-chair",
+   "name": "Office chair",
+   "category": "Bedroom",
+   "w": 26,
+   "d": 26,
+   "h": 40,
+   "color": "#3d3d3d",
+   "shape": "chair"
+  },
+  {
+   "key": "wardrobe",
+   "name": "Wardrobe",
+   "category": "Bedroom",
+   "w": 40,
+   "d": 24,
+   "h": 72,
+   "color": "#8b6b4a",
+   "shape": "cabinet"
+  },
+  {
+   "key": "bed-bench",
+   "name": "Bed bench",
+   "category": "Bedroom",
+   "w": 48,
+   "d": 16,
+   "h": 18,
+   "color": "#a0846a",
+   "shape": "table"
+  },
+  {
+   "key": "theater-row-3",
+   "name": "Theater recliners, row of 3",
+   "category": "Rec room + bar",
+   "w": 105,
+   "d": 40,
+   "h": 40,
+   "color": "#2f2f35",
+   "shape": "sofa"
+  },
+  {
+   "key": "rec-sectional",
+   "name": "Sectional (L)",
+   "category": "Rec room + bar",
+   "w": 112,
+   "d": 84,
+   "h": 34,
+   "color": "#5a5a66",
+   "shape": "sectional-L",
+   "params": {
+    "seat_d": 38,
+    "leg_w": 38
+   }
+  },
+  {
+   "key": "projector-cabinet",
+   "name": "Projector cabinet",
+   "category": "Rec room + bar",
+   "w": 80,
+   "d": 20,
+   "h": 18,
+   "color": "#4a4038",
+   "shape": "cabinet"
+  },
+  {
+   "key": "pool-table-8",
+   "name": "Pool table 8 ft",
+   "category": "Rec room + bar",
+   "w": 100,
+   "d": 56,
+   "h": 31,
+   "color": "#2f6b3a",
+   "shape": "table",
+   "clearance": 60,
+   "note": "clearance outline = 5 ft cue"
+  },
+  {
+   "key": "game-table",
+   "name": "Game table",
+   "category": "Rec room + bar",
+   "w": 36,
+   "d": 36,
+   "h": 30,
+   "color": "#8b6b4a",
+   "shape": "table"
+  },
+  {
+   "key": "game-chair",
+   "name": "Game table chair",
+   "category": "Rec room + bar",
+   "w": 20,
+   "d": 22,
+   "h": 38,
+   "color": "#6b5440",
+   "shape": "chair"
+  },
+  {
+   "key": "rec-bar-stool",
+   "name": "Bar stool (30 in)",
+   "category": "Rec room + bar",
+   "w": 18,
+   "d": 18,
+   "h": 30,
+   "color": "#3d3d3d",
+   "shape": "stool"
+  },
+  {
+   "key": "foosball",
+   "name": "Foosball table",
+   "category": "Rec room + bar",
+   "w": 56,
+   "d": 30,
+   "h": 36,
+   "color": "#7a5a3a",
+   "shape": "box"
+  },
+  {
+   "key": "mini-fridge",
+   "name": "Mini fridge",
+   "category": "Rec room + bar",
+   "w": 20,
+   "d": 22,
+   "h": 34,
+   "color": "#d0d0d0",
+   "shape": "box"
+  }
+ ]
+}
