@@ -541,7 +541,8 @@ sections:
       - automation.roborock_job_unfinished_before_do_not_disturb
 
 # --- 4. Maintenance: chores live in Vikunja project 6 (no rr_maint_* helpers since
-# 2026-09-21); Miss Slave's parts left as a table. ---
+# 2026-09-21), one list per robot split on the "Miss Slave: " / "Mr Slave: " title
+# prefix; Miss Slave's parts left as a table. ---
 - type: grid
   column_span: 1
   cards:
@@ -553,16 +554,43 @@ sections:
     grid_options: {columns: 12}
     content: |-
       {%- set items = state_attr('sensor.rr_vikunja_chores', 'open') or [] -%}
+      {#- One list per robot: Vikunja titles start "Miss Slave: " / "Mr Slave: ";
+          the prefix becomes the list heading. Anything unprefixed goes to Other. -#}
+      {%- macro chore(t, title) -%}
+      {%- set due = as_datetime(t.due, none) -%}
+      - {% if due is none or due.year < 2000 %}**{{ title }}** · no due date{% else %}{{ '⚠️ ' if due < now() else '' }}**{{ title }}** · due {{ as_timestamp(due) | timestamp_custom('%a %b %-d') }}{% endif %}
+      {%- endmacro -%}
       **Chores** (Vikunja, [tasks.kmkdp.com](https://tasks.kmkdp.com/projects/6))
       {% if states('sensor.rr_vikunja_chores') in ['unknown', 'unavailable'] %}
       *Chore list unavailable. Check tasks.kmkdp.com.*
       {% elif items | count == 0 %}
       ✅ All caught up.
       {% else %}
-      {%- for t in items %}
-      {%- set due = as_datetime(t.due, none) %}
-      - {% if due is none or due.year < 2000 %}**{{ t.t }}** · no due date{% else %}{{ '⚠️ ' if due < now() else '' }}**{{ t.t }}** · due {{ as_timestamp(due) | timestamp_custom('%a %b %-d') }}{% endif %}
+      {%- set ns = namespace(other=[]) -%}
+      {%- for t in items -%}
+      {%- if not (t.t.startswith('Miss Slave: ') or t.t.startswith('Mr Slave: ')) %}{% set ns.other = ns.other + [t] %}{% endif -%}
+      {%- endfor -%}
+      {%- for robot, where in [('Miss Slave', 'main floor'), ('Mr Slave', 'basement')] %}
+      {%- set m = namespace(l=[]) %}
+      {%- for t in items %}{% if t.t.startswith(robot ~ ': ') %}{% set m.l = m.l + [t] %}{% endif %}{% endfor %}
+      {%- set mine = m.l %}
+
+      ***{{ robot }}*** ({{ where }})
+      {% if mine | count == 0 %}
+      ✅ All caught up.
+      {% else %}
+      {%- for t in mine %}
+      {{ chore(t, t.t[robot | length + 2:]) }}
       {%- endfor %}
+      {% endif %}
+      {%- endfor %}
+      {%- if ns.other %}
+
+      ***Other***
+      {% for t in ns.other %}
+      {{ chore(t, t.t) }}
+      {%- endfor %}
+      {% endif %}
       {% endif %}
       Completing a chore in Tasks resets the matching counter on that robot (Miss Slave: sensors, filter, dock strainer, side brush, main brush; Mr Slave: brushes, strainer, sensors, filter). "Change the bag" has no counter.
 
