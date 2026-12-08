@@ -566,11 +566,14 @@ sections:
       {% elif items | count == 0 %}
       ✅ All caught up.
       {% else %}
+      {%- set robots = [('Miss Slave', 'main floor'), ('Mr Slave', 'basement')] -%}
       {%- set ns = namespace(other=[]) -%}
       {%- for t in items -%}
-      {%- if not (t.t.startswith('Miss Slave: ') or t.t.startswith('Mr Slave: ')) %}{% set ns.other = ns.other + [t] %}{% endif -%}
+      {%- set p = namespace(hit=false) -%}
+      {%- for r, w in robots %}{% if t.t.startswith(r ~ ': ') %}{% set p.hit = true %}{% endif %}{% endfor -%}
+      {%- if not p.hit %}{% set ns.other = ns.other + [t] %}{% endif -%}
       {%- endfor -%}
-      {%- for robot, where in [('Miss Slave', 'main floor'), ('Mr Slave', 'basement')] %}
+      {%- for robot, where in robots %}
       {%- set m = namespace(l=[]) %}
       {%- for t in items %}{% if t.t.startswith(robot ~ ': ') %}{% set m.l = m.l + [t] %}{% endif %}{% endfor %}
       {%- set mine = m.l %}
