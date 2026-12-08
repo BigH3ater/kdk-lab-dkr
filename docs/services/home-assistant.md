@@ -6,7 +6,7 @@ tier: apps
 status: live
 storage: yes
 secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals]
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [homelab/stack, tier/apps, status/live]
 ---
 
@@ -39,7 +39,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | Images | `ghcr.io/home-assistant/home-assistant:2026.11.3`, `eclipse-mosquitto:2.0.23`, `ghcr.io/koenkk/zigbee2mqtt:2.14.4`, `nodered/node-red:5.0.10`, `traefik:v3.8.0`, `kdk/roborock-map:local` (built on the host); registry images digest-pinned in `stacks/home-assistant/compose.yaml`, Renovate proposes updates |
 | Login | **Authelia OIDC** (`hass-oidc-auth` custom component, client `homeassistant`, Authelia policy `ha_access` = LLDAP group **`ha-users`** with 2FA; `ha-admins` → HA admin role); local login kept as fallback (usernames `jmack`/`rach`) |
 | Theme | **Kodiak** (INK GROUND dark, `config/themes/kodiak.yaml`), a dark-only `modes:` theme set as backend default on start; carries the MD3 / `ha-color-*` tokens the 2026.4+ frontend uses (see [Theme tokens after 2026.4](#theme-tokens-after-20264)) |
-| Dashboards | **Home** (iOS-Home-style rooms, sections+tile; second view **3D Printer**), **Roborock**, **Homelab**, **Dashboard Demo** (admin) — YAML-mode, registered in `config/packages/lovelace.yaml` (since the dash-demo PR; before that in the host `configuration.yaml`). Storage dashboards (Bambu, Map) and resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS) |
+| Dashboards | **Home** (`/home-controls`: Main · Basement · Systems · Vacuums · Printer · Phone tabs, vacuum map subview) and **Bambu** (`/printer-bambu`) — YAML-mode, registered in `config/packages/lovelace.yaml` (the only registration; Roborock, Homelab and the Dashboard Demo were retired 2026-12-08, redesign step 7). Resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS); any storage-mode dashboard made in the UI also stays in `.storage` |
 | 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, printer wired 2026-11-30 (plugs, smoke alarm, Panda not yet) — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
 | Home controls | per-room sections: shades (Zigbee covers), theater lights (+group), thermostat, ceiling fan, outlets, dishwasher, speakers/TVs; names, areas and floors follow [Areas, floors and naming](#areas-floors-and-naming-2026-12) |
 | Homelab telemetry | REST sensors pulling [[observability]] Prometheus (`10.1.20.30:9090`): iDRAC fans/temps/power + per-host CPU/mem/uptime, plus the [[nut]] UPS |
@@ -63,19 +63,14 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
   redesign step 6, 2026-12-07: Miss Slave + compact Mr Slave, 11 rooms in run order,
   one Alerts block, Maintenance) with the live map as the hidden `vacuum-map` subview,
   and a `#vacuum` pop-up on the Phone tab. See
-  [Vacuums tab](#roborock-dashboard-2026-11-04-miss-slave-since-2026-12-06). The wall-tablet kiosk view is
+  [Vacuums tab](#vacuums-tab-roborock-2026-11-04-miss-slave-since-2026-12-06). The wall-tablet kiosk view is
   deferred until the tablets are deployed. Apple TV / HomePod players are off it until
   the voice pilot.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
-- **Roborock** (`/roborock-vac`) — superseded by Home's Vacuums tab in redesign
-  step 6 (2026-12-07); still registered, unchanged and unlinked from Home, until
-  step 7 retires it (with its Map view, which keeps `theme: Kodiak`).
 - **3D Printer** (`/home-controls/printer`, the Printer tab of the Home dashboard,
   `dashboards/home/printer.yaml`) — watchdog on/latched/reset, heater plugs and
   power, chamber temp, run-time counters, maintenance due tiles (tap = mark done).
   See [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29).
-- **Homelab** (`/homelab-hw`) — iDRAC gauges for [[kdk-hyp-01]] and
-  [[kdk-nas-01]], the [[nut]] UPS, and CPU/memory/uptime for all monitored hosts.
 - **Bambu** (`/printer-bambu`, `config/dashboards/bambu.yaml`, since 2026-11-30)
   — P1S status/camera, current print, AMS 1 + AMS HT, watchdog tiles (plug and
   watchdog tiles open more-info, no one-tap toggles; status card in the minimal style, which has no print controls; do not switch it to `simple`) and a
@@ -83,13 +78,17 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
   resource `/bambu_lab/ha-bambulab-cards.js`; YAML dashboards use it too because
   the main `lovelace` mode is `storage`. Registered in `config/packages/lovelace.yaml`
   as `printer-bambu` (not `dashboard-bambu`: that was the old storage dashboard).
-- **Dashboard Demo** (`/dash-demo`, admin only) — redesign step 1: the same
-  rooms in three styles (A native, B Mushroom + Bubble Card, C button-card) plus
-  Patterns / Floors / Kiosk views and a room subview, all on the **Bernese**
-  theme (`config/themes/bernese.yaml`, per view; Kodiak stays the default).
-  Split files under `config/dashboards/dash-demo/` (pre_deploy copies the whole
-  `config/dashboards/` tree). B and C need Mushroom, Bubble Card and
-  button-card from Settings → Marketplace. Throwaway once Home is rebuilt.
+- **Retired 2026-12-08** (redesign step 7): the old **Roborock** dashboard (its
+  vacuum page and map moved to Home's Vacuums tab in step 6; its notes live in
+  [Vacuums tab](#vacuums-tab-roborock-2026-11-04-miss-slave-since-2026-12-06) and
+  `dashboards/home/vacuums.yaml`), **Homelab** (iDRAC / UPS / host gauges; Grafana's
+  Hardware and Hosts folders cover them, the `packages/homelab.yaml` sensors stay),
+  the **Dashboard Demo** (style demo, step 1; Home and the
+  [dashboard standard](../reference/ha-dashboards.md) carry the examples) and the
+  empty storage-mode **Map** dashboard (`map`, HA's auto-created map strategy).
+  button-card was used only by the demo; uninstalling it (Settings → Marketplace) is
+  optional. Kodiak stays the backend default theme (and the vacuum map image's
+  palette); Bernese is set per Home view.
 - **Treadmill** — retired 2026-11-08 with the whole treadmill integration (see
   below). Exercise, walks included, is logged in [[wger]].
 
@@ -118,13 +117,14 @@ ink-surface). Plain ash only reaches 3.94:1 there. Links use light-ember
 `#d98a58`. After editing the theme, reload it with Developer Tools → YAML →
 *Themes* or `frontend.reload_themes`.
 
-## Roborock dashboard (2026-11-04; Miss Slave since 2026-12-06)
+## Vacuums tab (Roborock; 2026-11-04, Miss Slave since 2026-12-06)
 
 Since redesign step 6 (2026-12-07) the vacuum page is Home's **Vacuums tab**
 (`config/dashboards/home/vacuums.yaml`, layout in the
 [dashboard standard §6](../reference/ha-dashboards.md#6-vacuums-and-the-printer-owned-elsewhere));
-helpers in `config/packages/roborock.yaml`. The old `config/dashboards/roborock.yaml`
-(`/roborock-vac`) stays until step 7.
+helpers in `config/packages/roborock.yaml`. The old standalone Roborock dashboard
+was retired in step 7 (2026-12-08); the package's notifications open the Vacuums tab
+(`url: /home-controls/vacuums`).
 The main floor is **Miss Slave** (`vacuum.miss_slave`, Qrevo Edge 3 Pro) since
 2026-12-06, **vacuum only**. Mr Slave (`vacuum.mr_slave_2`, Qrevo Curv) is no
 longer driven by any schedule; only his stuck/error alert and his Vikunja
@@ -169,14 +169,14 @@ Rules the page follows:
 The map (`/home-controls/vacuum-map`, `config/dashboards/home/vacuum-map.yaml`) is a
 hidden panel subview of the Vacuums tab (back arrow to the tab, opened from its
 *Live map* card), holding a `vertical-stack`: the `xiaomi-vacuum-map-card` on top, a
-markdown **Key** below. `/roborock-vac/map` holds the same config until step 7.
+markdown **Key** below.
 
 - **Numbers.** Each of the 11 `predefined_selections` has `label.text` = its
   segment id on Miss Slave's map (1-5, 7-12; no 6), at the room's deepest
   interior point. The Bernese theme carries the card's `map-card-room-*`
   variables (glyph hidden, ground bubble, 20 px cream number, rust when
   selected; ported from Kodiak in step 6) and the view sets `theme: Bernese`.
-  `/roborock-vac/map` keeps `theme: Kodiak` (Kodiak has the same keys). Tapping a number selects the room;
+  Tapping a number selects the room;
   the card's start does **not** set vacuum mode (the room buttons do).
 - **Key.** The table `# | Dashboard name | Run order | Notes` under the map is
   the only place the number → name mapping is written for the map.

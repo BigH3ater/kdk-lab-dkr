@@ -6,7 +6,8 @@ script.workout_mark_done (2026-11-06, wger won the tracking pilot) and the whole
 integration (2026-11-08: tm_* helpers, sensor.treadmill_*, the Treadmill dashboard),
 the P1S AMS humidity adapter and its desiccant-alert limits (2026-11-30: EIBOS heater lid),
 and the Roborock mop day (2026-12-06: Miss Slave took the main floor, vacuum only; the
-mop/tank helpers, the water-empty alert, Spare Bedroom 1 and Front Door Entry rooms).
+mop/tank helpers, the water-empty alert, Spare Bedroom 1 and Front Door Entry rooms),
+and the Roborock, Homelab and Dashboard Demo dashboards (2026-12-08, redesign step 7).
 """
 import re
 from pathlib import Path
@@ -40,6 +41,35 @@ def test_no_retired_entities_anywhere():
     assert not list(DASH.glob("workout*.yaml"))
 
 
+# Redesign step 7 (2026-12-08): /roborock-vac -> Home's Vacuums tab, /homelab-hw -> Grafana,
+# /dash-demo -> the standard + Home. Only home-controls and printer-bambu are registered.
+RETIRED_DASHBOARDS = re.compile(r"roborock-vac|dash-demo|homelab-hw")
+REGISTERED_DASHBOARDS = {"home-controls": "dashboards/home.yaml", "printer-bambu": "dashboards/bambu.yaml"}
+
+
+def test_retired_dashboards_stay_gone():
+    """No shipped config file (comments included), theme or kitchen-board nav link may
+    name a retired dashboard, and none of their files may come back."""
+    themes = HA / "config" / "themes"
+    nav = HA.parent / "dashboard" / "guides" / "shared-nav.js"
+    files = [p for d in (DASH, PKG, themes) for p in d.rglob("*.yaml")] + [nav]
+    hits = [f"{p.relative_to(HA.parent)}: {m}" for p in files
+            for m in RETIRED_DASHBOARDS.findall(p.read_text(encoding="utf-8"))]
+    assert hits == []
+    for gone in ("homelab.yaml", "roborock.yaml", "dash-demo.yaml", "dash-demo"):
+        assert not (DASH / gone).exists(), gone
+
+
+def test_lovelace_registers_only_kept_dashboards():
+    """packages/lovelace.yaml registers exactly Home and Bambu, each pointing at a shipped file."""
+    import yaml
+
+    dashboards = yaml.safe_load((PKG / "lovelace.yaml").read_text(encoding="utf-8"))["lovelace"]["dashboards"]
+    assert {k: v["filename"] for k, v in dashboards.items()} == REGISTERED_DASHBOARDS
+    for filename in REGISTERED_DASHBOARDS.values():
+        assert (HA / "config" / filename).is_file(), filename
+
+
 LEGACY_NAMES = re.compile(r"\b[a-z_]+\.(0x[0-9a-f]{16}|bosch_dishwasher_\w+|t9_thermostat\w*|\w*dcp_j152w\w*|theater_theater_\w+|apple_tv_\w+)")
 
 
@@ -52,13 +82,14 @@ def test_no_hex_or_brand_entity_ids():
 
 def test_main_floor_vacuum_is_miss_slave():
     """2026-12-06: Miss Slave cleans the main floor. Mr Slave may only appear in
-    the two-robot stuck alert (his error + battery), the Roborock dashboard's
-    Mr Slave error line, the Vacuums tab's compact hand-run Mr Slave section
+    the two-robot stuck alert (his error + battery), the Vacuums tab's Alerts block
+    and its compact hand-run Mr Slave section
     (redesign step 6: status, start, dock; ids keep their _2 suffix until the rename
     PR) and the vacuum-only guard in the package (his cleaning mode + mop intensity
     selects and vacuum.mr_slave_2); image.mr_slave_map_kodiak is the template image's
     registered id (unique_id rr_map_kodiak). Per-file allowances are keyed by the
-    path relative to config/ so the two roborock.yaml files stay distinct."""
+    path relative to config/ (the Roborock dashboard is retired, so vacuum.mr_slave_2
+    on a dashboard is allowed only in home/vacuums.yaml)."""
     allowed = {"sensor.mr_slave_vacuum_error_2", "sensor.mr_slave_battery_2", "image.mr_slave_map_kodiak"}
     per_file = {
         "dashboards/home/vacuums.yaml": {"vacuum.mr_slave_2"},
@@ -137,13 +168,12 @@ CARD_MOD = re.compile(r"^\s*card_mod:|custom:(?:card-mod|mod-card)\b|^\s*card-mo
 CUSTOM_CARD = re.compile(r"\bcustom:([a-z0-9-]+)")
 COMMENT = re.compile(r"(?:^|\s)#.*$", re.MULTILINE)  # YAML comment: line or trailing " #"
 STYLE_B = re.compile(r"mushroom-[a-z-]+|bubble-card")
-# Cards the standard does not cover, each owned by its own dashboard.
+# Cards the standard does not cover, each owned by its own dashboard. button-card is
+# gone with the demo (step 7) and so is disallowed everywhere.
 CARD_OWNERS = {
-    "button-card": "dash-demo/",                 # demo view C; retired with the demo
     "ha-bambulab-ams-card": "bambu.yaml",         # printer session owns Bambu
     "ha-bambulab-print": "bambu.yaml",
-    # the vacuum map: Home's vacuum-map subview (step 6) and /roborock-vac until step 7
-    "xiaomi-vacuum-map-card": ("roborock.yaml", "home/vacuum-map.yaml"),
+    "xiaomi-vacuum-map-card": "home/vacuum-map.yaml",  # the vacuum map subview only
 }
 
 

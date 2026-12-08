@@ -3,6 +3,11 @@
 # value_template returns a number or none (never the string 'unavailable',
 # which would crash a numeric state_class sensor). timeout 30 rides out brief
 # Prometheus slowness. Temps have NO device_class (stay °C under imperial).
+# Entity ids are sensor.kdk_<host>_{cpu,memory,uptime}: "_memory", NOT "_mem" (the
+# 2026-09-21 "Entity not found" tiles were this drift). The HA Homelab dashboard was
+# retired 2026-12-08 (redesign step 7; Grafana covers the hardware). These sensors stay
+# (history, and the Verify check in docs/services/home-assistant.md reads one); no
+# dashboard shows them now. Dropping them is a separate decision.
 rest:
   - resource: http://10.1.20.30:9090/api/v1/query
     scan_interval: 60

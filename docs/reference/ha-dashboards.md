@@ -3,24 +3,27 @@ title: Home Assistant dashboard standard
 status: active
 tier: apps
 tags: [home-assistant, dashboards, lovelace, naming]
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Home Assistant dashboard standard
 
 The contract every Home Assistant dashboard PR follows (redesign step 4, owner-approved
-2026-11-30 to 2026-12-06). It is built from the working `/dash-demo` dashboard
-(`stacks/home-assistant/config/dashboards/dash-demo/`): style B
-(`b_mushroom_bubble.yaml`) for cards and the phone page, `floors.yaml` for the per-floor
-layout, `kiosk.yaml` for wall tablets, `patterns.yaml` for the automatic sections.
+2026-11-30 to 2026-12-06). It was distilled from the redesign's style demo (step 1,
+retired in step 7); the working examples are now Home itself
+(`stacks/home-assistant/config/dashboards/home/*.yaml`): `main.yaml` / `basement.yaml`
+for room sections, `phone.yaml` for the style B phone page, `systems.yaml` for the
+label-driven sections, `vacuums.yaml` / `vacuum-map.yaml` for §6. The kiosk snippet in
+§4 is the only example not yet built.
 Names, areas, floors and labels are the ones applied on 2026-12-06
 ([Areas, floors and naming](../services/home-assistant.md#areas-floors-and-naming-2026-12),
 `stacks/home-assistant/tools/registry_plan.json`). When this page and a dashboard
 disagree, the dashboard is wrong.
 
-Steps 5 to 7 build on this page: 5 rebuild Home, 6 move the vacuum UI into Home
-(done 2026-12-07), 7 retire `/roborock-vac`, the Homelab dashboard and the empty
-storage Map dashboard.
+Steps 5 to 7 built on this page: 5 rebuild Home, 6 move the vacuum UI into Home
+(both done 2026-12-07), 7 retire the old Roborock dashboard, the Homelab dashboard, the
+style demo and the empty storage Map dashboard (done 2026-12-08). Home
+(`home-controls`) and Bambu (`printer-bambu`) are the only registered dashboards.
 
 ## 1. One dashboard, one tab order
 
@@ -51,7 +54,7 @@ by the printer session, §6) sets `type: sections` and `theme: Bernese`. The one
 view is `vacuum-map` (`subview: true`, `back_path: /home-controls/vacuums`, `type:
 panel` for the full-width map card, `theme: Bernese`), listed after Vacuums
 (`config/themes/bernese.yaml`; Kodiak stays the backend default). Split the file with
-`!include` the way `dash-demo.yaml` does; `pre_deploy` copies the whole
+`!include` the way `home.yaml` does; `pre_deploy` copies the whole
 `config/dashboards/` tree.
 
 ```yaml
@@ -103,8 +106,7 @@ shows house devices only; homelab telemetry (UPS, Pi, iDRAC) belongs in Grafana.
   `secondary_info: none` and native cards `show_state: false` (tile: `hide_state: true`).
   The tests check it.
 
-Computer tab section, assembled from `floors.yaml` (layout) and
-`b_mushroom_bubble.yaml` (cards):
+Computer tab section (the pattern `home/main.yaml` and `home/basement.yaml` follow):
 
 ```yaml
 - type: grid
@@ -225,8 +227,8 @@ visual editor: edit them in YAML.
 **Kiosk** (deferred, not built yet: added with the wall-tablet deployment, as a tab or
 `subview` decided then) (`path: kiosk`): `max_columns: 2`, a native `clock` (`clock_size: large`) and
 `weather-forecast` in the first section, then large controls (2 to 3 rows each, vertical
-layout) for the rooms the tablet serves, in §2 order. The demo kiosk used native vertical
-tiles; the kiosk PR switches the controls to Mushroom (`layout: vertical`). Hiding the
+layout) for the rooms the tablet serves, in §2 order. The retired style demo's kiosk used
+native vertical tiles; the kiosk PR uses Mushroom controls (`layout: vertical`). Hiding the
 HA chrome (kiosk-mode or browser_mod), per-tablet sign-in and screen dimming are decided
 when the two tablets are bought.
 
@@ -251,7 +253,7 @@ sections:
 
 Water, Air and Energy are `entities` strategy sections with a **label** target, so a
 device joins by getting the label and the dashboard needs no edit
-(`patterns.yaml` shows the area-targeted form this replaces):
+(an area target, the form this replaces, would show every entity in the room):
 
 ```yaml
 - type: grid
@@ -281,8 +283,7 @@ relying on device labels.
 ## 6. Vacuums, and the printer (owned elsewhere)
 
 **Vacuums** (built in step 6, owner decisions 2026-12-07). The vacuum UI lives on Home;
-`/roborock-vac` stays registered until step 7 retires it, and nothing on Home links to
-it. Logic stays in `config/packages/roborock.yaml` and Node-RED; the dashboards only
+the old Roborock dashboard was retired in step 7 (2026-12-08). Logic stays in `config/packages/roborock.yaml` and Node-RED; the dashboards only
 read it. Vacuum controls live on the Vacuums tab and the phone pop-up only: room
 sections (§3) carry no vacuum cards.
 
@@ -301,7 +302,8 @@ Node-RED stamps, never `last_changed`; button entities hide their state (§3).
 
 Vacuum map (`home/vacuum-map.yaml`, subview `vacuum-map`, panel): the
 `xiaomi-vacuum-map-card` config (calibration, numbered `predefined_selections`,
-`image.mr_slave_map_kodiak` source) and the room Key, unchanged from `/roborock-vac/map`.
+`image.mr_slave_map_kodiak` source) and the room Key, unchanged from the old Roborock
+dashboard's Map view.
 **Theme:** Bernese carries the card's `map-card-*` variables, ported from Kodiak in
 step 6, so the map view uses Bernese like every other Home view; no Kodiak exception is
 needed. The colours are palette-mapped (Kodiak ink → Bernese ground `#100D0B` bubble,
@@ -365,9 +367,11 @@ place a device on a floor.
 
 - **Guest QR control**: dropped 2026-12-06. Guest Wi-Fi stays isolated; HA has no
   per-entity ACLs. The Guest Room gets physical wall buttons instead.
-- **Homelab HA dashboard**: dropped, Grafana covers it; retired in step 7 with the empty
-  storage Map dashboard.
-- **Dashboard Demo** (`/dash-demo`): throwaway, removed once Home is rebuilt.
+- **Homelab HA dashboard**: dropped, Grafana covers it; retired in step 7 (2026-12-08)
+  with the empty storage Map dashboard. The `packages/homelab.yaml` sensors stay.
+- **Style demo**: retired in step 7 (2026-12-08); Home is the reference.
+- **button-card**: was used only by the demo; disallowed now (the tests reject it).
+  Uninstalling it from Settings → Marketplace is an optional owner step.
 
 ## 9. Reviewer checklist
 
@@ -378,7 +382,7 @@ place a device on a floor.
 - [ ] Control cards Mushroom, pop-ups/nav Bubble Card; no card-mod; no new custom card without an owner decision.
 - [ ] Every entity id follows §7 (no hex, `_2`, brand); card names drop the room and brands.
 - [ ] New devices have area and labels; Systems sections target labels, not entity lists.
-- [ ] Vacuum controls only on the Vacuums tab and the phone `#vacuum` pop-up, rooms in run order, every clean asks first, no link to `/roborock-vac`; the Bambu / 3D Printer views untouched (§6).
+- [ ] Vacuum controls only on the Vacuums tab and the phone `#vacuum` pop-up, rooms in run order, every clean asks first, no link to a retired dashboard; the Bambu / 3D Printer views untouched (§6).
 - [ ] Phone page: room pop-up hashes match area ids (`#vacuum` is the one non-area pop-up, after the rooms), `horizontal-buttons-stack` is the last card.
 - [ ] Button entities (`button.*`, `input_button.*`) never show their state.
 - [ ] `stacks/home-assistant/tools/tests` green; `lovelace.yaml` changed only if a dashboard is added or removed (needs an HA restart).
