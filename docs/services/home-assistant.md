@@ -137,7 +137,7 @@ Start with confirmation, Dock) on the Vacuums tab. See
 | Miss Slave | chips (battery, next clean, "Schedules paused" while on), vacuum card (start/pause, stop, dock, locate), Run card (state + since, battery + charging, room, run phase + time, dock + bin emptying, last finished job; the old Mode line is dropped), battery, progress while a job runs / dock otherwise, Daily clean + Return to dock (ask first), Pause schedules, Live map link; then Mr Slave | `input_text.rr_run_phase/near`, `binary_sensor.rr_job_active`, dock sensors |
 | Rooms | banner for rooms not cleaned in 2+ days, then 11 cards in run order: "cleaned today / yesterday / N d ago" (calendar days), tap = vacuum that room now (asks first), hold = more-info (exact time in `at`) | `sensor.rr_room_<room>_cleaned` (timestamp view of the Node-RED stamps) |
 | Alerts | one block for every active condition (offline, error in words with the fix, off charger, recharge pause, dock error, Mr Slave error, unfinished run, parts under 10 h), then a 24 h logbook of the error sensors and the `rr_*` automations | live states |
-| Maintenance | Vikunja chores, Miss Slave's parts left in hours | `sensor.rr_vikunja_chores`, consumable sensors |
+| Maintenance | Vikunja chores, one list per robot (`Miss Slave: ` / `Mr Slave: ` title prefix; unprefixed under Other), Miss Slave's parts left in hours | `sensor.rr_vikunja_chores`, consumable sensors |
 
 The Phone tab's `#vacuum` pop-up repeats the quick controls (vacuum card, battery and
 next clean, Daily clean, Return to dock, the 2+ days list, a link to the tab).

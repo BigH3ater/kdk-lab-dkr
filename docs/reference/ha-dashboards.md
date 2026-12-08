@@ -294,7 +294,7 @@ Vacuums tab (`home/vacuums.yaml`), style B, Bernese, `max_columns: 3`, sections 
 | Mr Slave (inside the same section, subtitle heading) | hand-run, no schedule: status (vacuum card without commands), battery, error, Start (asks first), Dock |
 | Rooms | the 2+ days banner, then 11 `mushroom-template-card`s in Miss Slave's run order: Laundry Room, Garage Entry, Half Bath, Kitchen, Living Room (includes the entry), Hallway, Master Bedroom, Master Closet, Master Bathroom, Full Bath, Rachel's Office. Secondary "cleaned N d ago" from `sensor.rr_room_<key>_cleaned`; tap = `input_button.rr_clean_<key>` with confirmation; hold = more-info |
 | Alerts | ONE markdown block: offline, robot error with the advice text, off the charger, dock error, Mr Slave error, last run did not finish, paused to recharge, consumables under 10 h, else "All clear"; then a 24 h logbook |
-| Maintenance | Vikunja chores and the parts-left table (markdown) |
+| Maintenance | Vikunja chores, one list per robot (split on the `Miss Slave: ` / `Mr Slave: ` title prefix, unprefixed under Other), and the parts-left table (markdown) |
 
 Rules: every clean asks first (`confirmation.text`); a room's "when" comes from the
 Node-RED stamps, never `last_changed`; button entities hide their state (§3).
