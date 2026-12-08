@@ -246,10 +246,29 @@ console.log("Item 4b -- f_rcpoll resume / resume-drop");
   r = run("f_rcpoll", { rr_rc_full: 4 }, mkFlow({}),
           mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "97" })));
   ok(r[1] && r[2] && /did not resume/.test(r[2].notify.message), "charged+full 10 min -> drop");
-  // 150-min cap
+  // 330-min backstop (2026-12-07: 20 -> 80 % takes 174-276 min, the old 150-min cap dropped normal recharges)
   r = run("f_rcpoll", { rr_rc_polls: 74 }, mkFlow({}),
           mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "60" })));
-  ok(r[1] && r[2] && /within 150 min/.test(r[2].notify.message), "150-min cap -> drop");
+  ok(r[3] && !r[1], "150 min still charging (60 %) -> keep waiting");
+  r = run("f_rcpoll", { rr_rc_polls: 164 }, mkFlow({}),
+          mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "60" })));
+  ok(r[1] && r[2] && /within 330 min/.test(r[2].notify.message), "330-min backstop -> drop");
+  r = run("f_rcpoll", { rr_rc_full: 4 }, mkFlow({}),
+          mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "86" })));
+  ok(r[1] && /past 85%/.test(r[2].notify.message), ">= 85 % and not cleaning for 5 polls -> drop (she resumes at 80 %)");
+  r = run("f_rcpoll", { rr_rc_full: 4 }, mkFlow({}),
+          mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "79" })));
+  ok(r[3] && r[3].rr_rc_full === 0, "below 85 % -> counter resets, keep waiting");
+  // run generation: a cancel + new Daily clean during the recharge must not be taken as "resumed"
+  r = run("f_rcpoll", { rr_rc_gen: 3 }, mkFlow({ rr_startgen: 4 }), mkGlobal(state({ "sensor.miss_slave_status": "segment_cleaning" })));
+  ok(r.every((x) => x === null), "f_rcpoll: newer run (rr_startgen moved on) -> dropped silently, the new sweep is not 'resumed'");
+  r = run("f_rcpoll", { rr_rc_gen: 4 }, mkFlow({ rr_startgen: 4 }), mkGlobal(state({ "sensor.miss_slave_status": "segment_cleaning" })));
+  ok(r[0], "f_rcpoll: same run -> resumed");
+  {
+    const fg = mkFlow({ rr_waitgen: 2, rr_startgen: 6 });
+    const m = run("f_rc", { rr_wgen: 2 }, fg, mkGlobal(state({ "sensor.miss_slave_battery": "14", "sensor.miss_slave_cleaning_progress": "50" })));
+    ok(m[1] && m[1].rr_rc_gen === 6, "f_rc stamps the run generation on the recharge hand-off");
+  }
 }
 
 console.log("Wiring -- structural rewires and deletions");
@@ -1471,29 +1490,30 @@ console.log("M11 -- review fixes: mid-job recharge, retry re-check, stage caps, 
   eq(byId["d_srcpoll"].timeout + byId["d_srcpoll"].timeoutUnits, "2minutes", "watcher polls every 2 min");
   eq(byId["d_srcpoll"].wires, [["f_srcpoll"]], "poll -> f_srcpoll");
   eq(byId["f_srcpoll"].wires, [["arm_42", "f_ev_za"], ["arm_48", "f_ev_zb"], ["arm_R2", "f_ev_r2"], [OFFICE.arm, OFFICE.evt],
-    ["d_44"], ["d_50"], ["d_C2s"], [OFFICE.settle], ["d_55"], ["lo_n_src"], ["d_srcpoll"]], "f_srcpoll outputs");
+    ["d_44"], ["d_50"], ["d_C2s"], [OFFICE.settle], ["d_55"], ["lo_n_src"], ["d_srcpoll"],
+    ["f_short_A"], ["f_short_B"], ["f_r2done"], [OFFICE.done]], "f_srcpoll outputs");
   ok(byId["li_notify"].links.includes("lo_n_src") && byId["li_tr"].links.includes("lo_tr_src"), "watcher links registered");
   const poll = (m, st, fl) => run("f_srcpoll", m, mkFlow(fl || {}), G(st));
   const CLEAN = (s) => ({ "sensor.miss_slave_status": s, "sensor.miss_slave_battery": "80", "sensor.miss_slave_cleaning_progress": "40" });
   for (const [stg, i, s] of [["A", 0, "zoned_cleaning"], ["B", 1, "zoned_cleaning"], ["C", 2, "segment_cleaning"], ["O", 3, "segment_cleaning"]]) {
-    const r = poll({ rr_rc_stage: stg }, CLEAN(s));
+    const r = poll({ rr_rc_gen: 0, rr_rc_stage: stg }, CLEAN(s));
     ok(r[i] && r.filter(Boolean).length === 1 && r[i].rr_resumed === true, `${stg}: resumed -> re-arm its dock wait (out${i})`);
   }
-  let r = poll({ rr_rc_stage: "A", rr_rc_polls: 3 }, LOW);
+  let r = poll({ rr_rc_gen: 0, rr_rc_stage: "A", rr_rc_polls: 3 }, LOW);
   ok(r[10] && r.filter(Boolean).length === 1 && r[10].rr_rc_polls === 4, "still charging -> poll again");
   const fA = mkFlow({});
-  r = run("f_srcpoll", { rr_rc_stage: "A" }, fA, G(DONE));
+  r = run("f_srcpoll", { rr_rc_gen: 0, rr_rc_stage: "A" }, fA, G(DONE));
   ok(r[4] && r[9] && r.filter(Boolean).length === 2 && fA.get("rr_mbr_short") === true && r[9].notify.urgent === true,
      "A: progress reset -> on to zone B, bedroom not stamped, urgent note");
-  r = poll({ rr_rc_stage: "B", rr_rc_full: 4 }, { "sensor.miss_slave_status": "charging", "sensor.miss_slave_battery": "100", "sensor.miss_slave_cleaning_progress": "40" });
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "B", rr_rc_full: 4 }, { "sensor.miss_slave_status": "charging", "sensor.miss_slave_battery": "100", "sensor.miss_slave_cleaning_progress": "40" });
   ok(r[5] && r[9] && r.filter(Boolean).length === 2, "B: charged full ~10 min, no resume -> d_50 without zbdone");
-  r = poll({ rr_rc_stage: "C", rr_r2_part: "closet", rr_rc_polls: 119 }, LOW);
-  ok(r[6] && /master closet/.test(r[9].notify.message), "closet: 240 min, no resume -> closet empty, then the baths");
-  r = poll({ rr_rc_stage: "C", rr_r2_part: "baths" }, DONE);
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "C", rr_r2_part: "closet", rr_rc_polls: 164 }, LOW);
+  ok(r[6] && /master closet/.test(r[9].notify.message), "closet: 330 min, no resume -> closet empty, then the baths");
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "C", rr_r2_part: "baths" }, DONE);
   ok(r[7] && r.filter(Boolean).length === 2, "baths: no resume -> office stage, baths not stamped");
-  r = poll({ rr_rc_stage: "O" }, DONE);
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "O" }, DONE);
   ok(r[8] && r.filter(Boolean).length === 2, "office: no resume -> final empty, office not stamped");
-  ok(poll({ rr_rc_stage: "A" }, CLEAN("zoned_cleaning"), { rr_cancel: true }).every((x) => x === null), "cancelled -> watcher stops");
+  ok(poll({ rr_rc_gen: 0, rr_rc_stage: "A" }, CLEAN("zoned_cleaning"), { rr_cancel: true }).every((x) => x === null), "cancelled -> watcher stops");
   // resumed tail: the re-armed wait's short-job check is skipped (arm resets t0)
   const fr = mkFlow({ rr_waitgen: 8, rr_r2_part: "baths" });
   const T = new Date(2026, 11, 7, 12, 0).getTime();
@@ -1538,6 +1558,62 @@ console.log("M11 -- review fixes: mid-job recharge, retry re-check, stage caps, 
   fc.set("rr_startgen", 5);
   eq(run("f_C2c", {}, fc), null, "newer start during the closet empty -> dropped");
   ok(/\$\$\.rr_r2_part = "baths" \? .*: \$error\(/.test(byId["s_R2"].data), "s_R2: no part -> error (cat_ord -> f_ordfb -> f_fail), never a guessed baths job");
+}
+
+console.log("M12 -- second review: recharge watcher drop rule, run generation, finished tail (2026-12-08)");
+{
+  const NOW = new Date(2026, 11, 8, 12, 0).getTime();
+  const S = (st, batt, prog, lcMs) => mkGlobal({
+    "sensor.miss_slave_status": { state: st, last_changed: new Date(lcMs === undefined ? NOW - 3600e3 : lcMs).toISOString() },
+    "sensor.miss_slave_battery": { state: String(batt) }, "sensor.miss_slave_cleaning_progress": { state: String(prog) } });
+  const P = (m, g, fl) => withDate(NOW, () => run("f_srcpoll", Object.assign({ rr_rc_gen: 0, rr_rc_at: NOW - 120e3 }, m), mkFlow(fl || {}), g));
+  // handlers stamp the generation and the hand-off time
+  const LOW = mkGlobal(state({ "sensor.miss_slave_battery": "18", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_status": "charging" }));
+  for (const [id, idx, fl] of [["f_short_A", 2, {}], ["f_short_B", 2, {}], ["f_r2done", 5, { rr_r2_part: "baths" }], [OFFICE.done, 3, {}]]) {
+    const r = withDate(NOW, () => run(id, { rr_wgen: 1 }, mkFlow(Object.assign({ rr_waitgen: 1, rr_startgen: 7 }, fl)), LOW));
+    ok(r[idx].rr_rc_gen === 7 && r[idx].rr_rc_at === NOW, `${id}: hand-off carries rr_startgen + time`);
+  }
+  // a normal recharge is not dropped: 20 -> 80 % can take 276 min
+  let r = P({ rr_rc_stage: "A", rr_rc_polls: 130 }, S("charging", 70, 40));
+  ok(r[10] && r.filter(Boolean).length === 1, "260 min in, 70 %, still charging -> keep waiting (no false rr_no_resume)");
+  r = P({ rr_rc_stage: "A", rr_rc_polls: 164 }, S("charging", 70, 40));
+  ok(r[4] && /330 min/.test(r[9].notify.message), "330-min backstop -> drop");
+  r = P({ rr_rc_stage: "B", rr_rc_full: 4 }, S("charging", 86, 40));
+  ok(r[5] && /past 85%/.test(r[9].notify.message), ">= 85 % and not cleaning for 5 polls -> no resume");
+  r = P({ rr_rc_stage: "B", rr_rc_full: 4 }, S("charging", 82, 40));
+  ok(r[10] && r[10].rr_rc_full === 0, "82 % (she resumes at 80 %, give her time) -> keep waiting, counter reset");
+  // run generation
+  r = P({ rr_rc_stage: "A", rr_rc_gen: 3 }, S("zoned_cleaning", 80, 10), { rr_startgen: 4 });
+  ok(r.every((x) => x === null), "cancel + new Daily clean during the recharge -> old poll dropped, new run untouched");
+  r = P({ rr_rc_stage: "A", rr_rc_gen: 4 }, S("zoned_cleaning", 80, 10), { rr_startgen: 4 });
+  ok(r[0], "same run -> resumed");
+  // resumed tail finished between two polls
+  for (const [stg, i, fl] of [["A", 11, {}], ["B", 12, {}], ["C", 13, { rr_r2_part: "baths" }], ["O", 14, {}]]) {
+    r = P({ rr_rc_stage: stg }, S("charging", 74, 0, NOW - 30e3), Object.assign({ rr_waitgen: 9 }, fl));
+    ok(r[i] && r.filter(Boolean).length === 1 && r[i].rr_resumed === true && r[i].rr_wgen === 9, `${stg}: docked, progress 0, status changed since the last poll -> done handler (out${i})`);
+  }
+  r = P({ rr_rc_stage: "A" }, S("charging", 74, 0, NOW - 3600e3));
+  ok(r[4] && r[9], "progress 0 with no status change since the last poll -> resume flag cleared, dropped");
+  r = P({ rr_rc_stage: "A" }, S("charging_complete", 100, 0, NOW - 30e3));
+  ok(r[4] && r[9], "charging_complete at 100 % with progress 0 -> dropped, not a finished tail");
+  // the finished-tail msg passes the done handler and is stamped
+  {
+    const fl = mkFlow({ rr_waitgen: 9, rr_r2_part: "baths" });
+    const fin = P({ rr_rc_stage: "C", rr_r2_part: "baths" }, S("charging", 74, 0, NOW - 30e3), { rr_waitgen: 9 })[13];
+    const d = run("f_r2done", fin, fl, mkGlobal(state({ "sensor.miss_slave_battery": "74", "sensor.miss_slave_cleaning_progress": "0" })));
+    ok(d[0] && !d[2], "finished baths tail -> done (stamped), no short note");
+  }
+  // resume lets f_hareconn recover this phase again
+  {
+    const fl = mkFlow({ rr_run: { active: true, phase: "Master bedroom — zone A", recoveredPhase: "Master bedroom — zone A" } });
+    withDate(NOW, () => run("f_srcpoll", { rr_rc_gen: 0, rr_rc_stage: "A" }, fl, S("zoned_cleaning", 80, 30)));
+    eq(fl.get("rr_run").recoveredPhase, "", "f_srcpoll resume clears recoveredPhase");
+    const fs = mkFlow({ rr_run: { active: true, phase: "Main floor sweep (6 rooms)", recoveredPhase: "Main floor sweep (6 rooms)" } });
+    run("f_rcpoll", { rr_rc_gen: 0 }, fs, mkGlobal(state({ "sensor.miss_slave_status": "segment_cleaning" })));
+    eq(fs.get("rr_run").recoveredPhase, "", "f_rcpoll resume clears recoveredPhase");
+  }
+  // closet and baths count recharges separately
+  ok(!("rr_rc_C" in run("f_r2part", { rr_rc_C: 2, rr_r2_next: "baths" }, mkFlow({}))), "f_r2part resets the closet/baths recharge counter");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

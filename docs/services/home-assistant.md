@@ -392,9 +392,17 @@ Between stages the dock empties the bin (8 s settle, best-effort
   ≤ 20 % with progress between 0 and 95 = recharging, at most twice per
   stage. They hand the stage to `f_srcpoll` (every 2 min, `d_srcpoll`):
   cleaning again → re-arm that stage's dock wait (no short-job check on the
-  tail); progress reset to 0, charged ≥ 95 % for ~10 min or 240 min → no
-  resume: urgent `rr_no_resume` note, the run moves on and that stage is
-  not stamped. The phase reads "<stage> — recharging, resumes at 80%".
+  tail; `f_hareconn` may recover the phase once more); docked with progress
+  0, the status changed since the last poll and battery < 90 % → she resumed
+  and finished between two polls: that stage's done handler, stamped;
+  progress reset to 0 otherwise, ≥ 85 % and not cleaning for 5 polls
+  (~10 min; she resumes at 80 %, and 20 → 80 % takes 174-276 min) or the
+  330-min backstop → no resume: urgent `rr_no_resume` note, the run moves on
+  and that stage is not stamped. A hand stop / cancel followed by a new start
+  during the recharge drops the old poll (`rr_startgen` stamped at hand-off);
+  the sweep's `f_rcpoll` got the same generation check and drop rule (its
+  old 150-min cap dropped normal recharges). The closet and the baths count
+  their recharges separately. The phase reads "<stage> — recharging, resumes at 80%".
   `binary_sensor.rr_recharge_pause` is not used there (delay_on 1 min). The
   end-of-run `vacuum` write (`s_67`) is skipped if the robot is cleaning
   again (`f_endmode`).
