@@ -1563,9 +1563,10 @@ console.log("M11 -- review fixes: mid-job recharge, retry re-check, stage caps, 
 console.log("M12 -- second review: recharge watcher drop rule, run generation, finished tail (2026-12-08)");
 {
   const NOW = new Date(2026, 11, 8, 12, 0).getTime();
-  const S = (st, batt, prog, lcMs) => mkGlobal({
+  const S = (st, batt, prog, lcMs, endMs) => mkGlobal({
     "sensor.miss_slave_status": { state: st, last_changed: new Date(lcMs === undefined ? NOW - 3600e3 : lcMs).toISOString() },
-    "sensor.miss_slave_battery": { state: String(batt) }, "sensor.miss_slave_cleaning_progress": { state: String(prog) } });
+    "sensor.miss_slave_battery": { state: String(batt) }, "sensor.miss_slave_cleaning_progress": { state: String(prog) },
+    "sensor.miss_slave_last_clean_end": { state: new Date(endMs === undefined ? NOW - 60e3 : endMs).toISOString() } });
   const P = (m, g, fl) => withDate(NOW, () => run("f_srcpoll", Object.assign({ rr_rc_gen: 0, rr_rc_at: NOW - 120e3 }, m), mkFlow(fl || {}), g));
   // handlers stamp the generation and the hand-off time
   const LOW = mkGlobal(state({ "sensor.miss_slave_battery": "18", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_status": "charging" }));
@@ -1591,6 +1592,18 @@ console.log("M12 -- second review: recharge watcher drop rule, run generation, f
   for (const [stg, i, fl] of [["A", 11, {}], ["B", 12, {}], ["C", 13, { rr_r2_part: "baths" }], ["O", 14, {}]]) {
     r = P({ rr_rc_stage: stg }, S("charging", 74, 0, NOW - 30e3), Object.assign({ rr_waitgen: 9 }, fl));
     ok(r[i] && r.filter(Boolean).length === 1 && r[i].rr_resumed === true && r[i].rr_wgen === 9, `${stg}: docked, progress 0, status changed since the last poll -> done handler (out${i})`);
+  }
+  r = P({ rr_rc_stage: "A", rr_rc_at: NOW - 120e3 }, S("charging", 30, 0, NOW - 30e3, NOW - 3 * 3600e3));
+  ok(r[4] && r[9] && r.filter(Boolean).length === 2,
+     "first poll: dock arrival moved the status but no clean record after the hand-off -> dropped + rr_no_resume (not stamped)");
+  {
+    const m = { rr_rc_gen: 0, rr_rc_stage: "A", rr_rc_at: NOW - 120e3 };
+    const r1 = withDate(NOW, () => run("f_srcpoll", m, mkFlow({}), S("charging", 30, 40, NOW - 30e3, NOW - 3 * 3600e3)));
+    ok(r1[10] && r1[10].rr_rc_t0 === NOW - 120e3 && r1[10].rr_rc_at === NOW, "the hand-off time is kept in rr_rc_t0 while rr_rc_at moves");
+    const r2 = withDate(NOW + 120e3, () => run("f_srcpoll", Object.assign({}, r1[10]), mkFlow({}), S("charging", 74, 0, NOW + 60e3, NOW - 200e3)));
+    ok(r2[4] && r2[9], "clean end before the hand-off (the job before) -> not a finished tail");
+    const r3 = withDate(NOW + 120e3, () => run("f_srcpoll", Object.assign({}, r1[10]), mkFlow({}), S("charging", 74, 0, NOW + 60e3, NOW + 50e3)));
+    ok(r3[11] && !r3[9], "clean end after the hand-off -> finished tail");
   }
   r = P({ rr_rc_stage: "A" }, S("charging", 74, 0, NOW - 3600e3));
   ok(r[4] && r[9], "progress 0 with no status change since the last poll -> resume flag cleared, dropped");

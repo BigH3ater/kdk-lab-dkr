@@ -393,8 +393,9 @@ Between stages the dock empties the bin (8 s settle, best-effort
   stage. They hand the stage to `f_srcpoll` (every 2 min, `d_srcpoll`):
   cleaning again → re-arm that stage's dock wait (no short-job check on the
   tail; `f_hareconn` may recover the phase once more); docked with progress
-  0, the status changed since the last poll and battery < 90 % → she resumed
-  and finished between two polls: that stage's done handler, stamped;
+  0, the status changed since the last poll, `sensor.miss_slave_last_clean_end`
+  later than the hand-off and battery < 90 % → she resumed and finished
+  between two polls: that stage's done handler, stamped;
   progress reset to 0 otherwise, ≥ 85 % and not cleaning for 5 polls
   (~10 min; she resumes at 80 %, and 20 → 80 % takes 174-276 min) or the
   330-min backstop → no resume: urgent `rr_no_resume` note, the run moves on
@@ -554,7 +555,8 @@ The daily-run flow is hardened against Home Assistant / Node-RED restarts:
 - **Main sweep sanity.** `f_rc` does not stamp the 6 sweep rooms if the sweep
   came home in under 10 min with progress 0; the run moves on and an
   `rr_sweep_short` notice goes out. A mid-sweep recharge that fails to resume
-  (progress reset to 0, or charged & full for ~10 min, or 150 min cap) is
+  (progress reset to 0, or ≥ 85 % and not cleaning for ~10 min, or the
+  330-min cap) is
   detected by the recharge watcher (`d_rcpoll` → `f_rcpoll`) and the run moves
   on **without** stamping the unfinished rooms, with an `rr_no_resume` alert.
   A closet + baths job back in under 2 min, or an office job, is not stamped
