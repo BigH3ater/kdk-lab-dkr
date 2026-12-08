@@ -303,7 +303,8 @@ water off with no `custom` / `smart_mode` code reads `vacuum`, so fan `max` +
 route `deep_plus` reads `vacuum` and the guard leaves it alone (recorder,
 2026-12-07 14:35-15:53: fan max, route deep_plus, mode vacuum throughout).
 `unknown` is only the robot's own preset at the end of every job (fan, route
-and water all `custom`, ~30 s after it docks). For Miss Slave the guard is
+and water all `custom`). It shows twice per job end: at `returning_home`, and
+again at the re-dock ~30 s after it reaches the dock (after the mop attach). For Miss Slave the guard is
 narrower now: `vac_and_mop` (water on, a normal fan) gets a **water-only**
 write (`mop_intensity: off`, one robot parameter) that keeps fan and route;
 every other off-vacuum value (`unknown`, `smart_mode`, `mop`) still gets the
@@ -323,9 +324,11 @@ and route to Balanced / Standard), then the carpet jobs set
 baths job and the room buttons set fan and route explicitly too; the sweep
 relies on the `vacuum` write (Balanced / Standard). After a 5 s settle the
 stage check (`f_mv_*`) needs mode `vacuum`, the `fan_speed` attribute and the
-route select on the stage's values; otherwise it sends all three once more and
-starts the job. No flow node writes the water select or a raw water / motor
-command (asserted in `node-red/tests/flow-logic.test.js`, M2 and M10).
+route select on the stage's values; otherwise the retry path sends all three
+again and comes back through the same 5 s settle and check, at most twice
+(so a late guard write after the re-dock is caught too), then starts the job
+anyway with a warning. No flow node writes the water select or a raw water /
+motor command (asserted in `node-red/tests/flow-logic.test.js`, M2, M10, M11).
 
 | Seg | Room (HA area) | `input_button` / stamp key | Run order |
 |--:|---|---|--:|
@@ -354,17 +357,20 @@ just "Garage".
 | # | Phase (`input_text.rr_run_phase`) | Robot job | Dock wait | Stamps |
 |---|---|---|---|---|
 | 1 | Main floor sweep (6 rooms) | vacuum mode, then `app_segment_clean` [12, 10, 11, 3, 7, 5], ordered | 150 min (+ recharge watcher) | the 6 rooms |
-| 2 | Master bedroom — zone A | battery gate ≥ 75 % (120 min, then continue anyway), vacuum mode, max + deep_plus, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 40 min | — |
-| 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, max + deep_plus, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 40 min | master bedroom |
-| 4a | Closet and baths — master closet (carpet) | battery gate ≥ 50 % (120 min, then continue anyway), vacuum mode, max + deep_plus, `app_segment_clean` [2] | 60 min | closet |
+| 2 | Master bedroom — zone A | battery gate ≥ 75 % (120 min, then continue anyway), vacuum mode, max + deep_plus, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 75 min | — |
+| 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, max + deep_plus, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 75 min | master bedroom |
+| 4a | Closet and baths — master closet (carpet) | vacuum mode, max + deep_plus, `app_segment_clean` [2] | 60 min | closet |
 | 4b | Closet and baths — master bath and full bath | bin emptied at the dock, vacuum mode, balanced + standard, `app_segment_clean` [1, 9], ordered | 60 min | master bath, full bath |
-| 5 | Rachel's office (last) | battery gate ≥ 45 % (120 min, skip on timeout), vacuum mode, max + deep_plus, `app_segment_clean` [8] | 40 min | Rachel's office |
+| 5 | Rachel's office (last) | battery gate ≥ 45 % (120 min, skip on timeout), vacuum mode, max + deep_plus, `app_segment_clean` [8] | 75 min | Rachel's office |
 
 Stage 1 (sweep) is balanced + standard. 4a and 4b are one Node-RED stage run
 twice (`f_r2part`, flow `rr_r2_part`): the same wait `w_R2`, dock watcher and
 HA-reconnect recovery serve both, and `f_r2done` sends the closet on to its
 bin empty and then the baths, the baths on to the office. The closet is a
-plain single-room clean; the baths keep the ordered clean and its fallback.
+plain single-room clean (a failure goes straight to `f_fail`, no ordered
+retry ladder); the baths keep the ordered clean and its fallback. A missing
+part is never guessed: `s_R2`, `s_fan_C` and `s_rt_C` raise a JSONata
+`$error`, so the run alerts and cancels instead of running the baths twice.
 The robot's per-room customised clean (one job, a setting per room) was not
 used: it runs from the app's own room settings, which HA cannot read or set,
 and it is the same `custom` preset the guard has to clear.
@@ -372,25 +378,45 @@ and it is the same `custom` preset the guard has to clear.
 Between stages the dock empties the bin (8 s settle, best-effort
 `app_start_collect_dust`, 50 s) and the run checks `rr_cancel`.
 
-- **Battery gates (2026-12-07, carpet on Max + Deep+).** Measured on
-  2026-12-07: the sweep used ~0.42 % per m² on Balanced / Standard and
-  ~1.5 % per m² once it was on Max / Deep+ (3.5×); at Balanced the master
-  bedroom took 15 %, closet + baths 13 %, the office 7 %; charging ran
-  ~2.9 min per 1 % (35 → 50 %) and ~4.6 min per 1 % (22 → 30 %). On Max /
-  Deep+ the master bedroom is ~32 % (2×) to ~53 % (3.5×), the office ~15-25 %.
-  Each gate is the upper bound of the jobs up to the next gate plus the 20 %
-  at which the robot goes home to recharge mid-job. That matters: only the
-  sweep (`f_rc`) tells a mid-job recharge dock from the end of the job; for
-  the zones, closet, baths and office a dock at ≤ 20 % reads as done.
-  **Master bedroom ≥ 75 %** (zones A + B, ≤ 53 %; 120 min, then **continues**
-  with zone A anyway, `f_Abat_to`; never a stall). **Closet + baths ≥ 50 %**
-  (new, `w_Cbat` after zone B's empty: closet ~12-21 % + baths ~7 %; 120 min,
-  then continues, `f_Cbat_to`). **Office ≥ 45 %** (~15-25 %), timeout 90 →
-  120 min so ~25 % to gain still fits at the slow rate; it still skips the
-  office on timeout. With the
-  sweep back on Balanced it should dock near 70 %, so the bedroom gate is a
-  short wait. One sample at Max / Deep+, on hard floor: re-check the numbers
-  after the first full run.
+- **Stage caps (dock waits, 2026-12-07).** At Balanced zone A took 15.2 min,
+  zone B 9 min, the office 15 min. Deep+ covered ~0.47 m² per min against
+  ~1.0 on Balanced (2.1×), so zone A / the office are ~32 min of cleaning,
+  plus the return and a mid-job empty ≈ 37 min. Zone A, zone B and the
+  office waits are **75 min** (was 40; a 2× margin), closet / baths keep 60,
+  the sweep 150. A wait that runs out is still a stall (alert + cancel).
+- **Mid-job recharge (2026-12-07).** On Max + Deep+ any job can run the
+  battery down to 20 %: the robot docks, charges to ~80 % and resumes the
+  same job. The sweep has handled this since 2026-10 (`f_rc` → `f_rcpoll`).
+  Now the zone, closet / baths and office dock handlers (`f_short_A`,
+  `f_short_B`, `f_r2done`, office done?) apply the same test: docked at
+  ≤ 20 % with progress between 0 and 95 = recharging, at most twice per
+  stage. They hand the stage to `f_srcpoll` (every 2 min, `d_srcpoll`):
+  cleaning again → re-arm that stage's dock wait (no short-job check on the
+  tail); progress reset to 0, charged ≥ 95 % for ~10 min or 240 min → no
+  resume: urgent `rr_no_resume` note, the run moves on and that stage is
+  not stamped. The phase reads "<stage> — recharging, resumes at 80%".
+  `binary_sensor.rr_recharge_pause` is not used there (delay_on 1 min). The
+  end-of-run `vacuum` write (`s_67`) is skipped if the robot is cleaning
+  again (`f_endmode`).
+- **Battery gates (2026-12-07, carpet on Max + Deep+).** Two gates (owner).
+  Measured on 2026-12-07: the sweep used ~0.42 % per m² on Balanced /
+  Standard and ~1.5 % per m² once it was on Max / Deep+ (3.5×); at Balanced
+  the master bedroom took 15 %, closet + baths 13 %, the office 7 %;
+  charging ran ~2.9 min per 1 % (35 → 50 %) and ~4.6 min per 1 % (22 →
+  30 %). On Max / Deep+ the master bedroom is ~32 % (2×) to ~53 % (3.5×),
+  the closet ~12-21 %, the office ~15-25 %. A mid-job recharge now costs
+  time only (about 3 h to 80 %), so each gate is the next job's upper bound
+  plus the 20 % recharge floor, to make a recharge pause unlikely.
+  **Master bedroom ≥ 75 %** (≤ 53 % + 20; 120 min, then **continues** with
+  zone A anyway, `f_Abat_to`; never a stall). The Balanced sweep should dock
+  near 70 %, a short wait; from today's 35 % it would need 40 % × 2.9-4.6 ≈
+  116-184 min, so it may run out and continue. **Office ≥ 45 %** (≤ 25 % +
+  20), timeout 90 → 120 min: she arrives at ~20-24 % after the closet and
+  baths (lower and she recharges mid-job to ~80 %), so 21-25 % to gain is
+  61-115 min across the measured rates; it still skips the office on
+  timeout. The closet and baths have no gate: from ~22-43 % after the zones
+  they may dip to 20 % and recharge mid-job. One sample at Max / Deep+, on
+  hard floor: re-check after the first full run.
 - **Zones.** Room 4 spans x 11100-15240, y 18662-23250 mm on the map. The
   zones cover 99.5 % of segment 4 and also take in about 1.3 m² of the master
   closet and about 1.5 m² of the master bathroom where those rooms meet the
@@ -567,8 +593,7 @@ scripts/nodered-flow-sync.sh diff      # "repo matches live"
 Then watch the next scheduled run's `input_text.rr_run_phase` (dashboard
 Current status, or the HA logbook for that entity): main floor sweep (6
 rooms), dock — emptying then the master bedroom (battery 75%), master bedroom
-zone A, zone B, dock — emptying before the closet and baths (battery 50%),
-closet and baths —
+zone A, zone B, dock — emptying before the closet and baths, closet and baths —
 master closet (carpet), dock — emptying before the master bath and full bath,
 closet and baths — master bath and full bath, dock — emptying before Rachel's
 office, Rachel's office (last),

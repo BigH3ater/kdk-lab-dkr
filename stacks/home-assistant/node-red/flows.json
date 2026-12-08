@@ -875,7 +875,7 @@
         "comparator": "is",
         "value": "charging",
         "valueType": "str",
-        "timeout": "40",
+        "timeout": "75",
         "timeoutType": "num",
         "timeoutUnits": "minutes",
         "entityLocation": "",
@@ -1044,7 +1044,7 @@
         "comparator": "is",
         "value": "charging",
         "valueType": "str",
-        "timeout": "40",
+        "timeout": "75",
         "timeoutType": "num",
         "timeoutUnits": "minutes",
         "entityLocation": "",
@@ -1182,7 +1182,7 @@
         "id": "f_53",
         "type": "function",
         "z": "rr_tab_1",
-        "name": "cancel? (B) -> closet battery gate",
+        "name": "cancel? (B)",
         "func": "if (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; } return msg;",
         "outputs": 1,
         "timeout": 0,
@@ -1194,7 +1194,7 @@
         "y": 638,
         "wires": [
             [
-                "arm_Cbat"
+                "lo_R2"
             ]
         ],
         "g": "g_mbr"
@@ -1310,7 +1310,7 @@
         "y": 885,
         "wires": [
             [
-                "s_67",
+                "f_endmode",
                 "f_ev_done"
             ]
         ],
@@ -2135,7 +2135,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "run tracker",
-        "func": "\n// Phase-level run tracker. Publishes sensor.rr_run_progress via HA REST (out 0)\n// and emits guarded room stamps (out 1, same shape s_room consumes).\n// Miss Slave's daily run (2026-12-06; closet split 2026-12-07), six robot jobs:\n//   main sweep 12 laundry, 10 garage entry, 11 half bath, 3 kitchen, 7 living\n//   (+ entry), 5 hall -> master bedroom zone A -> dump -> zone B -> closet 2\n//   -> dump -> master bath 1, full bath 9 -> Rachel's office 8 (last).\n// Room keys = the input_datetime.rr_last_clean_<key> helpers (ids kept from Mr\n// Slave's map; the friendly names follow HA areas).\nconst SWEEP_ROOMS = ['laundry_room','garage_entrance','half_bath','kitchen','living_room','hallway'];\nconst R2_CLOSET = ['master_bedroom_closet'];            // part 1, carpet\nconst R2_BATHS = ['master_bathroom','bathroom_1'];      // part 2, hard floor\nconst r2part = () => (msg.rr_r2_part || flow.get('rr_r2_part')) === 'closet' ? 'closet' : 'baths';\nlet run = flow.get('rr_run', 'file') || {active:false, phase:'', cancelled:false, near:''};\nconst evt = msg.rr_evt;\nlet stamp = null;\nswitch (evt) {\n    case 'start':\n        run = {active:true, phase: 'Main floor sweep (6 rooms)', cancelled:false, near:''};\n        break;\n    case 'zoneA':\n        run.phase = 'Master bedroom \u2014 zone A'; break;\n    case 'zoneB':\n        run.phase = 'Master bedroom \u2014 zone B'; break;\n    case 'zbdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel') && !flow.get('rr_mbr_short')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_master_bedroom',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying before the closet and baths (battery 50%)';\n        }\n        break;\n    case 'rest':\n        run.phase = 'Main floor sweep (6 rooms)'; break;\n    case 'restdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp: SWEEP_ROOMS.map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying, then the master bedroom (battery 75%)';\n        }\n        break;\n    case 'r2':\n        // two jobs since 2026-12-07: closet (carpet), then the two baths\n        run.phase = r2part() === 'closet' ? 'Closet and baths \u2014 master closet (carpet)'\n                                          : 'Closet and baths \u2014 master bath and full bath';\n        break;\n    case 'r2done':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            const closet = r2part() === 'closet';\n            stamp = {stamp: (closet ? R2_CLOSET : R2_BATHS).map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = closet ? 'Dock \u2014 emptying before the master bath and full bath'\n                               : \"Dock \u2014 emptying before Rachel's office\";\n        }\n        break;\n    case 'office':\n        run.phase = \"Rachel's office (last)\"; break;\n    case 'officedone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_rachels_office',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'All rooms done';\n        }\n        break;\n    case 'officeskip':\n        if (run.active && !run.cancelled) run.phase = \"Rachel's office skipped (battery)\";\n        break;\n    case 'recharge':\n        if (run.active && !run.cancelled) run.phase = 'Main sweep \u2014 recharging, resumes at 80%';\n        break;\n    case 'done':\n        run.phase = run.cancelled ? 'Cancelled' : 'Complete';\n        run.active = false; run.near = '';\n        break;\n    case 'cancel':\n        run.cancelled = true; run.active = false;\n        run.phase = 'Cancelled \u2014 returning to dock';\n        break;\n    case 'failed':\n        run.cancelled = true; run.active = false; run.near = '';\n        run.phase = msg.rr_phase || 'Failed';\n        break;\n    case 'idle':\n        if (run.active && !run.cancelled) {\n            run.cancelled = true; run.active = false;\n            flow.set('rr_cancel', true);\n            run.phase = 'Stopped by hand \u2014 rest of run cancelled';\n        } else { return null; }\n        break;\n    case 'dock':\n        run.phase = msg.rr_phase || run.phase; break;\n    case 'job':\n        // The robot started cleaning (cleaning -> on). Inside a Node-RED run\n        // this is just the next stage. Otherwise it is a job from\n        // the Roborock app, HomeKit or a room button: replace the last run's\n        // final phase so the dashboard does not show e.g. \"Stopped by hand\"\n        // from hours ago (2026-11-04 13:15 robot routine). cleaning also flips\n        // off/on at every empty visit; rewriting the same text is a no-op.\n        if (run.active) return null;\n        run.phase = 'Robot job started outside the daily run (app, HomeKit or a room button)';\n        run.near = '';\n        break;\n    case 'room':\n        if (!run.active) return null;\n        run.near = String(msg.payload || '');\n        break;\n    default:\n        return null;\n}\nflow.set('rr_run', run, 'file');\nconst prog = {payload: {phase: run.phase.substring(0,255), near: (run.near || '').substring(0,100)}};\nreturn [[prog], stamp ? [{payload: stamp}] : []];\n",
+        "func": "\n// Phase-level run tracker. Publishes sensor.rr_run_progress via HA REST (out 0)\n// and emits guarded room stamps (out 1, same shape s_room consumes).\n// Miss Slave's daily run (2026-12-06; closet split 2026-12-07), six robot jobs:\n//   main sweep 12 laundry, 10 garage entry, 11 half bath, 3 kitchen, 7 living\n//   (+ entry), 5 hall -> master bedroom zone A -> dump -> zone B -> closet 2\n//   -> dump -> master bath 1, full bath 9 -> Rachel's office 8 (last).\n// Room keys = the input_datetime.rr_last_clean_<key> helpers (ids kept from Mr\n// Slave's map; the friendly names follow HA areas).\nconst SWEEP_ROOMS = ['laundry_room','garage_entrance','half_bath','kitchen','living_room','hallway'];\nconst R2_CLOSET = ['master_bedroom_closet'];            // part 1, carpet\nconst R2_BATHS = ['master_bathroom','bathroom_1'];      // part 2, hard floor\nconst r2part = () => (msg.rr_r2_part || flow.get('rr_r2_part')) === 'closet' ? 'closet' : 'baths';\nlet run = flow.get('rr_run', 'file') || {active:false, phase:'', cancelled:false, near:''};\nconst evt = msg.rr_evt;\nlet stamp = null;\nswitch (evt) {\n    case 'start':\n        run = {active:true, phase: 'Main floor sweep (6 rooms)', cancelled:false, near:''};\n        break;\n    case 'zoneA':\n        run.phase = 'Master bedroom \u2014 zone A'; break;\n    case 'zoneB':\n        run.phase = 'Master bedroom \u2014 zone B'; break;\n    case 'zbdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel') && !flow.get('rr_mbr_short')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_master_bedroom',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying before the closet and baths';\n        }\n        break;\n    case 'rest':\n        run.phase = 'Main floor sweep (6 rooms)'; break;\n    case 'restdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp: SWEEP_ROOMS.map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying, then the master bedroom (battery 75%)';\n        }\n        break;\n    case 'r2':\n        // two jobs since 2026-12-07: closet (carpet), then the two baths\n        run.phase = r2part() === 'closet' ? 'Closet and baths \u2014 master closet (carpet)'\n                                          : 'Closet and baths \u2014 master bath and full bath';\n        break;\n    case 'r2done':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            const closet = r2part() === 'closet';\n            stamp = {stamp: (closet ? R2_CLOSET : R2_BATHS).map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = closet ? 'Dock \u2014 emptying before the master bath and full bath'\n                               : \"Dock \u2014 emptying before Rachel's office\";\n        }\n        break;\n    case 'office':\n        run.phase = \"Rachel's office (last)\"; break;\n    case 'officedone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_rachels_office',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'All rooms done';\n        }\n        break;\n    case 'officeskip':\n        if (run.active && !run.cancelled) run.phase = \"Rachel's office skipped (battery)\";\n        break;\n    case 'recharge': {\n        // sweep (f_rc) or, since 2026-12-07, a later stage (msg.rr_rc_stage). The\n        // stage names stay in the text: f_hareconn matches on them.\n        const RC = {A: 'Master bedroom \u2014 zone A', B: 'Master bedroom \u2014 zone B',\n                    C: r2part() === 'closet' ? 'Closet and baths \u2014 master closet' : 'Closet and baths \u2014 master bath and full bath',\n                    O: \"Rachel's office (last)\"};\n        if (run.active && !run.cancelled) run.phase = (RC[msg.rr_rc_stage] || 'Main sweep') + ' \u2014 recharging, resumes at 80%';\n        break;\n    }\n    case 'done':\n        run.phase = run.cancelled ? 'Cancelled' : 'Complete';\n        run.active = false; run.near = '';\n        break;\n    case 'cancel':\n        run.cancelled = true; run.active = false;\n        run.phase = 'Cancelled \u2014 returning to dock';\n        break;\n    case 'failed':\n        run.cancelled = true; run.active = false; run.near = '';\n        run.phase = msg.rr_phase || 'Failed';\n        break;\n    case 'idle':\n        if (run.active && !run.cancelled) {\n            run.cancelled = true; run.active = false;\n            flow.set('rr_cancel', true);\n            run.phase = 'Stopped by hand \u2014 rest of run cancelled';\n        } else { return null; }\n        break;\n    case 'dock':\n        run.phase = msg.rr_phase || run.phase; break;\n    case 'job':\n        // The robot started cleaning (cleaning -> on). Inside a Node-RED run\n        // this is just the next stage. Otherwise it is a job from\n        // the Roborock app, HomeKit or a room button: replace the last run's\n        // final phase so the dashboard does not show e.g. \"Stopped by hand\"\n        // from hours ago (2026-11-04 13:15 robot routine). cleaning also flips\n        // off/on at every empty visit; rewriting the same text is a no-op.\n        if (run.active) return null;\n        run.phase = 'Robot job started outside the daily run (app, HomeKit or a room button)';\n        run.near = '';\n        break;\n    case 'room':\n        if (!run.active) return null;\n        run.near = String(msg.payload || '');\n        break;\n    default:\n        return null;\n}\nflow.set('rr_run', run, 'file');\nconst prog = {payload: {phase: run.phase.substring(0,255), near: (run.near || '').substring(0,100)}};\nreturn [[prog], stamp ? [{payload: stamp}] : []];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -2239,7 +2239,7 @@
         "id": "f_mv_A",
         "type": "function",
         "name": "vacuum + max + deep_plus? (A)",
-        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job; a mismatch takes the retry path once (it sets\n// vacuum, fan and route again, then dispatches).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'max', route: 'deep_plus'};   // carpet\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nif (!off.length) { node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retrying once (A)');\nnode.status({fill:'yellow',text:'retry: ' + off.join(', ')});\nreturn [null, msg];\n",
+        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job. A mismatch takes the retry path (vacuum, fan and\n// route again, the same 5 s settle, back here), at most twice, so a late\n// guard write after the re-dock is caught too; still off after 2 retries =\n// start anyway with a warning (water stays off: the HA guard).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'max', route: 'deep_plus'};   // carpet\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nconst tries = msg.rr_mvtry || 0;\nif (!off.length) { delete msg.rr_mvtry; node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nif (tries >= 2) {\n    delete msg.rr_mvtry;\n    node.warn(off.join(', ') + ' after 2 retries (want vacuum, ' + want.fan + ', ' + want.route + '); starting the job anyway (A; HA keeps water off)');\n    node.status({fill:'red',text:'started anyway: ' + off.join(', ')});\n    return [msg, null];\n}\nmsg.rr_mvtry = tries + 1;\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retry ' + msg.rr_mvtry + ' of 2 (A)');\nnode.status({fill:'yellow',text:'retry ' + msg.rr_mvtry + ': ' + off.join(', ')});\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -2351,7 +2351,7 @@
         "id": "f_mv_B",
         "type": "function",
         "name": "vacuum + max + deep_plus? (B)",
-        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job; a mismatch takes the retry path once (it sets\n// vacuum, fan and route again, then dispatches).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'max', route: 'deep_plus'};   // carpet\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nif (!off.length) { node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retrying once (B)');\nnode.status({fill:'yellow',text:'retry: ' + off.join(', ')});\nreturn [null, msg];\n",
+        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job. A mismatch takes the retry path (vacuum, fan and\n// route again, the same 5 s settle, back here), at most twice, so a late\n// guard write after the re-dock is caught too; still off after 2 retries =\n// start anyway with a warning (water stays off: the HA guard).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'max', route: 'deep_plus'};   // carpet\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nconst tries = msg.rr_mvtry || 0;\nif (!off.length) { delete msg.rr_mvtry; node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nif (tries >= 2) {\n    delete msg.rr_mvtry;\n    node.warn(off.join(', ') + ' after 2 retries (want vacuum, ' + want.fan + ', ' + want.route + '); starting the job anyway (B; HA keeps water off)');\n    node.status({fill:'red',text:'started anyway: ' + off.join(', ')});\n    return [msg, null];\n}\nmsg.rr_mvtry = tries + 1;\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retry ' + msg.rr_mvtry + ' of 2 (B)');\nnode.status({fill:'yellow',text:'retry ' + msg.rr_mvtry + ': ' + off.join(', ')});\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -2463,7 +2463,7 @@
         "id": "f_mv_R",
         "type": "function",
         "name": "vacuum + balanced + standard? (R)",
-        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job; a mismatch takes the retry path once (it sets\n// vacuum, fan and route again, then dispatches).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'balanced', route: 'standard'};   // hard floor\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nif (!off.length) { node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retrying once (R)');\nnode.status({fill:'yellow',text:'retry: ' + off.join(', ')});\nreturn [null, msg];\n",
+        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job. A mismatch takes the retry path (vacuum, fan and\n// route again, the same 5 s settle, back here), at most twice, so a late\n// guard write after the re-dock is caught too; still off after 2 retries =\n// start anyway with a warning (water stays off: the HA guard).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'balanced', route: 'standard'};   // hard floor\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nconst tries = msg.rr_mvtry || 0;\nif (!off.length) { delete msg.rr_mvtry; node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nif (tries >= 2) {\n    delete msg.rr_mvtry;\n    node.warn(off.join(', ') + ' after 2 retries (want vacuum, ' + want.fan + ', ' + want.route + '); starting the job anyway (R; HA keeps water off)');\n    node.status({fill:'red',text:'started anyway: ' + off.join(', ')});\n    return [msg, null];\n}\nmsg.rr_mvtry = tries + 1;\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retry ' + msg.rr_mvtry + ' of 2 (R)');\nnode.status({fill:'yellow',text:'retry ' + msg.rr_mvtry + ': ' + off.join(', ')});\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -2509,7 +2509,7 @@
         "y": 940,
         "wires": [
             [
-                "s_49"
+                "d_mv_R"
             ]
         ],
         "g": "g_sweep"
@@ -2518,7 +2518,7 @@
         "id": "f_to_w_42",
         "type": "function",
         "name": "timeout: Master bedroom zone A",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\n// Heading home or idle beside the dock after a return: the stage dock watcher\n// (f_dw, group 9) takes the stage over (one re-dock, alert, 30-min hold).\nconst _dw = flow.get('rr_dw');\nif (_dw && _dw.state === 'watch' && _dw.wid === flow.get('rr_pending') && _dw.gen === msg.rr_wgen && _dw.retAt) {\n    _dw.force = true; flow.set('rr_dw', _dw);\n    node.status({fill:'yellow', text:'near the dock: dock watcher takes over'});\n    return null;\n}\nflow.set('rr_pending', '');\nmsg.rr_stage = \"Master bedroom zone A\"; msg.rr_mins = 40; return msg;",
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\n// Heading home or idle beside the dock after a return: the stage dock watcher\n// (f_dw, group 9) takes the stage over (one re-dock, alert, 30-min hold).\nconst _dw = flow.get('rr_dw');\nif (_dw && _dw.state === 'watch' && _dw.wid === flow.get('rr_pending') && _dw.gen === msg.rr_wgen && _dw.retAt) {\n    _dw.force = true; flow.set('rr_dw', _dw);\n    node.status({fill:'yellow', text:'near the dock: dock watcher takes over'});\n    return null;\n}\nflow.set('rr_pending', '');\nmsg.rr_stage = \"Master bedroom zone A\"; msg.rr_mins = 75; return msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -2539,7 +2539,7 @@
         "id": "f_to_w_48",
         "type": "function",
         "name": "timeout: Master bedroom zone B",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\n// Heading home or idle beside the dock after a return: the stage dock watcher\n// (f_dw, group 9) takes the stage over (one re-dock, alert, 30-min hold).\nconst _dw = flow.get('rr_dw');\nif (_dw && _dw.state === 'watch' && _dw.wid === flow.get('rr_pending') && _dw.gen === msg.rr_wgen && _dw.retAt) {\n    _dw.force = true; flow.set('rr_dw', _dw);\n    node.status({fill:'yellow', text:'near the dock: dock watcher takes over'});\n    return null;\n}\nflow.set('rr_pending', '');\nmsg.rr_stage = \"Master bedroom zone B\"; msg.rr_mins = 40; return msg;",
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\n// Heading home or idle beside the dock after a return: the stage dock watcher\n// (f_dw, group 9) takes the stage over (one re-dock, alert, 30-min hold).\nconst _dw = flow.get('rr_dw');\nif (_dw && _dw.state === 'watch' && _dw.wid === flow.get('rr_pending') && _dw.gen === msg.rr_wgen && _dw.retAt) {\n    _dw.force = true; flow.set('rr_dw', _dw);\n    node.status({fill:'yellow', text:'near the dock: dock watcher takes over'});\n    return null;\n}\nflow.set('rr_pending', '');\nmsg.rr_stage = \"Master bedroom zone B\"; msg.rr_mins = 75; return msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -2742,8 +2742,8 @@
         "id": "f_short_A",
         "type": "function",
         "name": "short zone A?",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n\nconst mins = (Date.now() - (flow.get('rr_zone_t') || Date.now())) / 60000;\nnode.status({fill: mins < 5 ? 'yellow' : 'green', text: mins.toFixed(1) + ' min'});\nif (mins >= 5) return [msg, null];\nflow.set('rr_mbr_short', true);\nreturn [msg, {notify: {title: 'Vacuum: bedroom zone A ended early',\n    message: 'Master bedroom zone A was back at the dock after ' + mins.toFixed(1) +\n             ' min (normally ~20). The run continues; the bedroom is not marked cleaned.',\n    tag: 'rr_short_zone', urgent: false}}];\n",
-        "outputs": 2,
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Mid-job recharge (2026-12-07; the sweep has had this since 2026-10, f_rc):\n// home at <= 20 % with progress between 0 and 95 = the robot went to recharge\n// and resumes by itself at 80 %; it is not the end of the job. Hand the stage\n// to the recharge watcher (f_srcpoll): no stamp, no next job yet.\n// binary_sensor.rr_recharge_pause cannot be used here (delay_on 1 min).\n{\n    const _ha = global.get('homeassistant') || {};\n    const _s = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\n    const _v = id => (_s[id] && _s[id].state);\n    const batt = Number(_v('sensor.miss_slave_battery'));\n    const prog = Number(_v('sensor.miss_slave_cleaning_progress'));\n    const n = msg.rr_rc_A || 0;\n    if (batt <= 20 && prog > 0 && prog < 95 && n < 2) {\n        msg.rr_rc_A = n + 1; msg.rr_rc_stage = 'A'; msg.rr_evt = 'recharge';\n        delete msg.rr_rc_polls; delete msg.rr_rc_full;\n        node.status({fill:'yellow', text:'recharging mid-job: ' + batt + '% batt, ' + prog + '% done'});\n        return [null, null, msg];\n    }\n}\n\nconst mins = (Date.now() - (flow.get('rr_zone_t') || Date.now())) / 60000;\nnode.status({fill: mins < 5 ? 'yellow' : 'green', text: mins.toFixed(1) + ' min'});\nif (mins >= 5) return [msg, null];\nflow.set('rr_mbr_short', true);\nreturn [msg, {notify: {title: 'Vacuum: bedroom zone A ended early',\n    message: 'Master bedroom zone A was back at the dock after ' + mins.toFixed(1) +\n             ' min (normally ~20). The run continues; the bedroom is not marked cleaned.',\n    tag: 'rr_short_zone', urgent: false}}];\n",
+        "outputs": 3,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -2757,6 +2757,10 @@
             ],
             [
                 "lo_n_shA"
+            ],
+            [
+                "d_srcpoll",
+                "lo_tr_src"
             ]
         ],
         "z": "rr_tab_1",
@@ -2766,8 +2770,8 @@
         "id": "f_short_B",
         "type": "function",
         "name": "short zone B?",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n\nconst mins = (Date.now() - (flow.get('rr_zone_t') || Date.now())) / 60000;\nnode.status({fill: mins < 5 ? 'yellow' : 'green', text: mins.toFixed(1) + ' min'});\nif (mins >= 5) return [msg, null];\nflow.set('rr_mbr_short', true);\nreturn [msg, {notify: {title: 'Vacuum: bedroom zone B ended early',\n    message: 'Master bedroom zone B was back at the dock after ' + mins.toFixed(1) +\n             ' min (normally ~20). The run continues; the bedroom is not marked cleaned.',\n    tag: 'rr_short_zone', urgent: false}}];\n",
-        "outputs": 2,
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Mid-job recharge (2026-12-07; the sweep has had this since 2026-10, f_rc):\n// home at <= 20 % with progress between 0 and 95 = the robot went to recharge\n// and resumes by itself at 80 %; it is not the end of the job. Hand the stage\n// to the recharge watcher (f_srcpoll): no stamp, no next job yet.\n// binary_sensor.rr_recharge_pause cannot be used here (delay_on 1 min).\n{\n    const _ha = global.get('homeassistant') || {};\n    const _s = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\n    const _v = id => (_s[id] && _s[id].state);\n    const batt = Number(_v('sensor.miss_slave_battery'));\n    const prog = Number(_v('sensor.miss_slave_cleaning_progress'));\n    const n = msg.rr_rc_B || 0;\n    if (batt <= 20 && prog > 0 && prog < 95 && n < 2) {\n        msg.rr_rc_B = n + 1; msg.rr_rc_stage = 'B'; msg.rr_evt = 'recharge';\n        delete msg.rr_rc_polls; delete msg.rr_rc_full;\n        node.status({fill:'yellow', text:'recharging mid-job: ' + batt + '% batt, ' + prog + '% done'});\n        return [null, null, msg];\n    }\n}\n\nconst mins = (Date.now() - (flow.get('rr_zone_t') || Date.now())) / 60000;\nnode.status({fill: mins < 5 ? 'yellow' : 'green', text: mins.toFixed(1) + ' min'});\nif (mins >= 5) return [msg, null];\nflow.set('rr_mbr_short', true);\nreturn [msg, {notify: {title: 'Vacuum: bedroom zone B ended early',\n    message: 'Master bedroom zone B was back at the dock after ' + mins.toFixed(1) +\n             ' min (normally ~20). The run continues; the bedroom is not marked cleaned.',\n    tag: 'rr_short_zone', urgent: false}}];\n",
+        "outputs": 3,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -2782,6 +2786,10 @@
             ],
             [
                 "lo_n_shB"
+            ],
+            [
+                "d_srcpoll",
+                "lo_tr_src"
             ]
         ],
         "z": "rr_tab_1",
@@ -2933,7 +2941,8 @@
             "lo_tr_rch",
             "lo_tr_dock",
             "lo_tr_dw",
-            "lo_tr_hs"
+            "lo_tr_hs",
+            "lo_tr_src"
         ],
         "x": 1740,
         "y": 1325,
@@ -2959,7 +2968,8 @@
             "lo_n_rc",
             "lo_n_short",
             "lo_n_dw",
-            "lo_n_hs"
+            "lo_n_hs",
+            "lo_n_src"
         ],
         "x": 1780,
         "y": 75,
@@ -3308,7 +3318,7 @@
         "id": "g_mbr",
         "type": "group",
         "z": "rr_tab_1",
-        "name": "3 \u00b7 Master bedroom (carpet): zone A (west) \u2192 dock/empty \u2192 zone B (east) \u2192 dock/empty \u2192 battery \u226550% (closet + baths) (vacuum mode, then fan max + route deep_plus, checked each stage)",
+        "name": "3 \u00b7 Master bedroom (carpet): zone A (west) \u2192 dock/empty \u2192 zone B (east) \u2192 dock/empty (vacuum mode, then fan max + route deep_plus, checked each stage)",
         "style": {
             "label": true,
             "fill": "#dbebff",
@@ -3362,11 +3372,7 @@
             "s_fan_B",
             "s_rt_B",
             "s_fan2_B",
-            "s_rt2_B",
-            "arm_Cbat",
-            "w_Cbat",
-            "g_Cbat",
-            "f_Cbat_to"
+            "s_rt2_B"
         ],
         "x": 20,
         "y": 440,
@@ -3377,7 +3383,7 @@
         "id": "g_sweep",
         "type": "group",
         "z": "rr_tab_1",
-        "name": "2 \u00b7 Main sweep (12, 10, 11, 3, 7, 5 in order; balanced / standard) \u2192 dock/empty \u2192 battery \u226575% \u2192 master bedroom \u00b7 battery \u226550% \u00b7 4 \u00b7 closet 2 (max / deep_plus) \u2192 dock/empty \u2192 baths 1, 9 (balanced / standard) \u2192 dock/empty \u2192 battery \u226545% \u2192 Rachel's office 8 (max / deep_plus, last) \u2192 empty \u2192 vacuum mode",
+        "name": "2 \u00b7 Main sweep (12, 10, 11, 3, 7, 5 in order; balanced / standard) \u2192 dock/empty \u2192 battery \u226575% \u2192 master bedroom \u00b7 4 \u00b7 closet 2 (max / deep_plus) \u2192 dock/empty \u2192 baths 1, 9 (balanced / standard) \u2192 dock/empty \u2192 battery \u226545% \u2192 Rachel's office 8 (max / deep_plus, last) \u2192 empty \u2192 vacuum mode",
         "style": {
             "label": true,
             "fill": "#dbebff",
@@ -3465,7 +3471,12 @@
             "d_C2s",
             "s_C2e",
             "d_C2c",
-            "f_C2c"
+            "f_C2c",
+            "d_srcpoll",
+            "f_srcpoll",
+            "lo_n_src",
+            "lo_tr_src",
+            "f_endmode"
         ],
         "x": 20,
         "y": 830,
@@ -4544,7 +4555,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "cancel? (office)",
-        "func": "if (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; } return msg;",
+        "func": "if (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; } delete msg.rr_resumed; return msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -4627,7 +4638,7 @@
         "comparator": "is",
         "value": "charging",
         "valueType": "str",
-        "timeout": "40",
+        "timeout": "75",
         "timeoutType": "num",
         "timeoutUnits": "minutes",
         "entityLocation": "",
@@ -4652,8 +4663,8 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "office done?",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Rachel's office (segment 8) runs as its own last job, after the closet + baths\n// (2026-11-05: in one 12-segment call the robot started there, hit\n// nogo_zone_detected and the whole sweep died). Back at the dock = done:\n// stamp the office (out0 -> settle final + evt officedone). Home in under\n// 2 min = it never really cleaned: no stamp, tell the owner, run moves on.\n// No t0 (HA-reconnect recovery msg) = treated as done.\n// out0 -> [d_55, evt: officedone], out1 -> [d_55], out2 -> notify\nconst t0 = msg.rr_office_t0;\nconst mins = t0 ? (Date.now() - t0) / 60000 : NaN;\nif (!isNaN(mins) && mins < 2) {\n    node.status({fill:'yellow', text:'office ended early: ' + mins.toFixed(1) + ' min'});\n    return [null, msg, {notify: {title: \"Vacuum: Rachel's office ended early\",\n        message: \"Rachel's office was back at the dock after \" + mins.toFixed(1) +\n                 ' min. The run continues; the office is not marked cleaned.',\n        tag: 'rr_short_zone', urgent: false}}];\n}\nnode.status({fill:'green', text: isNaN(mins) ? 'office done (recovered)' : 'office done: ' + mins.toFixed(1) + ' min'});\nreturn [msg, null, null];",
-        "outputs": 3,
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Mid-job recharge (2026-12-07; the sweep has had this since 2026-10, f_rc):\n// home at <= 20 % with progress between 0 and 95 = the robot went to recharge\n// and resumes by itself at 80 %; it is not the end of the job. Hand the stage\n// to the recharge watcher (f_srcpoll): no stamp, no next job yet.\n// binary_sensor.rr_recharge_pause cannot be used here (delay_on 1 min).\n{\n    const _ha = global.get('homeassistant') || {};\n    const _s = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\n    const _v = id => (_s[id] && _s[id].state);\n    const batt = Number(_v('sensor.miss_slave_battery'));\n    const prog = Number(_v('sensor.miss_slave_cleaning_progress'));\n    const n = msg.rr_rc_O || 0;\n    if (batt <= 20 && prog > 0 && prog < 95 && n < 2) {\n        msg.rr_rc_O = n + 1; msg.rr_rc_stage = 'O'; msg.rr_evt = 'recharge';\n        delete msg.rr_rc_polls; delete msg.rr_rc_full;\n        node.status({fill:'yellow', text:'recharging mid-job: ' + batt + '% batt, ' + prog + '% done'});\n        return [null, null, null, msg];\n    }\n}\n// Rachel's office (segment 8) runs as its own last job, after the closet + baths\n// (2026-11-05: in one 12-segment call the robot started there, hit\n// nogo_zone_detected and the whole sweep died). Back at the dock = done:\n// stamp the office (out0 -> settle final + evt officedone). Home in under\n// 2 min = it never really cleaned: no stamp, tell the owner, run moves on.\n// No t0 (HA-reconnect recovery msg) = treated as done.\n// out0 -> [d_55, evt: officedone], out1 -> [d_55], out2 -> notify, out3 -> recharge watcher\nconst t0 = msg.rr_resumed ? null : msg.rr_office_t0;   // resumed after a recharge: no short check\nconst mins = t0 ? (Date.now() - t0) / 60000 : NaN;\nif (!isNaN(mins) && mins < 2) {\n    node.status({fill:'yellow', text:'office ended early: ' + mins.toFixed(1) + ' min'});\n    return [null, msg, {notify: {title: \"Vacuum: Rachel's office ended early\",\n        message: \"Rachel's office was back at the dock after \" + mins.toFixed(1) +\n                 ' min. The run continues; the office is not marked cleaned.',\n        tag: 'rr_short_zone', urgent: false}}, null];\n}\nnode.status({fill:'green', text: isNaN(mins) ? 'office done (recovered)' : 'office done: ' + mins.toFixed(1) + ' min'});\nreturn [msg, null, null, null];",
+        "outputs": 4,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -4671,6 +4682,10 @@
             ],
             [
                 "lo_n_short"
+            ],
+            [
+                "d_srcpoll",
+                "lo_tr_src"
             ]
         ],
         "g": "g_sweep"
@@ -4680,7 +4695,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "timeout: Rachel's office",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\n// Heading home or idle beside the dock after a return: the stage dock watcher\n// (f_dw, group 9) takes the stage over (one re-dock, alert, 30-min hold).\nconst _dw = flow.get('rr_dw');\nif (_dw && _dw.state === 'watch' && _dw.wid === flow.get('rr_pending') && _dw.gen === msg.rr_wgen && _dw.retAt) {\n    _dw.force = true; flow.set('rr_dw', _dw);\n    node.status({fill:'yellow', text:'near the dock: dock watcher takes over'});\n    return null;\n}\nflow.set('rr_pending', '');\nmsg.rr_stage = \"Rachel's office (last)\"; msg.rr_mins = 40; return msg;",
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\n// Heading home or idle beside the dock after a return: the stage dock watcher\n// (f_dw, group 9) takes the stage over (one re-dock, alert, 30-min hold).\nconst _dw = flow.get('rr_dw');\nif (_dw && _dw.state === 'watch' && _dw.wid === flow.get('rr_pending') && _dw.gen === msg.rr_wgen && _dw.retAt) {\n    _dw.force = true; flow.set('rr_dw', _dw);\n    node.status({fill:'yellow', text:'near the dock: dock watcher takes over'});\n    return null;\n}\nflow.set('rr_pending', '');\nmsg.rr_stage = \"Rachel's office (last)\"; msg.rr_mins = 75; return msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -4903,7 +4918,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "vacuum + max + deep_plus? (O)",
-        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job; a mismatch takes the retry path once (it sets\n// vacuum, fan and route again, then dispatches).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'max', route: 'deep_plus'};   // carpet\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nif (!off.length) { node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retrying once (O)');\nnode.status({fill:'yellow',text:'retry: ' + off.join(', ')});\nreturn [null, msg];\n",
+        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job. A mismatch takes the retry path (vacuum, fan and\n// route again, the same 5 s settle, back here), at most twice, so a late\n// guard write after the re-dock is caught too; still off after 2 retries =\n// start anyway with a warning (water stays off: the HA guard).\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\nconst want = {fan: 'max', route: 'deep_plus'};   // carpet\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nconst tries = msg.rr_mvtry || 0;\nif (!off.length) { delete msg.rr_mvtry; node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nif (tries >= 2) {\n    delete msg.rr_mvtry;\n    node.warn(off.join(', ') + ' after 2 retries (want vacuum, ' + want.fan + ', ' + want.route + '); starting the job anyway (O; HA keeps water off)');\n    node.status({fill:'red',text:'started anyway: ' + off.join(', ')});\n    return [msg, null];\n}\nmsg.rr_mvtry = tries + 1;\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retry ' + msg.rr_mvtry + ' of 2 (O)');\nnode.status({fill:'yellow',text:'retry ' + msg.rr_mvtry + ': ' + off.join(', ')});\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -5485,8 +5500,8 @@
         "id": "f_Abat_to",
         "type": "function",
         "z": "rr_tab_1",
-        "name": "master bedroom battery timeout -> stop",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Not at 75% within 120 min: carry on with the master bedroom anyway (owner,\n// 2026-12-06). The robot pauses at <= 20 % mid-job, recharges and resumes by\n// itself (binary_sensor.rr_recharge_pause), so a slow charge costs time, not\n// the run. Not a stall, unlike the office gate this never skips a room.\n// 75% (2026-12-07, carpet on Max + Deep+): 2026-12-07 measured ~0.42 %/m2 at\n// Balanced and ~1.5 %/m2 at Max + Deep+ (3.5x); the master bedroom took 15 %\n// at Balanced -> ~32-53 % at Max + Deep+, + the 20 % self-recharge floor.\n// At the expected ~2x it also covers the closet and both baths after it.\nnode.status({fill:'yellow', text:'battery < 75% after 120 min: continuing'});\nreturn msg;",
+        "name": "master bedroom battery timeout -> continue",
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Not at 75% within 120 min: carry on with the master bedroom anyway (owner,\n// 2026-12-06). The robot pauses at <= 20 % mid-job, recharges and resumes by\n// itself (binary_sensor.rr_recharge_pause), so a slow charge costs time, not\n// the run. Not a stall, unlike the office gate this never skips a room.\n// 75% (2026-12-07, carpet on Max + Deep+): 2026-12-07 measured ~0.42 %/m2 at\n// Balanced and ~1.5 %/m2 at Max + Deep+ (3.5x); the master bedroom took 15 %\n// at Balanced -> ~32-53 % at Max + Deep+, + the 20 % self-recharge floor.\n// A dock at <= 20 % later in the run is a mid-job recharge, not the end of a\n// job (f_short_A/B, f_r2done, office done? -> f_srcpoll): it costs time only.\nnode.status({fill:'yellow', text:'battery < 75% after 120 min: continuing'});\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -5615,7 +5630,7 @@
         "id": "f_mv_R2",
         "type": "function",
         "name": "vacuum + stage fan / route? (C)",
-        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job; a mismatch takes the retry path once (it sets\n// vacuum, fan and route again, then dispatches).\n// Per-stage ordered-clean fallback: a refusal in the main sweep (f_ordfb,\n// msg.rr_noorder / rr_ordtry) must not drop the order for the baths job.\ndelete msg.rr_noorder;\ndelete msg.rr_ordtry;\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\n// closet (part 1) is carpet, master bath + full bath (part 2) hard floor (f_r2part)\nconst want = msg.rr_r2_part === 'closet' ? {fan: 'max', route: 'deep_plus'} : {fan: 'balanced', route: 'standard'};\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nif (!off.length) { node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retrying once (C)');\nnode.status({fill:'yellow',text:'retry: ' + off.join(', ')});\nreturn [null, msg];\n",
+        "func": "// Stage suction profile check (2026-12-07). Carpet (master bedroom, closet,\n// Rachel's office) = fan max + route deep_plus; hard floor = balanced + standard.\n// Water stays off: cleaning mode must read vacuum (select.miss_slave_cleaning_mode\n// = vacuum means water_box_mode 200 and no custom / smart preset; python-roborock\n// get_current_cleaning_mode). Max + Deep+ with water off still reads vacuum.\n// The robot flips to its own custom preset ~30 s after every dock and HA's\n// rr_force_vacuum_only resets that to vacuum (Balanced / Standard), so check all\n// three right before the job. A mismatch takes the retry path (vacuum, fan and\n// route again, the same 5 s settle, back here), at most twice, so a late\n// guard write after the re-dock is caught too; still off after 2 retries =\n// start anyway with a warning (water stays off: the HA guard).\n// Per-stage ordered-clean fallback: a refusal in the main sweep (f_ordfb,\n// msg.rr_noorder / rr_ordtry) must not drop the order for the baths job.\ndelete msg.rr_noorder;\ndelete msg.rr_ordtry;\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return [null, null]; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst at = (id, k) => ((_st[id] && _st[id].attributes) || {})[k];\n\nflow.set('rr_zone_t', Date.now());\n// closet (part 1) is carpet, master bath + full bath (part 2) hard floor (f_r2part)\nconst want = msg.rr_r2_part === 'closet' ? {fan: 'max', route: 'deep_plus'} : {fan: 'balanced', route: 'standard'};   // part missing: s_fan_C already failed\nconst m = st('select.miss_slave_cleaning_mode');\nconst fan = at('vacuum.miss_slave', 'fan_speed');\nconst route = st('select.miss_slave_mop_mode');\nconst off = [];\nif (!(m === 'vacuum' || m === undefined)) off.push('mode ' + m);\nif (fan !== undefined && fan !== want.fan) off.push('fan ' + fan);\nif (route !== undefined && route !== want.route) off.push('route ' + route);\nconst tries = msg.rr_mvtry || 0;\nif (!off.length) { delete msg.rr_mvtry; node.status({fill:'green',text: want.fan + ' / ' + want.route}); return [msg, null]; }\nif (tries >= 2) {\n    delete msg.rr_mvtry;\n    node.warn(off.join(', ') + ' after 2 retries (want vacuum, ' + want.fan + ', ' + want.route + '); starting the job anyway (C; HA keeps water off)');\n    node.status({fill:'red',text:'started anyway: ' + off.join(', ')});\n    return [msg, null];\n}\nmsg.rr_mvtry = tries + 1;\nnode.warn(off.join(', ') + ' after set (want vacuum, ' + want.fan + ', ' + want.route + '); retry ' + msg.rr_mvtry + ' of 2 (C)');\nnode.status({fill:'yellow',text:'retry ' + msg.rr_mvtry + ': ' + off.join(', ')});\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -5679,7 +5694,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"vacuum.miss_slave\", \"command\": \"app_segment_clean\", \"params\": [$$.rr_r2_part = \"closet\" ? {\"segments\": [2], \"repeat\": 1} : $$.rr_noorder = true ? {\"segments\": [1, 9], \"repeat\": 1} : {\"segments\": [1, 9], \"repeat\": 1, \"clean_order_mode\": 1}]}",
+        "data": "{\"entity_id\": \"vacuum.miss_slave\", \"command\": \"app_segment_clean\", \"params\": [$$.rr_r2_part = \"closet\" ? {\"segments\": [2], \"repeat\": 1} : $$.rr_r2_part = \"baths\" ? ($$.rr_noorder = true ? {\"segments\": [1, 9], \"repeat\": 1} : {\"segments\": [1, 9], \"repeat\": 1, \"clean_order_mode\": 1}) : $error(\"rr_r2_part missing: closet or baths\")]}",
         "dataType": "jsonata",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -5793,8 +5808,8 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "closet / baths done?",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Closet and baths stage, two robot jobs since 2026-12-07 (f_r2part):\n// part 1 closet [2] (carpet), part 2 master bath 1 + full bath 9.\n// Back at the dock = that part is done: closet -> stamp the closet, empty,\n// then part 2 (out3); baths -> stamp both baths, on to the office (out0).\n// Home in under 2 min = it never really cleaned: no stamp, tell the owner,\n// the run moves on (out4 closet -> baths, out1 baths -> office). No t0\n// (HA-reconnect / dock-watcher recovery msg) = treated as done. The part comes\n// from flow rr_r2_part: recovery msgs carry nothing of the stage.\n// out0 -> [office settle, evt r2done], out1 -> [office settle], out2 -> notify,\n// out3 -> [closet -> baths settle, evt r2done], out4 -> [closet -> baths settle]\nconst part = flow.get('rr_r2_part') === 'closet' ? 'closet' : 'baths';\nmsg.rr_r2_part = part;\nconst what = part === 'closet' ? 'master closet' : 'master bath and full bath';\nconst next = part === 'closet' ? 'the master bath and full bath' : \"Rachel's office\";\nconst t0 = msg.rr_r2_t0;\nconst mins = t0 ? (Date.now() - t0) / 60000 : NaN;\nif (!isNaN(mins) && mins < 2) {\n    node.status({fill:'yellow', text: what + ' ended early: ' + mins.toFixed(1) + ' min'});\n    const note = {notify: {title: 'Vacuum: ' + what + ' ended early',\n        message: 'The ' + what + ' job was back at the dock after ' + mins.toFixed(1) +\n                 ' min. The run moves on to ' + next + '; ' + (part === 'closet' ? 'the closet is' : 'those rooms are') + ' not marked cleaned.',\n        tag: 'rr_short_zone', urgent: false}};\n    return part === 'closet' ? [null, null, note, null, msg] : [null, msg, note, null, null];\n}\nnode.status({fill:'green', text: what + (isNaN(mins) ? ' done (recovered)' : ' done: ' + mins.toFixed(1) + ' min')});\nreturn part === 'closet' ? [null, null, null, msg, null] : [msg, null, null, null, null];\n",
-        "outputs": 5,
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Closet and baths stage, two robot jobs since 2026-12-07 (f_r2part):\n// part 1 closet [2] (carpet), part 2 master bath 1 + full bath 9.\n// Back at the dock = that part is done: closet -> stamp the closet, empty,\n// then part 2 (out3); baths -> stamp both baths, on to the office (out0).\n// Home in under 2 min = it never really cleaned: no stamp, tell the owner,\n// the run moves on (out4 closet -> baths, out1 baths -> office). No t0\n// (HA-reconnect / dock-watcher recovery msg) = treated as done. The part comes\n// from flow rr_r2_part: recovery msgs carry nothing of the stage.\n// out0 -> [office settle, evt r2done], out1 -> [office settle], out2 -> notify,\n// out3 -> [closet -> baths settle, evt r2done], out4 -> [closet -> baths settle],\n// out5 -> [recharge watcher, tracker] (mid-job recharge)\nconst part = flow.get('rr_r2_part') === 'closet' ? 'closet' : 'baths';\nmsg.rr_r2_part = part;\n// Mid-job recharge (2026-12-07; the sweep has had this since 2026-10, f_rc):\n// home at <= 20 % with progress between 0 and 95 = the robot went to recharge\n// and resumes by itself at 80 %; it is not the end of the job. Hand the stage\n// to the recharge watcher (f_srcpoll): no stamp, no next job yet.\n// binary_sensor.rr_recharge_pause cannot be used here (delay_on 1 min).\n{\n    const _ha = global.get('homeassistant') || {};\n    const _s = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\n    const _v = id => (_s[id] && _s[id].state);\n    const batt = Number(_v('sensor.miss_slave_battery'));\n    const prog = Number(_v('sensor.miss_slave_cleaning_progress'));\n    const n = msg.rr_rc_C || 0;\n    if (batt <= 20 && prog > 0 && prog < 95 && n < 2) {\n        msg.rr_rc_C = n + 1; msg.rr_rc_stage = 'C'; msg.rr_evt = 'recharge';\n        delete msg.rr_rc_polls; delete msg.rr_rc_full;\n        node.status({fill:'yellow', text:'recharging mid-job: ' + batt + '% batt, ' + prog + '% done'});\n        return [null, null, null, null, null, msg];\n    }\n}\nconst what = part === 'closet' ? 'master closet' : 'master bath and full bath';\nconst next = part === 'closet' ? 'the master bath and full bath' : \"Rachel's office\";\nconst t0 = msg.rr_resumed ? null : msg.rr_r2_t0;   // resumed after a recharge: no short check\nconst mins = t0 ? (Date.now() - t0) / 60000 : NaN;\nif (!isNaN(mins) && mins < 2) {\n    node.status({fill:'yellow', text: what + ' ended early: ' + mins.toFixed(1) + ' min'});\n    const note = {notify: {title: 'Vacuum: ' + what + ' ended early',\n        message: 'The ' + what + ' job was back at the dock after ' + mins.toFixed(1) +\n                 ' min. The run moves on to ' + next + '; ' + (part === 'closet' ? 'the closet is' : 'those rooms are') + ' not marked cleaned.',\n        tag: 'rr_short_zone', urgent: false}};\n    return part === 'closet' ? [null, null, note, null, msg, null] : [null, msg, note, null, null, null];\n}\nnode.status({fill:'green', text: what + (isNaN(mins) ? ' done (recovered)' : ' done: ' + mins.toFixed(1) + ' min')});\nreturn part === 'closet' ? [null, null, null, msg, null, null] : [msg, null, null, null, null, null];\n",
+        "outputs": 6,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -5819,6 +5834,10 @@
             ],
             [
                 "d_C2s"
+            ],
+            [
+                "d_srcpoll",
+                "lo_tr_src"
             ]
         ],
         "g": "g_sweep"
@@ -5889,7 +5908,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "ordered clean failed: retry ordered, then plain once",
-        "func": "// The two multi-room jobs (s_49 main sweep, s_R2 closet + baths) ask the robot\n// to follow the list order with clean_order_mode 1 (app \"clean in order\";\n// Miss Slave reports feature isOrderCleanSupported). When that call fails we\n// cannot tell a refusal of the flag from a transient error: HA's Roborock\n// integration wraps every robot error as \"Error while calling <command>\"\n// (HomeAssistantError, translation command_failed; the robot's own code is\n// only in __cause__). So, per stage:\n//   1st failure (ordered)  -> wait 30 s (d_ord -> f_ordgo; dropped on a hand\n//                             stop or a newer start), retry ORDERED once\n//                             (covers \"Connection lost\" and other blips)\n//   2nd failure (ordered)  -> send PLAIN once (msg.rr_noorder: the robot picks\n//                             the order inside the job; stage boundaries\n//                             still keep the coarse order)\n//   plain fails too        -> the stage's normal path:\n//                             s_49 (first robot command of the run) -> f_39 start retry\n//                             s_R2 (mid-run)                        -> f_fail (alert, cancel)\n// The counters ride on the msg and are per stage: f_35 (every start / retry)\n// and f_mv_R2 (before closet + baths) delete rr_noorder and rr_ordtry.\n// out0 -> s_49, out1 -> s_R2, out2 -> d_ord (30 s), out3 -> f_39, out4 -> f_fail\nconst src = (msg.error && msg.error.source && msg.error.source.id) || '';\nconst i = src === 's_49' ? 0 : src === 's_R2' ? 1 : -1;\nconst out = [null, null, null, null, null];\nif (i < 0) { out[4] = msg; return out; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return out; }\nconst why = String((msg.error && msg.error.message) || '?');\nif (msg.rr_noorder === true) {\n    node.status({fill:'red', text:'plain form failed too: ' + src});\n    out[i === 0 ? 3 : 4] = msg;\n    return out;\n}\ndelete msg.error;\nif (!msg.rr_ordtry) {\n    msg.rr_ordtry = 1;\n    msg.rr_ord_src = src;\n    msg.rr_ord_gen = flow.get('rr_startgen') || 0;\n    node.warn('ordered segment clean failed (' + why + '); retrying ordered in 30 s');\n    node.status({fill:'yellow', text:'retry ordered in 30 s: ' + src});\n    out[2] = msg;\n    return out;\n}\nnode.warn('ordered segment clean failed twice (' + why + '); sending it once without clean_order_mode');\nnode.status({fill:'yellow', text:'no order: ' + src});\nmsg.rr_noorder = true;\nout[i] = msg;\nreturn out;",
+        "func": "// The two multi-room jobs (s_49 main sweep, s_R2 closet + baths) ask the robot\n// to follow the list order with clean_order_mode 1 (app \"clean in order\";\n// Miss Slave reports feature isOrderCleanSupported). When that call fails we\n// cannot tell a refusal of the flag from a transient error: HA's Roborock\n// integration wraps every robot error as \"Error while calling <command>\"\n// (HomeAssistantError, translation command_failed; the robot's own code is\n// only in __cause__). So, per stage:\n//   1st failure (ordered)  -> wait 30 s (d_ord -> f_ordgo; dropped on a hand\n//                             stop or a newer start), retry ORDERED once\n//                             (covers \"Connection lost\" and other blips)\n//   2nd failure (ordered)  -> send PLAIN once (msg.rr_noorder: the robot picks\n//                             the order inside the job; stage boundaries\n//                             still keep the coarse order)\n//   plain fails too        -> the stage's normal path:\n//                             s_49 (first robot command of the run) -> f_39 start retry\n//                             s_R2 (mid-run)                        -> f_fail (alert, cancel)\n// The counters ride on the msg and are per stage: f_35 (every start / retry)\n// and f_mv_R2 (before closet + baths) delete rr_noorder and rr_ordtry.\n// out0 -> s_49, out1 -> s_R2, out2 -> d_ord (30 s), out3 -> f_39, out4 -> f_fail\nconst src = (msg.error && msg.error.source && msg.error.source.id) || '';\nconst i = src === 's_49' ? 0 : src === 's_R2' ? 1 : -1;\nconst out = [null, null, null, null, null];\nif (i < 0) { out[4] = msg; return out; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return out; }\n// The closet (part 1) is a plain single-room clean: no ordered ladder, a failure\n// is a mid-run failure like the office. A missing part is never guessed: fail.\nif (i === 1 && msg.rr_r2_part !== 'baths') {\n    node.status({fill:'red', text:'closet / unknown part failed: ' + (msg.rr_r2_part || 'none')});\n    out[4] = msg;\n    return out;\n}\nconst why = String((msg.error && msg.error.message) || '?');\nif (msg.rr_noorder === true) {\n    node.status({fill:'red', text:'plain form failed too: ' + src});\n    out[i === 0 ? 3 : 4] = msg;\n    return out;\n}\ndelete msg.error;\nif (!msg.rr_ordtry) {\n    msg.rr_ordtry = 1;\n    msg.rr_ord_src = src;\n    msg.rr_ord_gen = flow.get('rr_startgen') || 0;\n    node.warn('ordered segment clean failed (' + why + '); retrying ordered in 30 s');\n    node.status({fill:'yellow', text:'retry ordered in 30 s: ' + src});\n    out[2] = msg;\n    return out;\n}\nnode.warn('ordered segment clean failed twice (' + why + '); sending it once without clean_order_mode');\nnode.status({fill:'yellow', text:'no order: ' + src});\nmsg.rr_noorder = true;\nout[i] = msg;\nreturn out;",
         "outputs": 5,
         "timeout": 0,
         "noerr": 0,
@@ -6338,7 +6357,7 @@
         "y": 575,
         "wires": [
             [
-                "s_37"
+                "d_mv_A"
             ]
         ],
         "g": "g_mbr"
@@ -6462,7 +6481,7 @@
         "y": 718,
         "wires": [
             [
-                "s_43"
+                "d_mv_B"
             ]
         ],
         "g": "g_mbr"
@@ -6586,7 +6605,7 @@
         "y": 1470,
         "wires": [
             [
-                "81b9a3c1de858b4b"
+                "48ad94fcac20fbaa"
             ]
         ],
         "g": "g_sweep"
@@ -6596,7 +6615,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "closet first, then the baths (stage part)",
-        "func": "// Closet and baths stage, split 2026-12-07 (owner: the closet is carpet).\n// Part 1 = master closet [2] on Max + Deep+; dock, empty; part 2 = master bath\n// 1 then full bath 9 on Balanced + Standard (ordered). Same nodes, wait and\n// recovery paths for both parts; the part lives in flow rr_r2_part so the dock\n// watcher / HA-reconnect recovery msgs (f_dw out8, f_hareconn out4 ->\n// f_r2done) know which part finished. Entry from zone B (lo_R2) = closet;\n// f_C2c (after the closet's empty) sends rr_r2_next = 'baths'.\nconst part = msg.rr_r2_next === 'baths' ? 'baths' : 'closet';\ndelete msg.rr_r2_next;\nflow.set('rr_r2_part', part);\nmsg.rr_r2_part = part;\nnode.status({fill:'blue', text: part === 'closet' ? 'closet (2): max / deep_plus' : 'baths (1, 9): balanced / standard'});\nreturn msg;\n",
+        "func": "// Closet and baths stage, split 2026-12-07 (owner: the closet is carpet).\n// Part 1 = master closet [2] on Max + Deep+; dock, empty; part 2 = master bath\n// 1 then full bath 9 on Balanced + Standard (ordered). Same nodes, wait and\n// recovery paths for both parts; the part lives in flow rr_r2_part so the dock\n// watcher / HA-reconnect recovery msgs (f_dw out8, f_hareconn out4 ->\n// f_r2done) know which part finished. Entry from zone B (lo_R2) = closet;\n// f_C2c (after the closet's empty) sends rr_r2_next = 'baths'.\nconst part = msg.rr_r2_next === 'baths' ? 'baths' : 'closet';\ndelete msg.rr_r2_next;\ndelete msg.rr_resumed;\nflow.set('rr_r2_part', part);\nif (part === 'closet') flow.set('rr_r2_gen', flow.get('rr_startgen') || 0);   // f_C2c: same run?\nmsg.rr_r2_part = part;\nnode.status({fill:'blue', text: part === 'closet' ? 'closet (2): max / deep_plus' : 'baths (1, 9): balanced / standard'});\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -6625,7 +6644,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"vacuum.miss_slave\", \"fan_speed\": $$.rr_r2_part = \"closet\" ? \"max\" : \"balanced\"}",
+        "data": "{\"entity_id\": \"vacuum.miss_slave\", \"fan_speed\": $$.rr_r2_part = \"closet\" ? \"max\" : $$.rr_r2_part = \"baths\" ? \"balanced\" : $error(\"rr_r2_part missing: closet or baths\")}",
         "dataType": "jsonata",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -6656,7 +6675,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"select.miss_slave_mop_mode\", \"option\": $$.rr_r2_part = \"closet\" ? \"deep_plus\" : \"standard\"}",
+        "data": "{\"entity_id\": \"select.miss_slave_mop_mode\", \"option\": $$.rr_r2_part = \"closet\" ? \"deep_plus\" : $$.rr_r2_part = \"baths\" ? \"standard\" : $error(\"rr_r2_part missing: closet or baths\")}",
         "dataType": "jsonata",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -6687,7 +6706,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"vacuum.miss_slave\", \"fan_speed\": $$.rr_r2_part = \"closet\" ? \"max\" : \"balanced\"}",
+        "data": "{\"entity_id\": \"vacuum.miss_slave\", \"fan_speed\": $$.rr_r2_part = \"closet\" ? \"max\" : $$.rr_r2_part = \"baths\" ? \"balanced\" : $error(\"rr_r2_part missing: closet or baths\")}",
         "dataType": "jsonata",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -6718,7 +6737,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"select.miss_slave_mop_mode\", \"option\": $$.rr_r2_part = \"closet\" ? \"deep_plus\" : \"standard\"}",
+        "data": "{\"entity_id\": \"select.miss_slave_mop_mode\", \"option\": $$.rr_r2_part = \"closet\" ? \"deep_plus\" : $$.rr_r2_part = \"baths\" ? \"standard\" : $error(\"rr_r2_part missing: closet or baths\")}",
         "dataType": "jsonata",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -6731,7 +6750,7 @@
         "y": 1250,
         "wires": [
             [
-                "s_R2"
+                "d_mv_R2"
             ]
         ],
         "g": "g_sweep"
@@ -6823,7 +6842,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "cancel? then baths (part 2)",
-        "func": "if (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nmsg.rr_r2_next = 'baths';   // f_r2part: part 2 = master bath 1 + full bath 9\ndelete msg.rr_r2_t0;\nreturn msg;",
+        "func": "// After the closet's bin empty: on to part 2 (baths), unless the run was\n// stopped by hand / cancelled or a newer start replaced it (rr_startgen, stamped\n// by f_r2part when the closet began).\nif (flow.get('rr_cancel') || flow.get('rr_r2_gen') !== (flow.get('rr_startgen') || 0)) {\n    node.status({fill:'grey', shape:'ring', text:'dropped (stopped or restarted)'});\n    return null;\n}\nmsg.rr_r2_next = 'baths';   // f_r2part: part 2 = master bath 1 + full bath 9\ndelete msg.rr_r2_t0;\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -6902,100 +6921,133 @@
         "g": "g_manual"
     },
     {
-        "id": "arm_Cbat",
+        "id": "d_srcpoll",
+        "type": "delay",
+        "z": "rr_tab_1",
+        "name": "recharge poll (2 min, zones / closet / baths / office)",
+        "pauseType": "delay",
+        "timeout": "2",
+        "timeoutUnits": "minutes",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1700,
+        "y": 1060,
+        "wires": [
+            [
+                "f_srcpoll"
+            ]
+        ],
+        "g": "g_sweep"
+    },
+    {
+        "id": "f_srcpoll",
         "type": "function",
         "z": "rr_tab_1",
-        "name": "arm wait (closet battery)",
-        "func": "// Arm 'wait battery >=50% (closet + baths)': bump the wait generation + mark it\n// pending, so the wait's own success/timeout can be told apart from a stale firing.\nconst g = (flow.get('rr_waitgen') || 0) + 1;\nflow.set('rr_waitgen', g);\nflow.set('rr_pending', 'w_Cbat');\nmsg.rr_wgen = g;\nreturn msg;",
-        "outputs": 1,
+        "name": "resume or drop? (zones / closet / baths / office)",
+        "func": "// Recharge watcher for the master bedroom zones, the closet / baths and the\n// office (2026-12-07), like f_rcpoll for the sweep. On Max + Deep+ these jobs\n// can now run the battery down to 20 %: the robot docks, charges to ~80 % and\n// resumes the same job by itself. Polled every 2 min.\n//   resumed -> cleaning again: re-arm that stage's dock wait + phase (out0-3,\n//              msg.rr_resumed skips the short-job check)\n//   dropped -> progress reset to 0, or charged >= 95 % for ~10 min, or 240 min:\n//              no resume. Move on WITHOUT stamping that stage (out4-8) + notify.\n//   waiting -> loop (out10)\n// out0 A -> [arm_42, evt zoneA], out1 B -> [arm_48, evt zoneB], out2 C -> [arm_R2, evt r2],\n// out3 O -> [arm office, evt office], out4 A dropped -> d_44, out5 B dropped -> d_50,\n// out6 closet dropped -> d_C2s, out7 baths dropped -> office settle, out8 office dropped -> d_55,\n// out9 notify, out10 -> d_srcpoll\nconst out = [null, null, null, null, null, null, null, null, null, null, null];\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return out; }\nconst S = msg.rr_rc_stage;\nconst IDX = {A: 0, B: 1, C: 2, O: 3};\nif (!(S in IDX)) { node.warn('recharge watcher: unknown stage ' + S); return out; }\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst st = id => (_st[id] && _st[id].state);\nconst status = st('sensor.miss_slave_status');\nconst batt = Number(st('sensor.miss_slave_battery'));\nconst prog = Number(st('sensor.miss_slave_cleaning_progress'));\nif (['segment_cleaning', 'zoned_cleaning', 'room_cleaning', 'cleaning'].includes(status)) {\n    msg.rr_resumed = true;\n    node.status({fill:'green', text: S + ' resumed'});\n    out[IDX[S]] = msg;\n    return out;\n}\nconst n = (msg.rr_rc_polls || 0) + 1;\nmsg.rr_rc_polls = n;\nconst chargedFull = !isNaN(batt) && batt >= 95 && ['charging', 'charged', 'docked', 'charging_complete'].includes(status);\nmsg.rr_rc_full = (msg.rr_rc_full || 0) + (chargedFull ? 1 : 0);\nconst dropped = (!isNaN(prog) && prog === 0) || msg.rr_rc_full >= 5 || n >= 120;\nif (!dropped) {\n    node.status({fill:'blue', text: S + ' waiting resume: ' + batt + '% batt, ' + prog + '% done (poll ' + n + ')'});\n    out[10] = msg;\n    return out;\n}\nconst closet = (msg.rr_r2_part || flow.get('rr_r2_part')) === 'closet';\nconst NAME = {A: 'master bedroom zone A', B: 'master bedroom zone B', C: closet ? 'master closet' : 'master bath and full bath', O: \"Rachel's office\"};\nconst why = n >= 120 ? 'did not resume within 240 min'\n    : (prog === 0 ? 'cleared its resume flag (progress reset to 0) after recharging' : 'finished charging but did not resume');\nif (S === 'A') flow.set('rr_mbr_short', true);   // zone B must not stamp a half-cleaned bedroom\nout[{A: 4, B: 5, O: 8}[S] || (closet ? 6 : 7)] = msg;\nout[9] = {notify: {title: 'Vacuum: did not resume after recharge',\n    message: 'The robot recharged during the ' + NAME[S] + ' job but ' + why + '. The run moves on; ' + NAME[S] + ' is not marked cleaned.',\n    tag: 'rr_no_resume', urgent: true}};\nnode.status({fill:'yellow', text: S + ' no resume: ' + why});\nreturn out;\n",
+        "outputs": 11,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 2360,
-        "y": 693,
+        "x": 1960,
+        "y": 1060,
         "wires": [
             [
-                "w_Cbat"
-            ]
-        ],
-        "g": "g_mbr"
-    },
-    {
-        "id": "w_Cbat",
-        "type": "ha-wait-until",
-        "name": "wait battery \u226550% (closet + baths)",
-        "server": "38978576.ca0eea",
-        "outputs": 2,
-        "outputProperties": [],
-        "entityId": "sensor.miss_slave_battery",
-        "entityIdType": "exact",
-        "property": "state",
-        "comparator": "gte",
-        "value": "50",
-        "valueType": "num",
-        "timeout": "120",
-        "timeoutType": "num",
-        "timeoutUnits": "minutes",
-        "entityLocation": "",
-        "entityLocationType": "none",
-        "checkCurrentState": true,
-        "blockInputOverrides": true,
-        "outputThenReasons": false,
-        "x": 2380,
-        "y": 737,
-        "z": "rr_tab_1",
-        "g": "g_mbr",
-        "wires": [
-            [
-                "g_Cbat"
+                "arm_42",
+                "f_ev_za"
             ],
             [
-                "f_Cbat_to"
+                "arm_48",
+                "f_ev_zb"
+            ],
+            [
+                "arm_R2",
+                "f_ev_r2"
+            ],
+            [
+                "04fdb2cbff7f4717",
+                "6c199d35c11dfb67"
+            ],
+            [
+                "d_44"
+            ],
+            [
+                "d_50"
+            ],
+            [
+                "d_C2s"
+            ],
+            [
+                "9622cf35f026db07"
+            ],
+            [
+                "d_55"
+            ],
+            [
+                "lo_n_src"
+            ],
+            [
+                "d_srcpoll"
             ]
-        ]
+        ],
+        "g": "g_sweep"
     },
     {
-        "id": "g_Cbat",
+        "id": "lo_n_src",
+        "type": "link out",
+        "z": "rr_tab_1",
+        "name": "\u2192 notify",
+        "mode": "link",
+        "links": [
+            "li_notify"
+        ],
+        "x": 2200,
+        "y": 1060,
+        "wires": [],
+        "g": "g_sweep"
+    },
+    {
+        "id": "lo_tr_src",
+        "type": "link out",
+        "z": "rr_tab_1",
+        "name": "\u2192 tracker",
+        "mode": "link",
+        "links": [
+            "li_tr"
+        ],
+        "x": 1880,
+        "y": 1100,
+        "wires": [],
+        "g": "g_sweep"
+    },
+    {
+        "id": "f_endmode",
         "type": "function",
         "z": "rr_tab_1",
-        "name": "guard: battery ok (closet + baths)",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\nreturn msg;",
+        "name": "robot not cleaning? (end-of-run mode write)",
+        "func": "// End of run (2026-12-07): the vacuum write resets fan / route to Balanced /\n// Standard. If the robot is cleaning again (a resumed tail of the last job, or\n// a job someone started meanwhile), skip it: the HA guard keeps water off.\nconst _ha = global.get('homeassistant') || {};\nconst _st = (Object.values(_ha).find(v => v && v.states) || {}).states || {};\nconst status = (_st['sensor.miss_slave_status'] || {}).state;\nconst v = (_st['vacuum.miss_slave'] || {}).state;\nif (v === 'cleaning' || ['segment_cleaning', 'zoned_cleaning', 'room_cleaning', 'cleaning'].includes(status)) {\n    node.status({fill:'yellow', text:'robot cleaning: end-of-run mode write skipped'});\n    return null;\n}\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 2560,
-        "y": 693,
+        "x": 2150,
+        "y": 940,
         "wires": [
             [
-                "lo_R2"
+                "s_67"
             ]
         ],
-        "g": "g_mbr"
-    },
-    {
-        "id": "f_Cbat_to",
-        "type": "function",
-        "z": "rr_tab_1",
-        "name": "closet battery timeout -> continue",
-        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Closet + baths gate (2026-12-07). Only the sweep (f_rc) tells a mid-job\n// recharge dock from the end of the job; for the closet and baths jobs a dock\n// at <= 20 % would read as done. So this gate keeps both jobs above that:\n// closet on Max + Deep+ ~12-21 % (Balanced ~6 % x 2-3.5) + baths ~7 % + the\n// 20 % floor = 50 %. Not at 50% within 120 min: carry on anyway, like the\n// master bedroom gate (the zones leave her near 22-43 %, so this rarely waits\n// long). Never skips a room.\nnode.status({fill:'yellow', text:'battery < 50% after 120 min: continuing'});\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 2560,
-        "y": 737,
-        "wires": [
-            [
-                "lo_R2"
-            ]
-        ],
-        "g": "g_mbr"
+        "g": "g_sweep"
     }
 ]
