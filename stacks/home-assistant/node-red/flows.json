@@ -1182,7 +1182,7 @@
         "id": "f_53",
         "type": "function",
         "z": "rr_tab_1",
-        "name": "cancel? (B)",
+        "name": "cancel? (B) -> closet battery gate",
         "func": "if (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; } return msg;",
         "outputs": 1,
         "timeout": 0,
@@ -1194,7 +1194,7 @@
         "y": 638,
         "wires": [
             [
-                "lo_R2"
+                "arm_Cbat"
             ]
         ],
         "g": "g_mbr"
@@ -2135,7 +2135,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "run tracker",
-        "func": "\n// Phase-level run tracker. Publishes sensor.rr_run_progress via HA REST (out 0)\n// and emits guarded room stamps (out 1, same shape s_room consumes).\n// Miss Slave's daily run (2026-12-06; closet split 2026-12-07), six robot jobs:\n//   main sweep 12 laundry, 10 garage entry, 11 half bath, 3 kitchen, 7 living\n//   (+ entry), 5 hall -> master bedroom zone A -> dump -> zone B -> closet 2\n//   -> dump -> master bath 1, full bath 9 -> Rachel's office 8 (last).\n// Room keys = the input_datetime.rr_last_clean_<key> helpers (ids kept from Mr\n// Slave's map; the friendly names follow HA areas).\nconst SWEEP_ROOMS = ['laundry_room','garage_entrance','half_bath','kitchen','living_room','hallway'];\nconst R2_CLOSET = ['master_bedroom_closet'];            // part 1, carpet\nconst R2_BATHS = ['master_bathroom','bathroom_1'];      // part 2, hard floor\nconst r2part = () => (msg.rr_r2_part || flow.get('rr_r2_part')) === 'closet' ? 'closet' : 'baths';\nlet run = flow.get('rr_run', 'file') || {active:false, phase:'', cancelled:false, near:''};\nconst evt = msg.rr_evt;\nlet stamp = null;\nswitch (evt) {\n    case 'start':\n        run = {active:true, phase: 'Main floor sweep (6 rooms)', cancelled:false, near:''};\n        break;\n    case 'zoneA':\n        run.phase = 'Master bedroom \u2014 zone A'; break;\n    case 'zoneB':\n        run.phase = 'Master bedroom \u2014 zone B'; break;\n    case 'zbdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel') && !flow.get('rr_mbr_short')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_master_bedroom',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying before the closet and baths';\n        }\n        break;\n    case 'rest':\n        run.phase = 'Main floor sweep (6 rooms)'; break;\n    case 'restdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp: SWEEP_ROOMS.map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying, then the master bedroom (battery 75%)';\n        }\n        break;\n    case 'r2':\n        // two jobs since 2026-12-07: closet (carpet), then the two baths\n        run.phase = r2part() === 'closet' ? 'Closet and baths \u2014 master closet (carpet)'\n                                          : 'Closet and baths \u2014 master bath and full bath';\n        break;\n    case 'r2done':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            const closet = r2part() === 'closet';\n            stamp = {stamp: (closet ? R2_CLOSET : R2_BATHS).map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = closet ? 'Dock \u2014 emptying before the master bath and full bath'\n                               : \"Dock \u2014 emptying before Rachel's office\";\n        }\n        break;\n    case 'office':\n        run.phase = \"Rachel's office (last)\"; break;\n    case 'officedone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_rachels_office',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'All rooms done';\n        }\n        break;\n    case 'officeskip':\n        if (run.active && !run.cancelled) run.phase = \"Rachel's office skipped (battery)\";\n        break;\n    case 'recharge':\n        if (run.active && !run.cancelled) run.phase = 'Main sweep \u2014 recharging, resumes at 80%';\n        break;\n    case 'done':\n        run.phase = run.cancelled ? 'Cancelled' : 'Complete';\n        run.active = false; run.near = '';\n        break;\n    case 'cancel':\n        run.cancelled = true; run.active = false;\n        run.phase = 'Cancelled \u2014 returning to dock';\n        break;\n    case 'failed':\n        run.cancelled = true; run.active = false; run.near = '';\n        run.phase = msg.rr_phase || 'Failed';\n        break;\n    case 'idle':\n        if (run.active && !run.cancelled) {\n            run.cancelled = true; run.active = false;\n            flow.set('rr_cancel', true);\n            run.phase = 'Stopped by hand \u2014 rest of run cancelled';\n        } else { return null; }\n        break;\n    case 'dock':\n        run.phase = msg.rr_phase || run.phase; break;\n    case 'job':\n        // The robot started cleaning (cleaning -> on). Inside a Node-RED run\n        // this is just the next stage. Otherwise it is a job from\n        // the Roborock app, HomeKit or a room button: replace the last run's\n        // final phase so the dashboard does not show e.g. \"Stopped by hand\"\n        // from hours ago (2026-11-04 13:15 robot routine). cleaning also flips\n        // off/on at every empty visit; rewriting the same text is a no-op.\n        if (run.active) return null;\n        run.phase = 'Robot job started outside the daily run (app, HomeKit or a room button)';\n        run.near = '';\n        break;\n    case 'room':\n        if (!run.active) return null;\n        run.near = String(msg.payload || '');\n        break;\n    default:\n        return null;\n}\nflow.set('rr_run', run, 'file');\nconst prog = {payload: {phase: run.phase.substring(0,255), near: (run.near || '').substring(0,100)}};\nreturn [[prog], stamp ? [{payload: stamp}] : []];\n",
+        "func": "\n// Phase-level run tracker. Publishes sensor.rr_run_progress via HA REST (out 0)\n// and emits guarded room stamps (out 1, same shape s_room consumes).\n// Miss Slave's daily run (2026-12-06; closet split 2026-12-07), six robot jobs:\n//   main sweep 12 laundry, 10 garage entry, 11 half bath, 3 kitchen, 7 living\n//   (+ entry), 5 hall -> master bedroom zone A -> dump -> zone B -> closet 2\n//   -> dump -> master bath 1, full bath 9 -> Rachel's office 8 (last).\n// Room keys = the input_datetime.rr_last_clean_<key> helpers (ids kept from Mr\n// Slave's map; the friendly names follow HA areas).\nconst SWEEP_ROOMS = ['laundry_room','garage_entrance','half_bath','kitchen','living_room','hallway'];\nconst R2_CLOSET = ['master_bedroom_closet'];            // part 1, carpet\nconst R2_BATHS = ['master_bathroom','bathroom_1'];      // part 2, hard floor\nconst r2part = () => (msg.rr_r2_part || flow.get('rr_r2_part')) === 'closet' ? 'closet' : 'baths';\nlet run = flow.get('rr_run', 'file') || {active:false, phase:'', cancelled:false, near:''};\nconst evt = msg.rr_evt;\nlet stamp = null;\nswitch (evt) {\n    case 'start':\n        run = {active:true, phase: 'Main floor sweep (6 rooms)', cancelled:false, near:''};\n        break;\n    case 'zoneA':\n        run.phase = 'Master bedroom \u2014 zone A'; break;\n    case 'zoneB':\n        run.phase = 'Master bedroom \u2014 zone B'; break;\n    case 'zbdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel') && !flow.get('rr_mbr_short')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_master_bedroom',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying before the closet and baths (battery 50%)';\n        }\n        break;\n    case 'rest':\n        run.phase = 'Main floor sweep (6 rooms)'; break;\n    case 'restdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp: SWEEP_ROOMS.map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying, then the master bedroom (battery 75%)';\n        }\n        break;\n    case 'r2':\n        // two jobs since 2026-12-07: closet (carpet), then the two baths\n        run.phase = r2part() === 'closet' ? 'Closet and baths \u2014 master closet (carpet)'\n                                          : 'Closet and baths \u2014 master bath and full bath';\n        break;\n    case 'r2done':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            const closet = r2part() === 'closet';\n            stamp = {stamp: (closet ? R2_CLOSET : R2_BATHS).map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = closet ? 'Dock \u2014 emptying before the master bath and full bath'\n                               : \"Dock \u2014 emptying before Rachel's office\";\n        }\n        break;\n    case 'office':\n        run.phase = \"Rachel's office (last)\"; break;\n    case 'officedone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_rachels_office',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'All rooms done';\n        }\n        break;\n    case 'officeskip':\n        if (run.active && !run.cancelled) run.phase = \"Rachel's office skipped (battery)\";\n        break;\n    case 'recharge':\n        if (run.active && !run.cancelled) run.phase = 'Main sweep \u2014 recharging, resumes at 80%';\n        break;\n    case 'done':\n        run.phase = run.cancelled ? 'Cancelled' : 'Complete';\n        run.active = false; run.near = '';\n        break;\n    case 'cancel':\n        run.cancelled = true; run.active = false;\n        run.phase = 'Cancelled \u2014 returning to dock';\n        break;\n    case 'failed':\n        run.cancelled = true; run.active = false; run.near = '';\n        run.phase = msg.rr_phase || 'Failed';\n        break;\n    case 'idle':\n        if (run.active && !run.cancelled) {\n            run.cancelled = true; run.active = false;\n            flow.set('rr_cancel', true);\n            run.phase = 'Stopped by hand \u2014 rest of run cancelled';\n        } else { return null; }\n        break;\n    case 'dock':\n        run.phase = msg.rr_phase || run.phase; break;\n    case 'job':\n        // The robot started cleaning (cleaning -> on). Inside a Node-RED run\n        // this is just the next stage. Otherwise it is a job from\n        // the Roborock app, HomeKit or a room button: replace the last run's\n        // final phase so the dashboard does not show e.g. \"Stopped by hand\"\n        // from hours ago (2026-11-04 13:15 robot routine). cleaning also flips\n        // off/on at every empty visit; rewriting the same text is a no-op.\n        if (run.active) return null;\n        run.phase = 'Robot job started outside the daily run (app, HomeKit or a room button)';\n        run.near = '';\n        break;\n    case 'room':\n        if (!run.active) return null;\n        run.near = String(msg.payload || '');\n        break;\n    default:\n        return null;\n}\nflow.set('rr_run', run, 'file');\nconst prog = {payload: {phase: run.phase.substring(0,255), near: (run.near || '').substring(0,100)}};\nreturn [[prog], stamp ? [{payload: stamp}] : []];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -3308,7 +3308,7 @@
         "id": "g_mbr",
         "type": "group",
         "z": "rr_tab_1",
-        "name": "3 \u00b7 Master bedroom (carpet): zone A (west) \u2192 dock/empty \u2192 zone B (east) \u2192 dock/empty (vacuum mode, then fan max + route deep_plus, checked each stage)",
+        "name": "3 \u00b7 Master bedroom (carpet): zone A (west) \u2192 dock/empty \u2192 zone B (east) \u2192 dock/empty \u2192 battery \u226550% (closet + baths) (vacuum mode, then fan max + route deep_plus, checked each stage)",
         "style": {
             "label": true,
             "fill": "#dbebff",
@@ -3362,7 +3362,11 @@
             "s_fan_B",
             "s_rt_B",
             "s_fan2_B",
-            "s_rt2_B"
+            "s_rt2_B",
+            "arm_Cbat",
+            "w_Cbat",
+            "g_Cbat",
+            "f_Cbat_to"
         ],
         "x": 20,
         "y": 440,
@@ -3373,7 +3377,7 @@
         "id": "g_sweep",
         "type": "group",
         "z": "rr_tab_1",
-        "name": "2 \u00b7 Main sweep (12, 10, 11, 3, 7, 5 in order; balanced / standard) \u2192 dock/empty \u2192 battery \u226575% \u2192 master bedroom \u00b7 4 \u00b7 closet 2 (max / deep_plus) \u2192 dock/empty \u2192 baths 1, 9 (balanced / standard) \u2192 dock/empty \u2192 battery \u226545% \u2192 Rachel's office 8 (max / deep_plus, last) \u2192 empty \u2192 vacuum mode",
+        "name": "2 \u00b7 Main sweep (12, 10, 11, 3, 7, 5 in order; balanced / standard) \u2192 dock/empty \u2192 battery \u226575% \u2192 master bedroom \u00b7 battery \u226550% \u00b7 4 \u00b7 closet 2 (max / deep_plus) \u2192 dock/empty \u2192 baths 1, 9 (balanced / standard) \u2192 dock/empty \u2192 battery \u226545% \u2192 Rachel's office 8 (max / deep_plus, last) \u2192 empty \u2192 vacuum mode",
         "style": {
             "label": true,
             "fill": "#dbebff",
@@ -6896,5 +6900,102 @@
             ]
         ],
         "g": "g_manual"
+    },
+    {
+        "id": "arm_Cbat",
+        "type": "function",
+        "z": "rr_tab_1",
+        "name": "arm wait (closet battery)",
+        "func": "// Arm 'wait battery >=50% (closet + baths)': bump the wait generation + mark it\n// pending, so the wait's own success/timeout can be told apart from a stale firing.\nconst g = (flow.get('rr_waitgen') || 0) + 1;\nflow.set('rr_waitgen', g);\nflow.set('rr_pending', 'w_Cbat');\nmsg.rr_wgen = g;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2360,
+        "y": 693,
+        "wires": [
+            [
+                "w_Cbat"
+            ]
+        ],
+        "g": "g_mbr"
+    },
+    {
+        "id": "w_Cbat",
+        "type": "ha-wait-until",
+        "name": "wait battery \u226550% (closet + baths)",
+        "server": "38978576.ca0eea",
+        "outputs": 2,
+        "outputProperties": [],
+        "entityId": "sensor.miss_slave_battery",
+        "entityIdType": "exact",
+        "property": "state",
+        "comparator": "gte",
+        "value": "50",
+        "valueType": "num",
+        "timeout": "120",
+        "timeoutType": "num",
+        "timeoutUnits": "minutes",
+        "entityLocation": "",
+        "entityLocationType": "none",
+        "checkCurrentState": true,
+        "blockInputOverrides": true,
+        "outputThenReasons": false,
+        "x": 2380,
+        "y": 737,
+        "z": "rr_tab_1",
+        "g": "g_mbr",
+        "wires": [
+            [
+                "g_Cbat"
+            ],
+            [
+                "f_Cbat_to"
+            ]
+        ]
+    },
+    {
+        "id": "g_Cbat",
+        "type": "function",
+        "z": "rr_tab_1",
+        "name": "guard: battery ok (closet + baths)",
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2560,
+        "y": 693,
+        "wires": [
+            [
+                "lo_R2"
+            ]
+        ],
+        "g": "g_mbr"
+    },
+    {
+        "id": "f_Cbat_to",
+        "type": "function",
+        "z": "rr_tab_1",
+        "name": "closet battery timeout -> continue",
+        "func": "if (msg.rr_wgen !== flow.get('rr_waitgen')) { node.status({fill:'grey',shape:'ring',text:'stale wait ignored'}); return null; }\nif (flow.get('rr_cancel')) { node.status({fill:'red',text:'cancelled'}); return null; }\nflow.set('rr_pending', '');\n// Closet + baths gate (2026-12-07). Only the sweep (f_rc) tells a mid-job\n// recharge dock from the end of the job; for the closet and baths jobs a dock\n// at <= 20 % would read as done. So this gate keeps both jobs above that:\n// closet on Max + Deep+ ~12-21 % (Balanced ~6 % x 2-3.5) + baths ~7 % + the\n// 20 % floor = 50 %. Not at 50% within 120 min: carry on anyway, like the\n// master bedroom gate (the zones leave her near 22-43 %, so this rarely waits\n// long). Never skips a room.\nnode.status({fill:'yellow', text:'battery < 50% after 120 min: continuing'});\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2560,
+        "y": 737,
+        "wires": [
+            [
+                "lo_R2"
+            ]
+        ],
+        "g": "g_mbr"
     }
 ]

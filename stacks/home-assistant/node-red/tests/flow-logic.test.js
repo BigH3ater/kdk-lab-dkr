@@ -1082,7 +1082,15 @@ console.log("M4 -- room order: five jobs, ordered segments, office last");
   eq(byId["f_47"].wires, [["lo_zB"]], "-> zone B");
   eq(byId["f_short_B"].wires, [["d_50", "f_ev_zbdone"], ["lo_n_shB"]], "zone B done -> settle");
   eq(byId["d_50"].wires, [["s_51", "d_52"]], "settle -> empty (B) + collect");
-  eq(byId["f_53"].wires, [["lo_R2"]], "-> closet + baths");
+  eq(byId["f_53"].wires, [["arm_Cbat"]], "-> closet + baths battery gate");
+  eq(byId["arm_Cbat"].wires, [["w_Cbat"]], "arm -> wait battery (closet + baths)");
+  const wc = byId["w_Cbat"];
+  ok(wc.type === "ha-wait-until" && wc.entityId === "sensor.miss_slave_battery" && wc.comparator === "gte" && wc.value === "50"
+     && wc.valueType === "num" && wc.timeout === "120" && wc.timeoutUnits === "minutes" && wc.checkCurrentState === true,
+     "closet + baths gate: battery >= 50 %, 120 min, checks current state");
+  eq(wc.wires, [["g_Cbat"], ["f_Cbat_to"]], "battery ok -> guard, timeout -> continue");
+  eq(byId["g_Cbat"].wires, [["lo_R2"]], "guard -> closet + baths");
+  eq(byId["f_Cbat_to"].wires, [["lo_R2"]], "timeout -> closet + baths anyway");
   eq(byId["lo_R2"].links, ["li_R2"], "lo_R2 -> li_R2");
   eq(byId["li_R2"].wires, [["f_r2part"]], "closet + baths: stage part first");
   eq(byId["f_r2part"].wires, [["s_mv_R2"]], "then vacuum mode");
@@ -1431,6 +1439,19 @@ console.log("M10 -- carpet on Max + Deep+, hard floor on Balanced + Standard, wa
   ok(/≥75%/.test(byId["w_Abat"].name) && /≥45%/.test(byId[OFFICE.waitBat].name), "gate node names match their values");
   const fA = mkFlow({ rr_waitgen: 2, rr_pending: "w_Abat" });
   ok(run("f_Abat_to", { rr_wgen: 2 }, fA) && !fA.get("rr_cancel"), "master bedroom gate still continues on timeout");
+  // closet + baths gate (only the sweep tells a mid-job recharge dock from the job end, f_rc)
+  const fc = mkFlow({ rr_waitgen: 5 });
+  const mc = run("arm_Cbat", { k: 1 }, fc);
+  ok(fc.get("rr_pending") === "w_Cbat" && mc.rr_wgen === 6, "arm_Cbat: pending w_Cbat + gen");
+  ok(run("g_Cbat", Object.assign({}, mc), fc) && fc.get("rr_pending") === "", "battery ok -> closet");
+  fc.set("rr_pending", "w_Cbat");
+  const to = run("f_Cbat_to", Object.assign({}, mc), fc);
+  ok(to && to.k === 1 && !("rr_stage" in to) && !fc.get("rr_cancel") && fc.get("rr_pending") === "", "closet gate timeout -> continue (no stall, no skip)");
+  eq(run("f_Cbat_to", { rr_wgen: 1 }, mkFlow({ rr_waitgen: 6 })), null, "stale closet gate timeout dropped");
+  eq(run("g_Cbat", { rr_wgen: 6 }, mkFlow({ rr_waitgen: 6, rr_cancel: true })), null, "closet gate after a cancel -> nothing");
+  ok(/≥50%/.test(byId["w_Cbat"].name), "closet gate name matches its value");
+  const ft2 = mkFlow({ rr_run: { active: true, phase: "x", cancelled: false, near: "" } });
+  eq(run("f_track", { rr_evt: "zbdone" }, ft2)[0][0].payload.phase, "Dock — emptying before the closet and baths (battery 50%)", "zbdone phase names the gate");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

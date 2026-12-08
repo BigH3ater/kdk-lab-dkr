@@ -356,7 +356,7 @@ just "Garage".
 | 1 | Main floor sweep (6 rooms) | vacuum mode, then `app_segment_clean` [12, 10, 11, 3, 7, 5], ordered | 150 min (+ recharge watcher) | the 6 rooms |
 | 2 | Master bedroom — zone A | battery gate ≥ 75 % (120 min, then continue anyway), vacuum mode, max + deep_plus, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 40 min | — |
 | 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, max + deep_plus, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 40 min | master bedroom |
-| 4a | Closet and baths — master closet (carpet) | vacuum mode, max + deep_plus, `app_segment_clean` [2] | 60 min | closet |
+| 4a | Closet and baths — master closet (carpet) | battery gate ≥ 50 % (120 min, then continue anyway), vacuum mode, max + deep_plus, `app_segment_clean` [2] | 60 min | closet |
 | 4b | Closet and baths — master bath and full bath | bin emptied at the dock, vacuum mode, balanced + standard, `app_segment_clean` [1, 9], ordered | 60 min | master bath, full bath |
 | 5 | Rachel's office (last) | battery gate ≥ 45 % (120 min, skip on timeout), vacuum mode, max + deep_plus, `app_segment_clean` [8] | 40 min | Rachel's office |
 
@@ -378,13 +378,16 @@ Between stages the dock empties the bin (8 s settle, best-effort
   bedroom took 15 %, closet + baths 13 %, the office 7 %; charging ran
   ~2.9 min per 1 % (35 → 50 %) and ~4.6 min per 1 % (22 → 30 %). On Max /
   Deep+ the master bedroom is ~32 % (2×) to ~53 % (3.5×), the office ~15-25 %.
-  Each gate is that job's upper bound plus the 20 % the robot keeps before
-  it goes home to recharge mid-job: **master bedroom ≥ 75 %** (120 min, then
-  **continues** with zone A anyway, `f_Abat_to`: the robot pauses at ≤ 20 %
-  mid-job, recharges and resumes by itself, `binary_sensor.rr_recharge_pause`;
-  never a stall). At the expected ~2× it also covers the closet and both
-  baths after it. **Office ≥ 45 %**, timeout 90 → 120 min so ~25 % to gain
-  still fits at the slow rate; it still skips the office on timeout. With the
+  Each gate is the upper bound of the jobs up to the next gate plus the 20 %
+  at which the robot goes home to recharge mid-job. That matters: only the
+  sweep (`f_rc`) tells a mid-job recharge dock from the end of the job; for
+  the zones, closet, baths and office a dock at ≤ 20 % reads as done.
+  **Master bedroom ≥ 75 %** (zones A + B, ≤ 53 %; 120 min, then **continues**
+  with zone A anyway, `f_Abat_to`; never a stall). **Closet + baths ≥ 50 %**
+  (new, `w_Cbat` after zone B's empty: closet ~12-21 % + baths ~7 %; 120 min,
+  then continues, `f_Cbat_to`). **Office ≥ 45 %** (~15-25 %), timeout 90 →
+  120 min so ~25 % to gain still fits at the slow rate; it still skips the
+  office on timeout. With the
   sweep back on Balanced it should dock near 70 %, so the bedroom gate is a
   short wait. One sample at Max / Deep+, on hard floor: re-check the numbers
   after the first full run.
@@ -564,7 +567,8 @@ scripts/nodered-flow-sync.sh diff      # "repo matches live"
 Then watch the next scheduled run's `input_text.rr_run_phase` (dashboard
 Current status, or the HA logbook for that entity): main floor sweep (6
 rooms), dock — emptying then the master bedroom (battery 75%), master bedroom
-zone A, zone B, dock — emptying before the closet and baths, closet and baths —
+zone A, zone B, dock — emptying before the closet and baths (battery 50%),
+closet and baths —
 master closet (carpet), dock — emptying before the master bath and full bath,
 closet and baths — master bath and full bath, dock — emptying before Rachel's
 office, Rachel's office (last),
