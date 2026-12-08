@@ -6,7 +6,7 @@ tier: apps
 status: live
 storage: yes
 secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals]
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [homelab/stack, tier/apps, status/live]
 ---
 
@@ -43,7 +43,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, printer wired 2026-11-30 (plugs, smoke alarm, Panda not yet) — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
 | Home controls | per-room sections: shades (Zigbee covers), theater lights (+group), thermostat, ceiling fan, outlets, dishwasher, speakers/TVs; names, areas and floors follow [Areas, floors and naming](#areas-floors-and-naming-2026-12) |
 | Homelab telemetry | REST sensors pulling [[observability]] Prometheus (`10.1.20.30:9090`): iDRAC fans/temps/power + per-host CPU/mem/uptime, plus the [[nut]] UPS |
-| Roborock | fully local vacuum — live map (tap-to-clean), per-room buttons, routines, per-room last-cleaned stamps, next-run; automation in Node-RED; HA keeps both robots vacuum only (`rr_force_vacuum_only`) |
+| Roborock | fully local vacuum — live map (tap-to-clean), per-room buttons, routines, per-room last-cleaned stamps, next-run; automation in Node-RED; carpet rooms on Max + Deep+, the rest Balanced + Standard; HA keeps both robots vacuum only (`rr_force_vacuum_only`) |
 | Maintenance chores | **Vikunja is the single source of truth** (tasks.kmkdp.com project 6); HA shows them via a command_line sensor; Node-RED bridges completions both ways |
 | Other integrations | Apple TV ×several, Lutron Caséta, Zigbee2MQTT (Sonoff dongle), HomeKit bridge/controller, [[nut]] UPS |
 | Node-RED | `nodered.kmkdp.com`; editor + admin API need a login (`adminAuth`, user `jmack`, bcrypt hash in host `node-red.env`); `flows_cred.json` encrypted with `credentialSecret`; admin API audit events in the container log; HA access through the dedicated, local-only HA user `node-red` (Administrator **on**: the websocket nodes refused a non-admin user on 2026-10-28, "User required to have admin privileges") |
@@ -290,11 +290,42 @@ robot's vacuum entity is available; only `unavailable` is skipped. Writing
 custom preset. Mode and intensity are one robot setting, so intensity drops
 to `off` within the HA refresh; the 5 s intensity re-read is a safety net.
 The automation writes only off-target selects and only the target value, and
-it logs to the logbook (no phone alert), so it cannot retrigger itself. Side
-effect: every write resets suction to Balanced, including mid-job and 5 s
-into each of Mr Slave's returns. Node-RED already sets `vacuum` before every
-stage; no flow node sets a mop mode (asserted in
-`node-red/tests/flow-logic.test.js`).
+it logs to the logbook (no phone alert), so it cannot retrigger itself.
+
+Three words that are easy to mix up: **water** = `select.*_mop_intensity`
+(`off` is the only value anything here writes); **mop route** =
+`select.miss_slave_mop_mode` (`standard` / `deep_plus`: the path the robot
+drives, no water); **cleaning mode** = HA's summary of fan + water + route.
+
+**Carpet on Max + Deep+ (2026-12-07).** HA derives the cleaning mode from fan,
+water and route together (python-roborock 7.12 `get_current_cleaning_mode`):
+water off with no `custom` / `smart_mode` code reads `vacuum`, so fan `max` +
+route `deep_plus` reads `vacuum` and the guard leaves it alone (recorder,
+2026-12-07 14:35-15:53: fan max, route deep_plus, mode vacuum throughout).
+`unknown` is only the robot's own preset at the end of every job (fan, route
+and water all `custom`, ~30 s after it docks). For Miss Slave the guard is
+narrower now: `vac_and_mop` (water on, a normal fan) gets a **water-only**
+write (`mop_intensity: off`, one robot parameter) that keeps fan and route;
+every other off-vacuum value (`unknown`, `smart_mode`, `mop`) still gets the
+full `vacuum` write, because that is the only call that leaves those presets.
+Mr Slave keeps the full write. It cannot add water: every water-on state
+reads a mode other than `vacuum` or an intensity other than `off`, and the
+guard only writes `off` / `vacuum`. Side effect left: the full write after
+each job-end preset puts Miss Slave on Balanced / Standard, so Node-RED sets
+the profile again before every job (below).
+
+**Suction per room (Node-RED, owner 2026-12-07).** Carpet: master bedroom
+(both zones), master closet, Rachel's office = fan `max` + route `deep_plus`.
+Hard floor: the 6-room sweep and the two baths = `balanced` + `standard`.
+Every job first writes cleaning mode `vacuum` (water off; it also resets fan
+and route to Balanced / Standard), then the carpet jobs set
+`vacuum.set_fan_speed: max` and `select.miss_slave_mop_mode: deep_plus`. The
+baths job and the room buttons set fan and route explicitly too; the sweep
+relies on the `vacuum` write (Balanced / Standard). After a 5 s settle the
+stage check (`f_mv_*`) needs mode `vacuum`, the `fan_speed` attribute and the
+route select on the stage's values; otherwise it sends all three once more and
+starts the job. No flow node writes the water select or a raw water / motor
+command (asserted in `node-red/tests/flow-logic.test.js`, M2 and M10).
 
 | Seg | Room (HA area) | `input_button` / stamp key | Run order |
 |--:|---|---|--:|
@@ -323,28 +354,48 @@ just "Garage".
 | # | Phase (`input_text.rr_run_phase`) | Robot job | Dock wait | Stamps |
 |---|---|---|---|---|
 | 1 | Main floor sweep (6 rooms) | vacuum mode, then `app_segment_clean` [12, 10, 11, 3, 7, 5], ordered | 150 min (+ recharge watcher) | the 6 rooms |
-| 2 | Master bedroom — zone A | battery gate ≥ 50 % (120 min, then continue anyway), vacuum mode, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 40 min | — |
-| 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 40 min | master bedroom |
-| 4 | Closet and baths (3 rooms) | vacuum mode, `app_segment_clean` [2, 1, 9], ordered | 60 min | closet, master bath, full bath |
-| 5 | Rachel's office (last) | battery gate ≥ 30 % (90 min, skip on timeout), vacuum mode, `app_segment_clean` [8] | 40 min | Rachel's office |
+| 2 | Master bedroom — zone A | battery gate ≥ 75 % (120 min, then continue anyway), vacuum mode, max + deep_plus, `app_zoned_clean` [11100, 18760, 13170, 23250] (west half) | 40 min | — |
+| 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, max + deep_plus, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 40 min | master bedroom |
+| 4a | Closet and baths — master closet (carpet) | vacuum mode, max + deep_plus, `app_segment_clean` [2] | 60 min | closet |
+| 4b | Closet and baths — master bath and full bath | bin emptied at the dock, vacuum mode, balanced + standard, `app_segment_clean` [1, 9], ordered | 60 min | master bath, full bath |
+| 5 | Rachel's office (last) | battery gate ≥ 45 % (120 min, skip on timeout), vacuum mode, max + deep_plus, `app_segment_clean` [8] | 40 min | Rachel's office |
+
+Stage 1 (sweep) is balanced + standard. 4a and 4b are one Node-RED stage run
+twice (`f_r2part`, flow `rr_r2_part`): the same wait `w_R2`, dock watcher and
+HA-reconnect recovery serve both, and `f_r2done` sends the closet on to its
+bin empty and then the baths, the baths on to the office. The closet is a
+plain single-room clean; the baths keep the ordered clean and its fallback.
+The robot's per-room customised clean (one job, a setting per room) was not
+used: it runs from the app's own room settings, which HA cannot read or set,
+and it is the same `custom` preset the guard has to clear.
 
 Between stages the dock empties the bin (8 s settle, best-effort
 `app_start_collect_dust`, 50 s) and the run checks `rr_cancel`.
 
-- **Master bedroom battery gate.** 50 % is measured (owner, two runs): ~0.85 %
-  per m², a full house about 70 %, charging about 2.5 min per 1 %; the tail
-  after the sweep (bedroom, closet, baths, office) is ~25 % plus reserve. If
-  50 % is not reached within 120 min, `f_Abat_to` **continues** with zone A
-  anyway: the robot pauses at ≤ 20 % mid-job, recharges and resumes by itself
-  (`binary_sensor.rr_recharge_pause`). It is never a stall. The office gate
-  (≥ 30 %, 90 min) still skips the office on timeout.
+- **Battery gates (2026-12-07, carpet on Max + Deep+).** Measured on
+  2026-12-07: the sweep used ~0.42 % per m² on Balanced / Standard and
+  ~1.5 % per m² once it was on Max / Deep+ (3.5×); at Balanced the master
+  bedroom took 15 %, closet + baths 13 %, the office 7 %; charging ran
+  ~2.9 min per 1 % (35 → 50 %) and ~4.6 min per 1 % (22 → 30 %). On Max /
+  Deep+ the master bedroom is ~32 % (2×) to ~53 % (3.5×), the office ~15-25 %.
+  Each gate is that job's upper bound plus the 20 % the robot keeps before
+  it goes home to recharge mid-job: **master bedroom ≥ 75 %** (120 min, then
+  **continues** with zone A anyway, `f_Abat_to`: the robot pauses at ≤ 20 %
+  mid-job, recharges and resumes by itself, `binary_sensor.rr_recharge_pause`;
+  never a stall). At the expected ~2× it also covers the closet and both
+  baths after it. **Office ≥ 45 %**, timeout 90 → 120 min so ~25 % to gain
+  still fits at the slow rate; it still skips the office on timeout. With the
+  sweep back on Balanced it should dock near 70 %, so the bedroom gate is a
+  short wait. One sample at Max / Deep+, on hard floor: re-check the numbers
+  after the first full run.
 - **Zones.** Room 4 spans x 11100-15240, y 18662-23250 mm on the map. The
   zones cover 99.5 % of segment 4 and also take in about 1.3 m² of the master
   closet and about 1.5 m² of the master bathroom where those rooms meet the
   bedroom: harmless, both are vacuumed in the next job.
 
 **Room order inside a job.** Stage boundaries guarantee the coarse order
-(sweep → bedroom → closet/baths → office). Inside the two multi-room jobs:
+(sweep → bedroom → closet → baths → office). Inside the two multi-room jobs
+(the sweep and the two baths):
 
 - Evidence. HA's Roborock integration and python-roborock send a plain
   `app_segment_clean [{"segments": [...], "repeat": n}]`: no order. On 11-05
@@ -366,7 +417,7 @@ Between stages the dock empties the bin (8 s settle, best-effort
   **plain** once (`msg.rr_noorder`: same rooms, robot's order); plain fails
   too → the stage's normal path: `s_49` to the start retry (`f_39`, bounded
   at 8; ordered again), `s_R2` to `f_fail` (alert + cancel). `f_35` (every
-  start or retry) and `f_mv_R2` (before the closet + baths job) delete
+  start or retry) and `f_mv_R2` (before the closet and the baths job) delete
   `rr_noorder` and `rr_ordtry`.
 - Start retry. A hand stop during the 120 s start-retry wait (`f_39` →
   `d_40` → `f_35`) cancels the retry; so does a newer start (generation
@@ -377,7 +428,9 @@ Between stages the dock empties the bin (8 s settle, best-effort
   accepted, the firmware ignores the flag: split the sweep into more jobs.
 
 **Room buttons** (`t_1` … `t_25` → `f_btn`): each sets vacuum mode first
-(`s_btnmode`, 5 s settle), then `app_segment_clean` with that room's segment
+(`s_btnmode`), then fan and route (`s_btnfan`, `s_btnrt`: max + deep_plus for
+the master bedroom, closet and Rachel's office, balanced + standard for the
+rest), a 5 s settle, then `app_segment_clean` with that room's segment
 (`f_btn` `SEG` map, `msg.rr_segments`). The map view's own room and zone cleans
 do **not** set vacuum mode: they run in whatever mode the robot is in.
 
@@ -510,9 +563,11 @@ scripts/nodered-flow-sync.sh diff      # "repo matches live"
 
 Then watch the next scheduled run's `input_text.rr_run_phase` (dashboard
 Current status, or the HA logbook for that entity): main floor sweep (6
-rooms), dock — emptying then the master bedroom (battery 50%), master bedroom
-zone A, zone B, dock — emptying before the closet and baths, closet and baths
-(3 rooms), dock — emptying before Rachel's office, Rachel's office (last),
+rooms), dock — emptying then the master bedroom (battery 75%), master bedroom
+zone A, zone B, dock — emptying before the closet and baths, closet and baths —
+master closet (carpet), dock — emptying before the master bath and full bath,
+closet and baths — master bath and full bath, dock — emptying before Rachel's
+office, Rachel's office (last),
 then all rooms done and complete. A hand stop shows "Stopped by hand — rest
 of run cancelled", one quiet `rr_hand_stop` note, and the robot ends its job
 and docks.

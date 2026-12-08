@@ -7,7 +7,8 @@
 # to Miss Slave, vacuum only. The mop day, the mop helpers, the water-tank swap
 # log and the water-empty alert are gone. Nothing drives Mr Slave on a schedule;
 # rr_stuck_alert still pages for both robots, and rr_force_vacuum_only keeps
-# both robots on vacuum only (no mop mode, mop intensity off). The input_button / input_datetime
+# both robots on vacuum only (no mop mode, mop intensity off; Miss Slave's
+# fan / route are left to Node-RED's per-room carpet profile, 2026-12-07). The input_button / input_datetime
 # ids keep their old room keys (rr_clean_bathroom_1 = Full Bath, ...): only the
 # friendly names follow the HA areas. Segment ids are on Miss Slave's map.
 #
@@ -614,6 +615,19 @@ automation:
   # custom preset (and resets suction to Balanced). Node-RED sets vacuum before
   # every stage too, so the two agree. Quiet: logbook only, no phone.
   #
+  # Carpet on Max + Deep+ (2026-12-07): Node-RED sets fan max + route
+  # deep_plus (Miss Slave's carpet rooms) after vacuum. HA derives the mode
+  # from fan, water and route together (python-roborock 7.12
+  # get_current_cleaning_mode): water off and no custom / smart code = vacuum,
+  # so Max + Deep+ reads vacuum and this guard leaves it alone (recorder,
+  # 2026-12-07 14:35-15:53: fan max, route deep_plus, mode vacuum throughout).
+  # unknown is only the robot's own job-end custom preset. For Miss Slave the
+  # guard is narrower since 2026-12-07: vac_and_mop (water on, normal fan) gets
+  # a water-only write that keeps fan and route; every other off-vacuum value
+  # still gets the full vacuum write. Every water-on state reads either a mode
+  # other than vacuum or an intensity other than off, and the guard writes only
+  # off / vacuum, so it can never add water.
+  #
   # Loop safety:
   # - the drift trigger fires only on a change INTO a non-target state
   #   (anything but vacuum / off / unavailable) that holds for 5 s;
@@ -665,16 +679,47 @@ automation:
           - delay: "00:00:30"
       - repeat:
           for_each:
+            # water_first: vac_and_mop (normal fan, water on) is fixed with a
+            # water-only write, so Node-RED's carpet fan / route survive
             - robot: Miss Slave
               vac: vacuum.miss_slave
               mode: select.miss_slave_cleaning_mode
               water: select.miss_slave_mop_intensity
+              water_first: true
             - robot: Mr Slave
               vac: vacuum.mr_slave_2
               mode: select.mr_slave_cleaning_mode
               water: select.mr_slave_mop_intensity_2
+              water_first: false
           sequence:
-            # unknown = custom preset (not in the option list): off-target
+            # 1. Miss Slave, vac_and_mop: the fan and route are real values
+            # (balanced, max, deep_plus, ...) and only the water is on. Write
+            # mop intensity off only (set_water_box_custom_mode [200]: one
+            # parameter, cannot touch fan or route); the mode then reads vacuum
+            # and step 2 is skipped. If it does not, step 2 does the full reset.
+            - if: >-
+                {{ repeat.item.water_first
+                   and states(repeat.item.vac) not in ['unknown', 'unavailable']
+                   and is_state(repeat.item.mode, 'vac_and_mop') }}
+              then:
+                - action: logbook.log
+                  data:
+                    name: "{{ repeat.item.robot }}"
+                    message: >-
+                      cleaning mode was vac_and_mop (mop intensity {{ states(repeat.item.water) }});
+                      set mop intensity off, fan and route kept (vacuum only since 2026-12-06)
+                    entity_id: "{{ repeat.item.water }}"
+                - action: select.select_option
+                  continue_on_error: true
+                  target: { entity_id: "{{ repeat.item.water }}" }
+                  data: { option: "off" }
+                - delay: "00:00:05"
+            # 2. Anything else off vacuum: unknown = the robot's own custom
+            # preset (fan, route and water all "custom": per-room settings we
+            # cannot see) or smart_mode or mop (fan off). Writing vacuum is the
+            # only call that leaves those presets; it sends fan Balanced, water
+            # off, route Standard. Max + Deep+ with water off reads vacuum, so
+            # this never fires on Node-RED's carpet profile. Mr Slave: always.
             - if: >-
                 {{ states(repeat.item.vac) not in ['unknown', 'unavailable']
                    and states(repeat.item.mode) not in ['vacuum', 'unavailable'] }}
@@ -683,15 +728,16 @@ automation:
                   data:
                     name: "{{ repeat.item.robot }}"
                     message: >-
-                      cleaning mode was {{ 'custom (app preset)' if is_state(repeat.item.mode, 'unknown')
-                      else states(repeat.item.mode) }}; set back to vacuum (vacuum only since 2026-12-06)
+                      cleaning mode was {{ 'custom (robot / app preset)' if is_state(repeat.item.mode, 'unknown')
+                      else states(repeat.item.mode) }}; set back to vacuum: fan balanced, water off,
+                      route standard (vacuum only since 2026-12-06)
                     entity_id: "{{ repeat.item.mode }}"
                 - action: select.select_option
                   continue_on_error: true
                   target: { entity_id: "{{ repeat.item.mode }}" }
                   data: { option: vacuum }
                 - delay: "00:00:05"
-            # safety net: the mode write normally turns intensity off already
+            # 3. safety net: steps 1 and 2 normally leave intensity off already
             - if: >-
                 {{ states(repeat.item.vac) not in ['unknown', 'unavailable']
                    and states(repeat.item.water) not in ['off', 'unavailable'] }}

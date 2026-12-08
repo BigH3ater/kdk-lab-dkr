@@ -118,15 +118,46 @@ def test_force_vacuum_only_covers_both_robots():
     items = next(n["for_each"] for n in _walk(auto["actions"]) if isinstance(n, dict) and "for_each" in n)
     assert {i["mode"]: "vacuum" for i in items} | {i["water"]: "off" for i in items} == VAC_ONLY
     assert {i["vac"] for i in items} == {"vacuum.miss_slave", "vacuum.mr_slave_2"}
-    gates = [n["if"] for n in _walk(auto["actions"]) if isinstance(n, dict) and "if" in n and "repeat.item" in str(n["if"])]
-    assert len(gates) == 2
+    steps = next(n["sequence"] for n in _walk(auto["actions"]) if isinstance(n, dict) and "for_each" in n)
+    gates = [st["if"] for st in steps]
+    assert len(gates) == 3
     for g in gates:
+        assert "repeat.item.vac" in g, g
+    # steps 2 (mode) and 3 (intensity safety net): unknown is off-target, only unavailable is skipped
+    for g in gates[1:]:
         target_skip = re.search(r"states\(repeat\.item\.(?:mode|water)\) not in (\[[^]]*\])", g).group(1)
         assert "unavailable" in target_skip and "unknown" not in target_skip, g
-        assert "repeat.item.vac" in g, g
     writes = [n for n in _walk(auto["actions"]) if isinstance(n, dict) and n.get("action") == "select.select_option"]
-    assert sorted(w["data"]["option"] for w in writes) == ["off", "vacuum"]
+    assert sorted(w["data"]["option"] for w in writes) == ["off", "off", "vacuum"]
     assert all(w.get("continue_on_error") for w in writes)
+    assert [w["target"]["entity_id"] for w in writes] == ["{{ repeat.item.water }}", "{{ repeat.item.mode }}", "{{ repeat.item.water }}"]
+
+
+def test_force_vacuum_only_keeps_miss_slaves_fan_and_route():
+    """2026-12-07: Node-RED runs Miss Slave's carpet rooms on fan max + route deep_plus (water off,
+    which HA reads as cleaning mode vacuum). The guard's first step handles vac_and_mop on Miss Slave
+    only, with a water-only write (mop intensity off, never the cleaning mode, which would reset fan
+    and route); Mr Slave keeps the full vacuum write. The full write stays for everything else off
+    vacuum (custom preset = unknown, smart_mode, mop), and the guard never touches fan or route."""
+    import yaml
+
+    pkg = yaml.safe_load((PKG / "roborock.yaml").read_text(encoding="utf-8"))
+    auto = {a["id"]: a for a in pkg["automation"]}["rr_force_vacuum_only"]
+    rep = next(n for n in _walk(auto["actions"]) if isinstance(n, dict) and "for_each" in n)
+    first = {i["robot"]: i["water_first"] for i in rep["for_each"]}
+    assert first == {"Miss Slave": True, "Mr Slave": False}
+    step1 = rep["sequence"][0]
+    assert "repeat.item.water_first" in step1["if"] and "is_state(repeat.item.mode, 'vac_and_mop')" in step1["if"]
+    w1 = [n for n in step1["then"] if n.get("action") == "select.select_option"]
+    assert len(w1) == 1 and w1[0]["target"]["entity_id"] == "{{ repeat.item.water }}" and w1[0]["data"] == {"option": "off"}
+    assert any("delay" in n for n in step1["then"]), "step 2 re-reads the mode after the water write"
+    # step 2 (full vacuum write) is not limited to Mr Slave: it is the fallback for both robots
+    assert "water_first" not in rep["sequence"][1]["if"]
+    txt = yaml.safe_dump(auto["actions"])
+    for ent in ("fan_speed", "set_fan_speed", "mop_mode", "set_clean_motor_mode", "send_command"):
+        assert ent not in txt, f"the guard never writes {ent}"
+    assert not any(isinstance(n, dict) and str(n.get("action", "")).startswith(("notify.", "script.rr_notify"))
+                   for n in _walk(auto["actions"])), "the guard stays quiet: logbook only"
     assert not any(isinstance(n, dict) and str(n.get("action", "")).startswith(("notify.", "script.rr_notify"))
                    for n in _walk(auto["actions"])), "the guard stays quiet: logbook only"
 
