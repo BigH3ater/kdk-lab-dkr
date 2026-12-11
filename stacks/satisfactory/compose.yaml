@@ -1,16 +1,19 @@
-# satisfactory: Satisfactory dedicated game server (Steam app 1690800) on kdk-dkr-04.
-# LAN only: players add 10.1.20.22 port 7777 in the in-game Server Manager. No Traefik,
-# no *.kmkdp.com name (the wildcard would send it to dkr-01), no tunnel. Players log in
-# with the server's own join password; the admin password is set when the server is
-# claimed in-game (kept in 1Password kdk-ops/satisfactory-admin, never in this stack).
+# satisfactory: Satisfactory dedicated game server (Steam app 1690800) on kdk-dkr-dmz-01.
+# Public by a UniFi WAN port forward (udp+tcp 7777, tcp 8888 -> 192.168.191.20; game
+# traffic is UDP, so Cloudflare's tunnel cannot carry it). LAN players add
+# 192.168.191.20 port 7777 in the in-game Server Manager. No Traefik, no *.kmkdp.com
+# name. The server is claimed in-game from the LAN BEFORE the forward is opened; admin
+# and join passwords live in 1Password kdk-ops (satisfactory-admin, satisfactory-join),
+# never in this stack. DMZ containment: DOCKER-USER (enforce) drops anything this
+# container opens toward RFC1918, so a compromised server reaches only the internet.
 #
 # Community image robtme/satisfactory-server (formerly wolveix). It installs/updates
 # the game with steamcmd on every start, so a restart = game update.
 #
 # State:
 #   /opt/kdk-lab/satisfactory -> /config: saved/ (saves, blueprints, server settings),
-#     backups/ (the image copies saved/server on each start), logs/. Pulled nightly by
-#     backup-collect, so saves go offsite with the rest of dkr-04's /opt/kdk-lab.
+#     backups/ (the image copies saved/server on each start), logs/. Copied nightly by
+#     backup-dmz (all of /opt/kdk-lab), so saves go offsite.
 #   /var/cache/kdk-lab/satisfactory-gamefiles -> /config/gamefiles: ~9 GB of game files
 #     steamcmd can always re-download; kept outside /opt/kdk-lab so they are not backed up.
 # Both dirs are created 1000:1000 by the Komodo pre_deploy. No secrets, no .env.
@@ -33,10 +36,11 @@ services:
     stop_grace_period: 60s       # let the game shut down before SIGKILL
     # UE5 server: threads count against pids; steamcmd adds a few more.
     pids_limit: 1024
-    # Official guidance is 8-16 GB; 12g leaves dkr-04 room for insta360-flat (6g) and
-    # the backup stages. Raise it if a late-game save gets OOM-killed.
-    mem_limit: 12g
-    cpus: 8                      # leave 4 of dkr-04's 12 vCPU for everything else
+    # Official guidance is 8-16 GB. dmz-01 has 23.5 GiB shared with Jellyfin, Immich and
+    # identity (~6.3 GiB in use 2026-12-11); 10g keeps ~7 GiB headroom. Raise it only
+    # after checking the host if a late-game save gets OOM-killed (exit 137).
+    mem_limit: 10g
+    cpus: 4                      # half of dmz-01's 8 vCPU; Jellyfin transcodes on the A380
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
@@ -49,12 +53,13 @@ services:
     volumes:
       - /opt/kdk-lab/satisfactory:/config
       - /var/cache/kdk-lab/satisfactory-gamefiles:/config/gamefiles
-    # Bound to the VLAN 20 address only (the storage NIC never carries game traffic).
+    # Bound to the DMZ address only (the storage NIC never carries game traffic); the
+    # UniFi WAN forward targets the same three ports on 192.168.191.20.
     # 7777/udp game, 7777/tcp HTTPS API (Server Manager), 8888/tcp reliable messaging.
     ports:
-      - "10.1.20.22:7777:7777/udp"
-      - "10.1.20.22:7777:7777/tcp"
-      - "10.1.20.22:8888:8888/tcp"
+      - "192.168.191.20:7777:7777/udp"
+      - "192.168.191.20:7777:7777/tcp"
+      - "192.168.191.20:8888:8888/tcp"
     # Same probe as the image's HEALTHCHECK (HealthCheck call on the HTTPS API).
     # start_period covers the first start, which downloads ~9 GB before the game runs.
     healthcheck:

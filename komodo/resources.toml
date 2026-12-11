@@ -2358,11 +2358,11 @@ executions = [
   { execution.type = "DeployStack", execution.params.stack = "grocery-weekly-poll", enabled = true },
 ]
 
-# Satisfactory dedicated server on kdk-dkr-04 (docs/services/satisfactory.md). LAN only:
-# ports 7777/udp+tcp and 8888/tcp published on 10.1.20.22, no Traefik. No secrets (the
-# server is claimed in-game), so no op inject -- dkr-04 has no op CLI anyway. pre_deploy
+# Satisfactory dedicated server on kdk-dkr-dmz-01 (docs/services/satisfactory.md). Public
+# via a UniFi WAN port forward: 7777/udp+tcp and 8888/tcp published on 192.168.191.20, no
+# Traefik/tunnel. No secrets (the server is claimed in-game), so no op inject. pre_deploy
 # only creates the two uid-1000 bind dirs: state under /opt/kdk-lab (backed up by
-# backup-collect) and the re-downloadable game files under /var/cache (not backed up).
+# backup-dmz) and the re-downloadable game files under /var/cache (not backed up).
 [[stack]]
 tags = ["kdk-lab"]
 name = "satisfactory"
@@ -2370,7 +2370,7 @@ deploy = true
 [stack.config]
 compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
 compose_cmd_wrapper_include = ["config"]
-server = "kdk-dkr-04"
+server = "kdk-dkr-dmz-01"
 repo = "BigH3ater/kdk-lab-dkr"
 run_directory = "stacks/satisfactory"
 pre_deploy.command = "sh -c 'install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/satisfactory /opt/kdk-lab/satisfactory/gamefiles && install -d -m 755 /var/cache/kdk-lab && install -d -o 1000 -g 1000 -m 750 /var/cache/kdk-lab/satisfactory-gamefiles'"

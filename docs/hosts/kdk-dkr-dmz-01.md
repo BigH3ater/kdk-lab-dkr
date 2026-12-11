@@ -12,7 +12,7 @@ vmid: 23
 console: TrueNAS UI → Virtualization → kdkdkrdmz01 → Console
 standards: drifted
 secrets: []
-updated: 2026-11-08
+updated: 2026-12-11
 tags: [homelab/host, role/docker-host, status/live, tier/dmz]
 ---
 
@@ -27,6 +27,7 @@ The DMZ Docker host: DMZ Traefik + cloudflared, Authelia/LLDAP identity, Seerr, 
 | Field | Value |
 |---|---|
 | Purpose | Runs the DMZ/public stacks and lab identity |
+| WAN port forwards | udp+tcp `7777`, tcp `8888` → `satisfactory` game server ([[satisfactory]]); every other public service rides the Cloudflare tunnel |
 | Status | 🟢 Live — periphery active, `/dev/dri` present (2026-09-12) |
 | Host | VM 23 on kdk-nas-01 (TrueNAS `vm.*` API) |
 | Address | `192.168.191.20/24` (VLAN 191, br191) · storage `172.16.30.51` |

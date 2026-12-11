@@ -23,7 +23,7 @@ Stack definitions live in `stacks/` in the repo; Komodo deploys them from git. O
 | [Jellystat](jellystat.md) | kdk-dkr-01 | https://jellystat.kmkdp.com | jellystat |
 | [net-exporters](net-exporters.md) | kdk-dkr-01 | — (scraped by kdk-mon-01) | net-exporters |
 | [insta360-flat](insta360-flat.md) | kdk-dkr-04 | — (nightly one-shot; Insta360 raws → flat stills for Immich) | insta360-flat |
-| [Satisfactory](satisfactory.md) | kdk-dkr-04 | `10.1.20.22:7777` (game Server Manager, LAN only) | satisfactory |
+| [Satisfactory](satisfactory.md) | kdk-dkr-dmz-01 | `192.168.191.20:7777` (game Server Manager; public via UniFi port forward) | satisfactory |
 | [grocery-planner](grocery-planner.md) | kdk-dkr-01 | home.kmkdp.com/meal/groceries (one-shots: weekly/poll) | grocery-planner |
 | [Traefik DMZ + tunnel](dmz-proxy.md) | kdk-dkr-dmz-01 | — | dmz-proxy |
 | [Identity](identity.md) | kdk-dkr-dmz-01 | https://sso.kmkdp.com | identity |
