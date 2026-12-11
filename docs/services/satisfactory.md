@@ -30,39 +30,46 @@ forward so friends outside the house can join. Players add it in the in-game
 | Ports | `7777/udp` game, `7777/tcp` HTTPS API, `8888/tcp` messaging, on `192.168.191.20` only |
 | WAN forward | UniFi: udp+tcp `7777`, tcp `8888` → `192.168.191.20` (network checklist row 7) |
 | Saves | `/opt/kdk-lab/satisfactory/saved/server/`: in the nightly `backup-dmz` copy, so saves go offsite |
-| Game files | `/var/cache/kdk-lab/satisfactory-gamefiles` (~9 GB, re-downloadable, not backed up) |
-| Passwords | `kdk-ops/satisfactory-admin` (admin), `kdk-ops/satisfactory-join` (players) |
+| Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~9 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk) |
+| Passwords | `kdk-cluster/satisfactory-admin` (admin), `kdk-cluster/satisfactory-join` (players); rendered into `.env` so the image claims the server itself on first start |
 | Updates | every container start runs steamcmd, so a restart updates the game |
-| Containment | runs as uid 1000, no capabilities; DOCKER-USER drops anything it opens toward private addresses, so it reaches only the internet |
-| Blast radius | the game only |
+| Containment | runs as uid 1000, no capabilities; DOCKER-USER and the storage fence drop new connections it opens toward private networks and the DMZ segment. It can still reach the internet and this host's own published ports (Traefik 443, LDAPS 6360) |
+| Blast radius | the game; it shares dmz-01's kernel with identity, Jellyfin and the tunnel, which is why it runs with no privileges |
 
-## First start, claim, then open the port
+## Before the merge: the passwords
 
-Order matters: an unclaimed server can be claimed by **anyone who reaches it**.
-Claim it from the LAN first; open the WAN forward last.
+The image claims the server on its first start with the admin and join passwords
+from `.env`, so it is never unclaimed (an unclaimed server goes to **whoever
+reaches it first**). The deploy's `op inject` fails, and nothing starts, until
+both items exist. Create them first (owner, laptop):
+
+```bash
+env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-cluster --category password \
+  --title satisfactory-admin --generate-password='letters,digits,24'
+env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-cluster --category password \
+  --title satisfactory-join --generate-password='letters,digits,16'
+```
+
+Once claimed, the server ignores these variables. To change a password, change it
+in-game (Server Settings) **and** in the 1Password item.
+
+## First start, then open the port
 
 1. After the merge, wait for the deploy. The first start downloads the game
-   (~9 GB, several minutes) and the container shows `health: starting` until the
-   server answers.
-2. Create both password items (owner, laptop):
-
-   ```bash
-   env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-ops --category password \
-     --title satisfactory-admin --generate-password='letters,digits,24'
-   env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-ops --category password \
-     --title satisfactory-join --generate-password='letters,digits,16'
-   ```
-
-3. In the game, from a PC in the house: **Server Manager → Add Server**,
-   `192.168.191.20`, port `7777`. Accept the self-signed certificate. Claim it with
-   a server name and the `satisfactory-admin` password.
-4. Server Settings → set the player (join) password to `satisfactory-join`. Do
-   not skip this: the server is public.
-5. Restore the save (next section) and check the world loads.
-6. UniFi → Port Forwarding: forward WAN udp+tcp `7777` and tcp `8888` to
+   (~9 GB, can take a while) and the container shows `health: starting` until
+   the server answers. The log then says `Claimed the server as kdk-lab` and
+   `Set the server password`.
+2. In the game, from a PC in the house: **Server Manager → Add Server**,
+   `192.168.191.20`, port `7777`. Accept the self-signed certificate and log in
+   with the `satisfactory-admin` password.
+3. Restore the save (next section) and check the world loads.
+4. UniFi → Port Forwarding: forward WAN udp+tcp `7777` and tcp `8888` to
    `192.168.191.20`. Then mark row 7 of the [network checklist](../network.md)
    done in a PR. Friends connect to the home public address, port `7777`, with
-   the join password.
+   the `satisfactory-join` password.
+
+A fresh install later (host rebuild, `saved/` lost) claims itself again the same
+way; restore `saved/` from backup-dmz to keep the old world and settings.
 
 ## Restore a save
 
@@ -119,3 +126,6 @@ curl -k -s -X POST https://192.168.191.20:7777/api/v1 -H 'Content-Type: applicat
 | Save will not load, version error | save is from a newer or Experimental build | `STEAMBETA: "true"`, or wait for the stable update |
 | Bad save loaded | — | each start copies `saved/server` to `/opt/kdk-lab/satisfactory/backups/<date>/` (10 kept); the game keeps 5 rotating autosaves |
 | Server must go private again | — | delete the three UniFi forwards; the stack keeps running for the LAN |
+| Players get "version mismatch" after a game patch | the server updates only on container start | `sudo docker restart satisfactory` (steamcmd updates, then the game starts) |
+| Deploy fails at `pre_deploy: /mnt/appdata is not mounted` | appdata NFS down; the guard stops steamcmd filling the root disk | `findmnt /mnt/appdata`; see [[kdk-dkr-dmz-01]] storage map |
+| Pushover "satisfactory exited (code N)" on every redeploy | the game's exit code on SIGINT is not 0/137/143 | add the code to docker-event-watch's held-back list |
