@@ -12,7 +12,7 @@ vmid: kdkdkr04
 console: TrueNAS UI → Virtualization → kdkdkr04 → Console
 standards: baseline-at-build
 secrets: []
-updated: 2026-12-06
+updated: 2026-12-11
 tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
@@ -39,7 +39,7 @@ the Runs row below moved in after that.
 | Hardware | 12 vCPU / 32 GiB / 120 GB vmpool zvol · no PCI passthrough |
 | Docker pool | `10.214.0.0/16` size 24 ([[docker-ipam]]) |
 | Managed by | cloud-init (NoCloud seed ISO) at build; Komodo periphery thereafter |
-| Runs | agents (node-exporter, observability-agent) + the `offsite` and `photos` stages of `nightly-backups` (`backup-offsite`, `backup-photos`), the hourly `storage-health-dkr04` (migration B1, 2026-10-30), the nightly `insta360-flat` one-shot ([[insta360-flat]], 2026-11), and the weekly `trivy-scan-dkr04` one-shot ([[trivy-scan]], 2026-12) |
+| Runs | agents (node-exporter, observability-agent) + the `offsite` and `photos` stages of `nightly-backups` (`backup-offsite`, `backup-photos`), the hourly `storage-health-dkr04` (migration B1, 2026-10-30), the nightly `insta360-flat` one-shot ([[insta360-flat]], 2026-11), the weekly `trivy-scan-dkr04` one-shot ([[trivy-scan]], 2026-12), and the `satisfactory` game server ([[satisfactory]], 2026-12) |
 | Blast radius | Its own agents, the nightly offsite and photo backups, insta360-flat and its trivy scan (best-effort; `backup-verify` on dkr-01 still pages) |
 
 ## Access
