@@ -30,7 +30,7 @@ forward so friends outside the house can join. Players add it in the in-game
 | Ports | `7777/udp` game, `7777/tcp` HTTPS API, `8888/tcp` messaging, on `192.168.191.20` only |
 | WAN forward | UniFi: udp+tcp `7777`, tcp `8888` → `192.168.191.20` (network checklist row 7) |
 | Saves | `/opt/kdk-lab/satisfactory/saved/server/`: in the nightly `backup-dmz` copy, so saves go offsite |
-| Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~9 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk) |
+| Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~9 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk). The appdata snapshots keep the blocks each game patch replaces; if that grows, give it a child dataset with no snapshots |
 | Passwords | `kdk-cluster/satisfactory-admin` (admin), `kdk-cluster/satisfactory-join` (players); rendered into `.env` so the image claims the server itself on first start |
 | Updates | every container start runs steamcmd, so a restart updates the game |
 | Containment | runs as uid 1000, no capabilities; DOCKER-USER and the storage fence drop new connections it opens toward private networks and the DMZ segment. It can still reach the internet and this host's own published ports (Traefik 443, LDAPS 6360) |
@@ -51,7 +51,9 @@ env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-cluster --category pa
 ```
 
 Once claimed, the server ignores these variables. To change a password, change it
-in-game (Server Settings) **and** in the 1Password item.
+in-game (Server Settings) **and** in the 1Password item. Both values stay readable in
+the container's environment (`docker inspect`, Komodo's container view), which only
+root on dmz-01 and Komodo admins can open.
 
 ## First start, then open the port
 
@@ -63,7 +65,9 @@ in-game (Server Settings) **and** in the 1Password item.
    `192.168.191.20`, port `7777`. Accept the self-signed certificate and log in
    with the `satisfactory-admin` password.
 3. Restore the save (next section) and check the world loads.
-4. UniFi → Port Forwarding: forward WAN udp+tcp `7777` and tcp `8888` to
+4. Only once the log shows **both** `Claimed the server` and `Set the server
+   password` (a failed password set is only a warning upstream; set it in-game
+   then): UniFi → Port Forwarding, forward WAN udp+tcp `7777` and tcp `8888` to
    `192.168.191.20`. Then mark row 7 of the [network checklist](../network.md)
    done in a PR. Friends connect to the home public address, port `7777`, with
    the `satisfactory-join` password.
@@ -93,6 +97,10 @@ ssh kdkadmin@192.168.191.20 'sudo install -o 1000 -g 1000 -m 640 /tmp/MyFactory.
 
 Then Server Manager → Manage Saves → pick it → **Load**. If it is not listed,
 `sudo docker restart satisfactory` and look again.
+
+Copy only the world `.sav`. Never restore another server's `ServerSettings.*.sav`:
+it carries that server's admin password and claim, which would no longer match the
+1Password items.
 
 A save from the **Experimental** branch needs `STEAMBETA: "true"` in the compose
 file. A **modded** save needs the same mods on the server
