@@ -1,7 +1,7 @@
 # roborock-map
 
 Recolours Home Assistant's Roborock map (Miss Slave's `image.miss_slave_map_0`,
-the main floor since 2026-12-06; it was Mr Slave's `image.mr_slave_main_floor_2`)
+the main floor since 2026-12-06; it was Mr Slave's main-floor map image)
 into the Kodiak palette, keeps the cleaning path visible, and masks the glass
 deck-door LiDAR spill below the kitchen. Same image size
 and pixel geometry as the source (1204x1308 for Miss Slave's map), so the map

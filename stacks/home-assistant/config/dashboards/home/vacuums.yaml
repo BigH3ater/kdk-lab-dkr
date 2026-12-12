@@ -23,8 +23,8 @@
 # - sensor.miss_slave_dock_dock_error = water_empty is OK (vacuum only, the clean
 #   tank is not used).
 # - Node-RED sets cleaning mode to vacuum before every job and room button.
-# - Mr Slave keeps his HA-generated ids (vacuum.mr_slave_2, *_2 sensors): the rename
-#   is a separate PR (standard §7 exception). He is hand-run, no schedule.
+# - Mr Slave's ids have no _2 suffix since the 2026-12-11 rename (vacuum.mr_slave).
+#   He is hand-run, no schedule.
 # Button entities hide their state (secondary_info: none); every clean asks first.
 title: Vacuums
 path: vacuums
@@ -175,40 +175,40 @@ sections:
     icon: mdi:robot-vacuum-variant
     heading_style: subtitle
   - type: custom:mushroom-vacuum-card
-    entity: vacuum.mr_slave_2
+    entity: vacuum.mr_slave
     name: Mr Slave
     grid_options: {columns: 12}
   - type: custom:mushroom-entity-card
-    entity: sensor.mr_slave_battery_2
+    entity: sensor.mr_slave_battery
     name: Battery
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.mr_slave_vacuum_error_2
+    entity: sensor.mr_slave_vacuum_error
     name: Error
     icon: mdi:robot-vacuum-alert
     grid_options: {columns: 6}
   - type: custom:mushroom-template-card
-    entity: vacuum.mr_slave_2
+    entity: vacuum.mr_slave
     icon: mdi:play
     primary: Start
     tap_action:
       action: perform-action
       perform_action: vacuum.start
       target:
-        entity_id: vacuum.mr_slave_2
+        entity_id: vacuum.mr_slave
       confirmation:
         text: "Start Mr Slave now? He has no schedule; this starts a full clean."
     hold_action: {action: more-info}
     grid_options: {columns: 6}
   - type: custom:mushroom-template-card
-    entity: vacuum.mr_slave_2
+    entity: vacuum.mr_slave
     icon: mdi:home-import-outline
     primary: Dock
     tap_action:
       action: perform-action
       perform_action: vacuum.return_to_base
       target:
-        entity_id: vacuum.mr_slave_2
+        entity_id: vacuum.mr_slave
     hold_action: {action: more-info}
     grid_options: {columns: 6}
 
@@ -216,8 +216,7 @@ sections:
 # Node-RED sets vacuum mode), hold = more-info (exact time in attribute `at`).
 # "N d ago" counts calendar days from when that room's stage of the daily run FINISHED. Icon amber
 # after 2 days, grey before the first stamp. The Living Room includes the front door
-# entry. Keys are the helper keys (garage_entrance, master_bedroom_closet, bathroom_1
-# stay as they are). ---
+# entry. Keys are the helper keys = the HA area ids (2026-12-11 rename). ---
 - type: grid
   column_span: 1
   cards:
@@ -229,10 +228,10 @@ sections:
     grid_options: {columns: 12}
     content: |-
       {%- set rooms = [
-        ('Laundry Room', 'laundry_room'), ('Garage Entry', 'garage_entrance'), ('Half Bath', 'half_bath'),
+        ('Laundry Room', 'laundry_room'), ('Garage Entry', 'garage'), ('Half Bath', 'half_bath'),
         ('Kitchen', 'kitchen'), ('Living Room', 'living_room'), ('Hallway', 'hallway'),
-        ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_bedroom_closet'), ('Master Bathroom', 'master_bathroom'),
-        ('Full Bath', 'bathroom_1'), ("Rachel's Office", 'rachels_office')] -%}
+        ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_closet'), ('Master Bathroom', 'master_bathroom'),
+        ('Full Bath', 'full_bath'), ("Rachel's Office", 'rachels_office')] -%}
       {%- set ns = namespace(old=[], never=[]) -%}
       {%- for name, key in rooms -%}
       {%- set ts = state_attr('input_datetime.rr_last_clean_' ~ key, 'timestamp') | float(0) -%}
@@ -268,7 +267,7 @@ sections:
         text: "Send Miss Slave to clean Laundry Room now?"
     hold_action: {action: more-info}
   - type: custom:mushroom-template-card
-    entity: sensor.rr_room_garage_entrance_cleaned
+    entity: sensor.rr_room_garage_cleaned
     primary: "Garage Entry"
     icon: mdi:garage-variant
     color: >-
@@ -283,7 +282,7 @@ sections:
       action: perform-action
       perform_action: input_button.press
       target:
-        entity_id: input_button.rr_clean_garage_entrance
+        entity_id: input_button.rr_clean_garage
       confirmation:
         text: "Send Miss Slave to clean Garage Entry now?"
     hold_action: {action: more-info}
@@ -388,7 +387,7 @@ sections:
         text: "Send Miss Slave to clean Master Bedroom now?"
     hold_action: {action: more-info}
   - type: custom:mushroom-template-card
-    entity: sensor.rr_room_master_bedroom_closet_cleaned
+    entity: sensor.rr_room_master_closet_cleaned
     primary: "Master Closet"
     icon: mdi:hanger
     color: >-
@@ -403,7 +402,7 @@ sections:
       action: perform-action
       perform_action: input_button.press
       target:
-        entity_id: input_button.rr_clean_master_bedroom_closet
+        entity_id: input_button.rr_clean_master_closet
       confirmation:
         text: "Send Miss Slave to clean Master Closet now?"
     hold_action: {action: more-info}
@@ -428,7 +427,7 @@ sections:
         text: "Send Miss Slave to clean Master Bathroom now?"
     hold_action: {action: more-info}
   - type: custom:mushroom-template-card
-    entity: sensor.rr_room_bathroom_1_cleaned
+    entity: sensor.rr_room_full_bath_cleaned
     primary: "Full Bath"
     icon: mdi:shower
     color: >-
@@ -443,7 +442,7 @@ sections:
       action: perform-action
       perform_action: input_button.press
       target:
-        entity_id: input_button.rr_clean_bathroom_1
+        entity_id: input_button.rr_clean_full_bath
       confirmation:
         text: "Send Miss Slave to clean Full Bath now?"
     hold_action: {action: more-info}
@@ -503,7 +502,7 @@ sections:
       {%- if de not in ['ok', 'water_empty', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
       <ha-alert alert-type="error" title="Dock error">{{ de | replace('_', ' ') | capitalize }}.</ha-alert>
       {%- endif %}
-      {%- set mr = states('sensor.mr_slave_vacuum_error_2') %}
+      {%- set mr = states('sensor.mr_slave_vacuum_error') %}
       {%- if mr not in ['none', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}
       <ha-alert alert-type="error" title="Mr Slave has an error">{{ mr | replace('_', ' ') | capitalize }}.</ha-alert>
       {%- endif %}
@@ -533,7 +532,7 @@ sections:
       entity_id:
       - sensor.miss_slave_vacuum_error
       - sensor.miss_slave_dock_dock_error
-      - sensor.mr_slave_vacuum_error_2
+      - sensor.mr_slave_vacuum_error
       - automation.roborock_stuck_or_error_alert
       - automation.roborock_dock_error_alert
       - automation.roborock_off_the_charger_alert

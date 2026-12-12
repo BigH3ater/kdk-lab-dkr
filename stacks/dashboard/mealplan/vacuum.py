@@ -80,9 +80,12 @@ def _consumable_name(eid: str, s: dict) -> str:
 
 
 def summary(states: dict[str, dict], now: datetime.datetime, tz: ZoneInfo) -> dict:
-    """{rooms_total, rooms_today, next_run: datetime|None, alerts: [str]}."""
+    """{rooms_total, rooms_today, rooms_unavailable, next_run: datetime|None, alerts: [str]}."""
     today = now.date()
-    rooms = [s for eid, s in states.items() if ROOM_RE.match(eid)]
+    # HA keeps a `restored: true` placeholder for a room sensor whose YAML is gone (an old
+    # id after a rename, until its registry entry is removed): not a room.
+    room_ids = [eid for eid in states if ROOM_RE.match(eid)]
+    rooms = [states[eid] for eid in room_ids if not (states[eid].get("attributes") or {}).get("restored")]
     today_n = sum(1 for s in rooms if _cleaned_on(s, tz, today.year) == today)
     alerts = []
     err = states.get(ERROR)
@@ -98,6 +101,8 @@ def summary(states: dict[str, dict], now: datetime.datetime, tz: ZoneInfo) -> di
             if left < 0:
                 alerts.append(f"{_consumable_name(eid, states[eid])} due")
     return {"rooms_total": len(rooms), "rooms_today": today_n,
+            # room sensors exist but HA only restored them (e.g. mid-rename): say so, don't go blank
+            "rooms_unavailable": bool(room_ids) and not rooms,
             "next_run": _next_run(states.get(NEXT_RUN)), "alerts": alerts}
 
 
@@ -123,6 +128,8 @@ def line_parts(v: dict, today: datetime.date) -> tuple[str, list[str]]:
             bits.append("no rooms cleaned today")
         else:
             bits.append(f"{n} of {tot} rooms cleaned today")
+    elif v.get("rooms_unavailable"):
+        bits.append("room data unavailable")
     nxt = fmt_next(v["next_run"], today)
     if nxt:
         bits.append(f"next run {nxt}")

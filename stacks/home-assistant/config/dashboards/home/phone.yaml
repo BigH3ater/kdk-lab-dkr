@@ -411,10 +411,10 @@ sections:
     - type: markdown
       content: |-
         {%- set rooms = [
-          ('Laundry Room', 'laundry_room'), ('Garage Entry', 'garage_entrance'), ('Half Bath', 'half_bath'),
+          ('Laundry Room', 'laundry_room'), ('Garage Entry', 'garage'), ('Half Bath', 'half_bath'),
           ('Kitchen', 'kitchen'), ('Living Room', 'living_room'), ('Hallway', 'hallway'),
-          ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_bedroom_closet'), ('Master Bathroom', 'master_bathroom'),
-          ('Full Bath', 'bathroom_1'), ("Rachel's Office", 'rachels_office')] -%}
+          ('Master Bedroom', 'master_bedroom'), ('Master Closet', 'master_closet'), ('Master Bathroom', 'master_bathroom'),
+          ('Full Bath', 'full_bath'), ("Rachel's Office", 'rachels_office')] -%}
         {%- set ns = namespace(old=[], never=[]) -%}
         {%- for name, key in rooms -%}
         {%- set ts = state_attr('input_datetime.rr_last_clean_' ~ key, 'timestamp') | float(0) -%}

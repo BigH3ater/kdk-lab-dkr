@@ -1,0 +1,219 @@
+{
+ "description": "Vacuum rename (owner decisions 2026-12-11): Mr Slave drops HA's _2 suffix and the devices lose the dot; three rr_* room keys follow the area ids (garage_entrance -> garage, master_bedroom_closet -> master_closet, bathroom_1 -> full_bath). Registry renames run through `apply`; the YAML helpers change id on deploy and are handled by `helpers save/restore/cleanup`.",
+ "note_statistics": "Registry renames move the recorder history. Long-term statistics move too, unless the target id already has statistics: then the recorder keeps them on the old id ('Cannot rename statistic_id ... already in use'). `plan` refuses such a target. Live 2026-12-11: sensor.mr_slave_total_cleaning_count (state_class total_increasing) holds stale statistics from the older pairing; clear them before `apply`. No other target has statistics.",
+ "protected_override": {
+  "id_prefixes": [
+   "mr_slave"
+  ],
+  "platforms": [
+   "roborock"
+  ]
+ },
+ "devices": [
+  {
+   "device_id": "fbe7a5092b911b9e11fa4e876c8e2e93",
+   "was": "Mr. Slave",
+   "name_by_user": "Mr Slave"
+  },
+  {
+   "device_id": "58447ec70aef3e31109905a4de2f5e06",
+   "was": "Mr. Slave Dock",
+   "name_by_user": "Mr Slave Dock"
+  }
+ ],
+ "entities": [
+  {
+   "entity_id": "binary_sensor.mr_slave_charging_2",
+   "new_entity_id": "binary_sensor.mr_slave_charging"
+  },
+  {
+   "entity_id": "binary_sensor.mr_slave_cleaning_2",
+   "new_entity_id": "binary_sensor.mr_slave_cleaning"
+  },
+  {
+   "entity_id": "binary_sensor.mr_slave_mop_attached_2",
+   "new_entity_id": "binary_sensor.mr_slave_mop_attached"
+  },
+  {
+   "entity_id": "binary_sensor.mr_slave_water_box_attached_2",
+   "new_entity_id": "binary_sensor.mr_slave_water_box_attached"
+  },
+  {
+   "entity_id": "binary_sensor.mr_slave_water_shortage_2",
+   "new_entity_id": "binary_sensor.mr_slave_water_shortage"
+  },
+  {
+   "entity_id": "button.mr_slave_reset_air_filter_consumable_2",
+   "new_entity_id": "button.mr_slave_reset_air_filter_consumable"
+  },
+  {
+   "entity_id": "button.mr_slave_reset_main_brush_consumable_2",
+   "new_entity_id": "button.mr_slave_reset_main_brush_consumable"
+  },
+  {
+   "entity_id": "button.mr_slave_reset_sensor_consumable_2",
+   "new_entity_id": "button.mr_slave_reset_sensor_consumable"
+  },
+  {
+   "entity_id": "button.mr_slave_reset_side_brush_consumable_2",
+   "new_entity_id": "button.mr_slave_reset_side_brush_consumable"
+  },
+  {
+   "entity_id": "image.mr_slave_main_floor_2",
+   "new_entity_id": "image.mr_slave_main_floor"
+  },
+  {
+   "entity_id": "number.mr_slave_volume_2",
+   "new_entity_id": "number.mr_slave_volume"
+  },
+  {
+   "entity_id": "select.mr_slave_dock_empty_mode_2",
+   "new_entity_id": "select.mr_slave_dock_empty_mode"
+  },
+  {
+   "entity_id": "select.mr_slave_mop_intensity_2",
+   "new_entity_id": "select.mr_slave_mop_intensity"
+  },
+  {
+   "entity_id": "select.mr_slave_mop_mode_2",
+   "new_entity_id": "select.mr_slave_mop_mode"
+  },
+  {
+   "entity_id": "select.mr_slave_selected_map_2",
+   "new_entity_id": "select.mr_slave_selected_map"
+  },
+  {
+   "entity_id": "sensor.mr_slave_battery_2",
+   "new_entity_id": "sensor.mr_slave_battery"
+  },
+  {
+   "entity_id": "sensor.mr_slave_cleaning_area_2",
+   "new_entity_id": "sensor.mr_slave_cleaning_area"
+  },
+  {
+   "entity_id": "sensor.mr_slave_cleaning_progress_2",
+   "new_entity_id": "sensor.mr_slave_cleaning_progress"
+  },
+  {
+   "entity_id": "sensor.mr_slave_cleaning_time_2",
+   "new_entity_id": "sensor.mr_slave_cleaning_time"
+  },
+  {
+   "entity_id": "sensor.mr_slave_current_room_2",
+   "new_entity_id": "sensor.mr_slave_current_room"
+  },
+  {
+   "entity_id": "sensor.mr_slave_filter_time_left_2",
+   "new_entity_id": "sensor.mr_slave_filter_time_left"
+  },
+  {
+   "entity_id": "sensor.mr_slave_last_clean_begin_2",
+   "new_entity_id": "sensor.mr_slave_last_clean_begin"
+  },
+  {
+   "entity_id": "sensor.mr_slave_last_clean_end_2",
+   "new_entity_id": "sensor.mr_slave_last_clean_end"
+  },
+  {
+   "entity_id": "sensor.mr_slave_main_brush_time_left_2",
+   "new_entity_id": "sensor.mr_slave_main_brush_time_left"
+  },
+  {
+   "entity_id": "sensor.mr_slave_sensor_time_left_2",
+   "new_entity_id": "sensor.mr_slave_sensor_time_left"
+  },
+  {
+   "entity_id": "sensor.mr_slave_side_brush_time_left_2",
+   "new_entity_id": "sensor.mr_slave_side_brush_time_left"
+  },
+  {
+   "entity_id": "sensor.mr_slave_status_2",
+   "new_entity_id": "sensor.mr_slave_status"
+  },
+  {
+   "entity_id": "sensor.mr_slave_total_cleaning_area_2",
+   "new_entity_id": "sensor.mr_slave_total_cleaning_area"
+  },
+  {
+   "entity_id": "sensor.mr_slave_total_cleaning_count_2",
+   "new_entity_id": "sensor.mr_slave_total_cleaning_count"
+  },
+  {
+   "entity_id": "sensor.mr_slave_total_cleaning_time_2",
+   "new_entity_id": "sensor.mr_slave_total_cleaning_time"
+  },
+  {
+   "entity_id": "sensor.mr_slave_vacuum_error_2",
+   "new_entity_id": "sensor.mr_slave_vacuum_error"
+  },
+  {
+   "entity_id": "switch.mr_slave_do_not_disturb_2",
+   "new_entity_id": "switch.mr_slave_do_not_disturb"
+  },
+  {
+   "entity_id": "switch.mr_slave_off_peak_charging_2",
+   "new_entity_id": "switch.mr_slave_off_peak_charging"
+  },
+  {
+   "entity_id": "time.mr_slave_do_not_disturb_begin_2",
+   "new_entity_id": "time.mr_slave_do_not_disturb_begin"
+  },
+  {
+   "entity_id": "time.mr_slave_do_not_disturb_end_2",
+   "new_entity_id": "time.mr_slave_do_not_disturb_end"
+  },
+  {
+   "entity_id": "time.mr_slave_off_peak_end_2",
+   "new_entity_id": "time.mr_slave_off_peak_end"
+  },
+  {
+   "entity_id": "time.mr_slave_off_peak_start_2",
+   "new_entity_id": "time.mr_slave_off_peak_start"
+  },
+  {
+   "entity_id": "vacuum.mr_slave_2",
+   "new_entity_id": "vacuum.mr_slave"
+  }
+ ],
+ "yaml_renames": [
+  {
+   "old": "input_datetime.rr_last_clean_garage_entrance",
+   "new": "input_datetime.rr_last_clean_garage",
+   "carry": "datetime"
+  },
+  {
+   "old": "input_button.rr_clean_garage_entrance",
+   "new": "input_button.rr_clean_garage"
+  },
+  {
+   "old": "sensor.rr_room_garage_entrance_cleaned",
+   "new": "sensor.rr_room_garage_cleaned"
+  },
+  {
+   "old": "input_datetime.rr_last_clean_master_bedroom_closet",
+   "new": "input_datetime.rr_last_clean_master_closet",
+   "carry": "datetime"
+  },
+  {
+   "old": "input_button.rr_clean_master_bedroom_closet",
+   "new": "input_button.rr_clean_master_closet"
+  },
+  {
+   "old": "sensor.rr_room_master_bedroom_closet_cleaned",
+   "new": "sensor.rr_room_master_closet_cleaned"
+  },
+  {
+   "old": "input_datetime.rr_last_clean_bathroom_1",
+   "new": "input_datetime.rr_last_clean_full_bath",
+   "carry": "datetime"
+  },
+  {
+   "old": "input_button.rr_clean_bathroom_1",
+   "new": "input_button.rr_clean_full_bath"
+  },
+  {
+   "old": "sensor.rr_room_bathroom_1_cleaned",
+   "new": "sensor.rr_room_full_bath_cleaned"
+  }
+ ]
+}

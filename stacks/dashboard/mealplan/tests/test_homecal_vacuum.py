@@ -172,12 +172,32 @@ def test_vacuum_error_and_room_from_state_when_no_at():
     assert v["rooms_today"] == 1 and v["alerts"] == ["Clear the main brush"] and v["next_run"] is None
 
 
+def test_vacuum_orphaned_room_sensor_is_not_counted():
+    """2026-12-11 rename: until `helpers cleanup` removes it, an old room sensor shows up
+    as HA's restored placeholder (unavailable, restored: true); it is not a 12th room."""
+    st = {"sensor.rr_room_kitchen_cleaned": {"state": "2026-11-09T19:32:13+00:00", "attributes": {}},
+          "sensor.rr_room_bathroom_x_cleaned": {"state": "unavailable", "attributes": {"restored": True}}}
+    v = vacuum.summary(st, NOW, TZ)
+    assert v["rooms_total"] == 1 and v["rooms_today"] == 1
+
+
+def test_vacuum_only_restored_room_sensors_still_show_a_line():
+    st = {"sensor.rr_room_bathroom_x_cleaned": {"state": "unavailable", "attributes": {"restored": True}},
+          "input_datetime.rr_next_run": {"state": "2026-11-11 10:00:00", "attributes": {}}}
+    v = vacuum.summary(st, NOW, TZ)
+    assert v["rooms_total"] == 0 and v["rooms_unavailable"]
+    assert vacuum.line_parts(v, MON) == ("room data unavailable · next run Wed 10 AM", [])
+    # no room sensors at all: nothing about rooms, as before
+    v = vacuum.summary({}, NOW, TZ)
+    assert not v["rooms_unavailable"] and vacuum.line_parts(v, MON) == ("", [])
+
+
 def test_vacuum_entity_filter():
     assert vacuum.wanted("sensor.rr_room_hallway_cleaned")
     assert vacuum.wanted("sensor.miss_slave_filter_time_left")
     assert not vacuum.wanted("sensor.miss_slave_battery")
     # Mr Slave no longer cleans the main floor; the water sensors are not read
-    assert not vacuum.wanted("sensor.mr_slave_filter_time_left_2")
+    assert not vacuum.wanted("sensor.mr_slave_filter_time_left")
     assert not vacuum.wanted("binary_sensor.miss_slave_water_shortage")
     assert not vacuum.wanted("sensor.miss_slave_dock_dock_error")
     assert not vacuum.wanted("light.kitchen")

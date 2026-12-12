@@ -112,7 +112,7 @@ def test_simulate_refuses_duplicate_names():
 
 def test_protected_ids_refused():
     plan = mini_plan()
-    plan["entities"].append({"entity_id": "vacuum.mr_slave_2", "new_entity_id": "vacuum.hallway_vacuum"})
+    plan["entities"].append({"entity_id": "vacuum.mr_slave", "new_entity_id": "vacuum.hallway_vacuum"})
     _, errs = hr.build_ops(plan, mini_snap())
     assert any("protected" in e for e in errs)
 
