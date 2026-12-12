@@ -10,14 +10,23 @@ straight after every deploy, with the admin password on stdin (op inject from
     op inject -i admin.tpl | docker exec -i nexroll python3 /tools/ensure-admin.py
 
 - no account yet: register `admin` from 127.0.0.1 with the password on stdin
-- accounts exist: register nothing
-Either way it then requires auth_enabled = true and exits 1 otherwise, so the
-deploy fails (and Komodo alerts) while NeXroll's login is off. The password is
-never printed. Stdlib only.
+- accounts exist: register nothing, but prove the existing admin is ours
+Then, either way, it requires (exit 1 otherwise):
+  - /auth/status: auth_enabled true and allow_registration false
+  - users table (nexroll.db opened read-only): the admin-role users are exactly
+    {admin}, and admin's `user_registered` audit row came from 127.0.0.1 (this
+    script). A container that raced post_deploy to /auth/register fails this.
+It never logs in to check the password: NeXroll locks an account after failed
+logins, so a 1Password/NeXroll mismatch would lock the admin out.
+
+A failure fails the Komodo deploy (the Update shows it red). Nothing alerts on a
+failed deploy today, so check the Update after each deploy (docs/services/nexroll.md).
+The password is never printed. Stdlib only.
 """
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import time
 import urllib.error
@@ -25,6 +34,7 @@ import urllib.request
 
 BASE = "http://127.0.0.1:9393"
 USERNAME = "admin"
+DB = "file:/data/nexroll.db?mode=ro"
 
 
 def call(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
@@ -69,13 +79,42 @@ def main() -> int:
     else:
         print("ensure-admin: an account already exists, nothing registered")
 
+    problems = []
     if not status.get("auth_enabled"):
-        print("ensure-admin: FAIL NeXroll login is OFF (turn it back on in NeXroll's settings); every proxy-dmz "
-              "container can change NeXroll until it is back on", file=sys.stderr)
+        problems.append("NeXroll login is OFF (turn it back on in NeXroll's settings); every "
+                        "proxy-dmz container can change NeXroll until it is back on")
+    if status.get("allow_registration"):
+        problems.append("open registration is ON: anyone reaching nexroll:9393 can make an account")
+    problems += check_accounts()
+    if problems:
+        for p in problems:
+            print(f"ensure-admin: FAIL {p}", file=sys.stderr)
         return 1
-    print("ensure-admin: ok, auth_enabled=true")
+    print("ensure-admin: ok, auth_enabled=true, registration closed, sole admin 'admin' registered from 127.0.0.1")
     return 0
 
+
+def check_accounts() -> list[str]:
+    """Admin-role users are exactly {admin}, and admin was registered from 127.0.0.1."""
+    try:
+        con = sqlite3.connect(DB, uri=True, timeout=10)
+        try:
+            admins = {r[0] for r in con.execute("SELECT username FROM users WHERE role = 'admin'")}
+            origins = [r[0] for r in con.execute(
+                "SELECT ip_address FROM auth_audit_logs WHERE event_type = 'user_registered' "
+                "AND username = ? ORDER BY id", (USERNAME,))]
+        finally:
+            con.close()
+    except sqlite3.Error as err:
+        return [f"cannot read /data/nexroll.db read-only: {err}"]
+    problems = []
+    if admins != {USERNAME}:
+        problems.append(f"admin-role accounts are {sorted(admins)}, expected ['{USERNAME}'] "
+                        "(an account this script did not create may hold admin)")
+    if not origins or any(ip != "127.0.0.1" for ip in origins):
+        problems.append(f"'{USERNAME}' was registered from {origins or 'nowhere on record'}, "
+                        "not 127.0.0.1 (this script)")
+    return problems
 
 if __name__ == "__main__":
     sys.exit(main())

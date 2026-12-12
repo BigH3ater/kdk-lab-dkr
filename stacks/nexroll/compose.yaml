@@ -17,7 +17,8 @@
 # (the first account registered becomes admin and switches it on), because
 # every container on proxy-dmz can reach nexroll:9393 directly. Komodo's
 # post_deploy registers that admin from 1Password right after each deploy and
-# fails the deploy while login is off (tools/ensure-admin.py).
+# fails the deploy unless it is the only admin and login is on
+# (tools/ensure-admin.py).
 name: nexroll
 
 x-hardened: &hardened

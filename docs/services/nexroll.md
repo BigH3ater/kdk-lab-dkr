@@ -101,11 +101,15 @@ once, with sound, then the movie. The Jellyfin log shows `Injecting 1 intro(s)`
 for that play; the DMZ Traefik access log shows no request for
 `nexroll.kmkdp.com` from the Apple TV.
 
-NeXroll's own login is on and its admin exists (Komodo post_deploy runs
-`tools/ensure-admin.py` after every deploy and fails the deploy otherwise):
+NeXroll's own login is on, registration is closed and the only admin is the
+one post_deploy registered. Komodo post_deploy runs `tools/ensure-admin.py`
+after every deploy and fails the deploy otherwise, but **nothing alerts on a
+failed deploy**: after each deploy, open Komodo > Stacks > nexroll > Updates,
+open the latest Deploy and check that post_deploy printed
+`ensure-admin: ok, auth_enabled=true, registration closed, sole admin 'admin' registered from 127.0.0.1`.
 
 ```bash
-ssh kdkadmin@192.168.191.20 'sudo docker exec nexroll curl -s http://127.0.0.1:9393/auth/status'   # "auth_enabled":true, "users_exist":true
+ssh kdkadmin@192.168.191.20 'sudo docker exec nexroll curl -s http://127.0.0.1:9393/auth/status'   # "auth_enabled":true, "users_exist":true, "allow_registration":false
 # who registered the admin, and from where (expect 127.0.0.1 = ensure-admin inside the container)
 ssh kdkadmin@192.168.191.20 'sudo docker exec nexroll python3 -c "import sqlite3; c=sqlite3.connect(\"file:/data/nexroll.db?mode=ro\", uri=True); print(c.execute(\"select timestamp, event_type, username, ip_address from auth_audit_logs where event_type=\x27user_registered\x27\").fetchall())"'
 ```
@@ -120,6 +124,8 @@ ssh kdkadmin@192.168.191.20 'sudo docker exec nexroll python3 -c "import sqlite3
 | `Invalid or expired API key` (401) | the key in the plugin was deleted in NeXroll | make a new read key (Secret Rotation) |
 | Pre-roll plays before episodes | plugin **Enable for Episodes** on | untick it in the plugin settings |
 | Two pre-rolls, or an old clip | Local Intros plugin still enabled with clips | Dashboard > Plugins: Local Intros disabled |
+| Deploy failed: `ensure-admin: FAIL ... not 127.0.0.1` or `admin-role accounts are [...]` | something on `proxy-dmz` registered before post_deploy and holds admin; treat NeXroll's data as untrusted | stop the stack, move `/opt/kdk-lab/nexroll/data/nexroll.db` aside (keep it to see who registered), deploy again: post_deploy registers `admin` on the empty DB |
+| Deploy failed: `ensure-admin: FAIL open registration is ON` or `login is OFF` | changed in NeXroll's settings | turn registration off / login on in NeXroll, then deploy again; the audit one-liner above shows any accounts made meanwhile |
 | Pre-roll silent on the Apple TV | audio track starts at a negative time | `make-preroll.sh --check <file>`; every stream must say `start_time=0.000000` |
 | Pre-roll transcodes (Jellyfin dashboard shows a transcode) | clip outside the target spec | re-render to the spec below |
 | No pre-roll in Jellyfin web | Cinema mode off for that user (web Settings > Playback), or the movie was resumed (intros play only from the start) | start from the beginning with Cinema mode on |
@@ -155,7 +161,14 @@ login on, and `/auth/register` is open until then. Komodo's post_deploy closes
 that window a few seconds after the container starts: it pipes the
 `kdk-cluster/nexroll-admin` password from `op inject -i admin.tpl` into
 `docker exec -i nexroll python3 /tools/ensure-admin.py`, which registers `admin`
-from 127.0.0.1 if no account exists, and fails the deploy whenever login is off.
+from 127.0.0.1 if no account exists. On every deploy it then reads
+`nexroll.db` read-only and fails the deploy unless login is on, open
+registration is off, the admin-role accounts are exactly `admin`, and `admin`'s
+registration came from 127.0.0.1. Something that raced post_deploy to
+`/auth/register` fails that check. It never logs in to test the password
+(NeXroll locks an account after 5 failed logins). A failed deploy shows only in
+Komodo's Update: no alert fires (follow-up: a failed-deploy alert, as a Komodo
+alerter or a Loki rule on the Komodo logs).
 The admin item lives in kdk-cluster (not kdk-ops like other UI logins) because
 the host's op (1Password Connect) only reads kdk-cluster. What stays open on `proxy-dmz` even with login on: `/plugin/*`
 (the intro list with signed links, the connected-plugin list) and `/health`.

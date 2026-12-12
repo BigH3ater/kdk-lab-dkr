@@ -403,8 +403,10 @@ webhook_enabled = true
 # post_deploy closes NeXroll's first-registration window: until an account exists,
 # /auth/register is open to every container on proxy-dmz and the first one becomes
 # admin. tools/ensure-admin.py (inside the container, so from 127.0.0.1) registers
-# `admin` with the password op inject renders to stdout (never argv or a file), and
-# fails the deploy whenever NeXroll's login is off.
+# `admin` with the password op inject renders to stdout (never argv or a file). It
+# fails the deploy unless login is on, registration is closed and the only admin is
+# that `admin`, registered from 127.0.0.1. Nothing alerts on a failed deploy: check
+# the Update (docs/services/nexroll.md, Verify).
 [[stack]]
 tags = ["kdk-lab"]
 name = "nexroll"
