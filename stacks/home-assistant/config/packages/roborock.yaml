@@ -9,8 +9,8 @@
 # rr_stuck_alert still pages for both robots, and rr_force_vacuum_only keeps
 # both robots on vacuum only (no mop mode, mop intensity off; Miss Slave's
 # fan / route are left to Node-RED's per-room carpet profile, 2026-12-07). The input_button / input_datetime
-# ids keep their old room keys (rr_clean_bathroom_1 = Full Bath, ...): only the
-# friendly names follow the HA areas. Segment ids are on Miss Slave's map.
+# room keys are the HA area ids (2026-12-11 rename: garage, master_closet,
+# full_bath); the rr_ prefix stays. Segment ids are on Miss Slave's map.
 #
 # Maintenance chores moved to Vikunja (tasks.kmkdp.com project 6 "Robot Vacuum",
 # 2026-09-21): the old rr_maint_* input_booleans + their Node-RED timers are gone.
@@ -20,15 +20,15 @@
 input_button:
   # --- per-room clean (Miss Slave's segment ids; run order of the daily clean) ---
   rr_clean_laundry_room:          { name: "Clean Laundry Room", icon: mdi:robot-vacuum }              # seg 12 (dock)
-  rr_clean_garage_entrance:       { name: "Clean Garage Entry", icon: mdi:robot-vacuum }              # seg 10
+  rr_clean_garage:                { name: "Clean Garage Entry", icon: mdi:robot-vacuum }              # seg 10
   rr_clean_half_bath:             { name: "Clean Half Bath", icon: mdi:robot-vacuum }                 # seg 11
   rr_clean_kitchen:               { name: "Clean Kitchen", icon: mdi:robot-vacuum }                   # seg 3
   rr_clean_living_room:           { name: "Clean Living Room", icon: mdi:robot-vacuum }               # seg 7 (includes the front door entry)
   rr_clean_hallway:               { name: "Clean Hallway", icon: mdi:robot-vacuum }                   # seg 5
   rr_clean_master_bedroom:        { name: "Clean Master Bedroom", icon: mdi:robot-vacuum }            # seg 4
-  rr_clean_master_bedroom_closet: { name: "Clean Master Closet", icon: mdi:robot-vacuum }             # seg 2
+  rr_clean_master_closet:         { name: "Clean Master Closet", icon: mdi:robot-vacuum }             # seg 2
   rr_clean_master_bathroom:       { name: "Clean Master Bathroom", icon: mdi:robot-vacuum }           # seg 1
-  rr_clean_bathroom_1:            { name: "Clean Full Bath", icon: mdi:robot-vacuum }                 # seg 9
+  rr_clean_full_bath:             { name: "Clean Full Bath", icon: mdi:robot-vacuum }                 # seg 9
   rr_clean_rachels_office:        { name: "Clean Rachel's Office", icon: mdi:robot-vacuum }           # seg 8
   # --- routines ---
   rr_daily_clean:    { name: "Roborock Daily Clean", icon: mdi:broom }
@@ -40,15 +40,15 @@ input_datetime:
   # room (it is the sole dispatcher; the vacuum's own current-room sensor uses the
   # stale internal room names and is not trustworthy)
   rr_last_clean_laundry_room:          { name: "Last Clean Laundry Room", has_date: true, has_time: true }
-  rr_last_clean_garage_entrance:       { name: "Last Clean Garage Entry", has_date: true, has_time: true }
+  rr_last_clean_garage:                { name: "Last Clean Garage Entry", has_date: true, has_time: true }
   rr_last_clean_half_bath:             { name: "Last Clean Half Bath", has_date: true, has_time: true }
   rr_last_clean_kitchen:               { name: "Last Clean Kitchen", has_date: true, has_time: true }
   rr_last_clean_living_room:           { name: "Last Clean Living Room", has_date: true, has_time: true }
   rr_last_clean_hallway:               { name: "Last Clean Hallway", has_date: true, has_time: true }
   rr_last_clean_master_bedroom:        { name: "Last Clean Master Bedroom", has_date: true, has_time: true }
-  rr_last_clean_master_bedroom_closet: { name: "Last Clean Master Closet", has_date: true, has_time: true }
+  rr_last_clean_master_closet:         { name: "Last Clean Master Closet", has_date: true, has_time: true }
   rr_last_clean_master_bathroom:       { name: "Last Clean Master Bathroom", has_date: true, has_time: true }
-  rr_last_clean_bathroom_1:            { name: "Last Clean Full Bath", has_date: true, has_time: true }
+  rr_last_clean_full_bath:             { name: "Last Clean Full Bath", has_date: true, has_time: true }
   rr_last_clean_rachels_office:        { name: "Last Clean Rachel's Office", has_date: true, has_time: true }
 
 # Daily-run progress, written by the Node-RED run tracker (input_text restores
@@ -141,14 +141,14 @@ template:
         state: "{{ (state_attr('input_datetime.rr_last_clean_master_bedroom', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
           at: "{{ state_attr('input_datetime.rr_last_clean_master_bedroom', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
-      - name: rr_room_master_bedroom_closet_cleaned
-        unique_id: rr_room_master_bedroom_closet_cleaned
+      - name: rr_room_master_closet_cleaned
+        unique_id: rr_room_master_closet_cleaned
         device_class: timestamp
         icon: mdi:hanger
-        availability: "{{ state_attr('input_datetime.rr_last_clean_master_bedroom_closet', 'timestamp') | float(0) > 946684800 }}"
-        state: "{{ (state_attr('input_datetime.rr_last_clean_master_bedroom_closet', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
+        availability: "{{ state_attr('input_datetime.rr_last_clean_master_closet', 'timestamp') | float(0) > 946684800 }}"
+        state: "{{ (state_attr('input_datetime.rr_last_clean_master_closet', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
-          at: "{{ state_attr('input_datetime.rr_last_clean_master_bedroom_closet', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
+          at: "{{ state_attr('input_datetime.rr_last_clean_master_closet', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
       - name: rr_room_master_bathroom_cleaned
         unique_id: rr_room_master_bathroom_cleaned
         device_class: timestamp
@@ -157,14 +157,14 @@ template:
         state: "{{ (state_attr('input_datetime.rr_last_clean_master_bathroom', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
           at: "{{ state_attr('input_datetime.rr_last_clean_master_bathroom', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
-      - name: rr_room_bathroom_1_cleaned
-        unique_id: rr_room_bathroom_1_cleaned
+      - name: rr_room_full_bath_cleaned
+        unique_id: rr_room_full_bath_cleaned
         device_class: timestamp
         icon: mdi:shower
-        availability: "{{ state_attr('input_datetime.rr_last_clean_bathroom_1', 'timestamp') | float(0) > 946684800 }}"
-        state: "{{ (state_attr('input_datetime.rr_last_clean_bathroom_1', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
+        availability: "{{ state_attr('input_datetime.rr_last_clean_full_bath', 'timestamp') | float(0) > 946684800 }}"
+        state: "{{ (state_attr('input_datetime.rr_last_clean_full_bath', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
-          at: "{{ state_attr('input_datetime.rr_last_clean_bathroom_1', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
+          at: "{{ state_attr('input_datetime.rr_last_clean_full_bath', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
       - name: rr_room_rachels_office_cleaned
         unique_id: rr_room_rachels_office_cleaned
         device_class: timestamp
@@ -213,14 +213,14 @@ template:
         state: "{{ (state_attr('input_datetime.rr_last_clean_laundry_room', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
           at: "{{ state_attr('input_datetime.rr_last_clean_laundry_room', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
-      - name: rr_room_garage_entrance_cleaned
-        unique_id: rr_room_garage_entrance_cleaned
+      - name: rr_room_garage_cleaned
+        unique_id: rr_room_garage_cleaned
         device_class: timestamp
         icon: mdi:garage-variant
-        availability: "{{ state_attr('input_datetime.rr_last_clean_garage_entrance', 'timestamp') | float(0) > 946684800 }}"
-        state: "{{ (state_attr('input_datetime.rr_last_clean_garage_entrance', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
+        availability: "{{ state_attr('input_datetime.rr_last_clean_garage', 'timestamp') | float(0) > 946684800 }}"
+        state: "{{ (state_attr('input_datetime.rr_last_clean_garage', 'timestamp') | float(0) | as_datetime | as_local).isoformat() }}"
         attributes:
-          at: "{{ state_attr('input_datetime.rr_last_clean_garage_entrance', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
+          at: "{{ state_attr('input_datetime.rr_last_clean_garage', 'timestamp') | float(0) | timestamp_custom('%a %b %-d %H:%M') }}"
       # Miss Slave's robot error in words for the dashboard and rr_stuck_alert.
       # State = the error in plain words ("no error" when clear); attribute
       # advice = {kind, title, fix} with kind none | stuck | jam | charging | dock |
@@ -491,7 +491,7 @@ automation:
         id: error
         entity_id:
           - sensor.miss_slave_vacuum_error
-          - sensor.mr_slave_vacuum_error_2
+          - sensor.mr_slave_vacuum_error
         not_from: [unknown, unavailable]
         not_to: [none, unknown, unavailable]
         for: "00:01:00"
@@ -499,7 +499,7 @@ automation:
         id: cleared
         entity_id:
           - sensor.miss_slave_vacuum_error
-          - sensor.mr_slave_vacuum_error_2
+          - sensor.mr_slave_vacuum_error
         to: none
         not_from: [unknown, unavailable]
     variables:
@@ -530,10 +530,10 @@ automation:
             sequence:
               - action: script.rr_notify
                 data:
-                  title: "Mr. Slave has an error"
+                  title: "Mr Slave has an error"
                   message: >-
                     {% set w = trigger.to_state.state | replace('_', ' ') %}
-                    {{ w[:1] | upper }}{{ w[1:] }}, battery {{ states('sensor.mr_slave_battery_2') }}%.
+                    {{ w[:1] | upper }}{{ w[1:] }}, battery {{ states('sensor.mr_slave_battery') }}%.
                     Clear it, then press the power button or put him on the dock.
                     The Roborock app has the details.
                   tag: "{{ tag }}"
@@ -658,7 +658,7 @@ automation:
           - select.miss_slave_cleaning_mode
           - select.mr_slave_cleaning_mode
           - select.miss_slave_mop_intensity
-          - select.mr_slave_mop_intensity_2
+          - select.mr_slave_mop_intensity
         not_from: [unavailable]
         not_to: [vacuum, "off", unavailable]
         for: "00:00:05"
@@ -669,7 +669,7 @@ automation:
         id: comeback
         entity_id:
           - vacuum.miss_slave
-          - vacuum.mr_slave_2
+          - vacuum.mr_slave
         from: [unknown, unavailable]
         not_to: [unknown, unavailable]
         for: "00:00:30"
@@ -687,9 +687,9 @@ automation:
               water: select.miss_slave_mop_intensity
               water_first: true
             - robot: Mr Slave
-              vac: vacuum.mr_slave_2
+              vac: vacuum.mr_slave
               mode: select.mr_slave_cleaning_mode
-              water: select.mr_slave_mop_intensity_2
+              water: select.mr_slave_mop_intensity
               water_first: false
           sequence:
             # 1. Miss Slave, vac_and_mop: the fan and route are real values

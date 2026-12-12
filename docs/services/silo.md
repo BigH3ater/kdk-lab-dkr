@@ -149,11 +149,11 @@ ssh kdkadmin@192.168.191.20 'sudo docker stats --no-stream silo'   # memory well
 ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -i "not permitted"'   # no output
 ```
 
-docker-event-watch holds back only exit codes 0, 137 and 143. Check the exit code
-of a controlled stop once: Komodo → `silo` → **Stop**, then
-`sudo docker inspect -f '{{.State.ExitCode}}' silo` on the host, then **Start**. If it
-is not 0, 137 or 143, add it to docker-event-watch's held-back list, or every redeploy
-pages Pushover (the satisfactory fix in #657).
+docker-event-watch treats exit 0 as clean and holds back 130, 137 and 143 for a
+grace window (a recreate). Check the exit code of a controlled stop once: Komodo →
+`silo` → **Stop**, then `sudo docker inspect -f '{{.State.ExitCode}}' silo` on the
+host, then **Start**. Any other code pages Pushover on every redeploy (see the
+satisfactory fix in #657).
 
 Backups: **Admin > Backups → Back up now**, then check that a folder with
 `manifest.json` appears:

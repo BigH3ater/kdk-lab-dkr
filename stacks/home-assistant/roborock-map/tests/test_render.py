@@ -116,7 +116,7 @@ def test_source_entity_is_miss_slave():
     compose = (here.parent / "compose.yaml").read_text(encoding="utf-8")
     assert '"SOURCE_ENTITY", "image.miss_slave_map_0"' in app_src
     assert 'SOURCE_ENTITY: "image.miss_slave_map_0"' in compose
-    assert "image.mr_slave_main_floor_2" not in app_src + compose
+    assert "image.mr_slave_main_floor" not in app_src + compose
 
 
 
