@@ -1,6 +1,6 @@
 ---
 title: Host kernel crash, watchdog reset and pending kernels
-updated: 2026-11-08
+updated: 2026-12-12
 ---
 
 # Host kernel crash, watchdog reset and pending kernels
@@ -132,7 +132,7 @@ uptime, `panic_on_oops/panic`, status. Exit 0 = all OK, 1 = a `PENDING` or
 
 | Status | Do |
 |---|---|
-| `PENDING` | put the reboot on the owner's list: a quiet window, one host at a time (dkr-01 last; it carries Komodo, Connect and the tailnet router). After the reboot re-run the check: `OK` |
+| `PENDING` | put the reboot on the owner's list: a quiet window, one host at a time (dkr-01 last; it carries Komodo, Connect and the tailnet router). For a VM on kdk-nas-01, the planned-reboot steps (silence, container list outside `/tmp`, verify) are in [kdk-dkr-dmz-01 § History](../hosts/kdk-dkr-dmz-01.md#planned-reboot--resize-of-this-vm). After the reboot re-run the check: `OK` |
 | `BASELINE` | install `92-kdk-panic.conf` ([Panic baseline](#panic-baseline)) |
 | `SSH-FAIL` | note it; never work around it with another credential |
 

@@ -32,7 +32,7 @@ The DMZ Docker host: DMZ Traefik + cloudflared, Authelia/LLDAP identity, Seerr, 
 | Host | VM 23 on kdk-nas-01 (TrueNAS `vm.*` API) |
 | Address | `192.168.191.20/24` (VLAN 191, br191) · storage `172.16.30.51` |
 | OS | Debian 13, kernel `6.12.107+deb13-amd64` (full kernel — required for i915) |
-| Hardware | 8 vCPU / 23 GiB / 59 GB vmpool zvol · Intel Arc A380 passthrough |
+| Hardware | 8 vCPU / 31 GiB (32768 MiB VM since 2026-12-12) / 59 GB vmpool zvol · Intel Arc A380 passthrough · RTC `UTC` |
 | Managed by | cloud-init (NoCloud seed ISO) at build; Komodo periphery thereafter |
 | Blast radius | All public services + all lab authentication |
 
@@ -122,6 +122,39 @@ Host holds no credential of its own; stack secrets are in [[identity]], [[immich
 ## Out-of-band changes
 
 Arc A380 (`0000:84:00.0` + audio) passed through via `midclt vm.device.create`. Full kernel installed by cloud-init. None outside that.
+
+## History
+
+- **2026-12-12: memory 24576 → 32768 MiB.** The guest now shows `MemTotal` 32865792 kB
+  (~31.3 GiB); vCPU unchanged at 8. Per-container `mem_limit`s are unchanged: the
+  long-running caps add up to ~41 GiB, so the host is still overcommitted, with ~8 GiB
+  more headroom than before. The NAS had ~157 GB `vm.get_available_memory` before the
+  change; with the A380 passed through, all guest memory is pinned when the VM starts.
+  Done by the owner, validated 16:26–16:35 CST: all 28 containers back, `/dev/dri` in
+  Jellyfin, NFS mounts up, public endpoints 200, no alerts.
+- **2026-12-12: RTC `LOCAL` → `UTC`** on all four NAS VMs (see [[kdk-nas-01]] § VM
+  clock). The guest expects a UTC hardware clock, so every boot started off by the UTC
+  offset until timesyncd corrected it (the boot log showed `rtc_cmos: setting system
+  clock to … 16:30:39 UTC` while real UTC was 22:30).
+
+### Planned reboot / resize of this VM
+
+This procedure worked on 2026-12-12. A memory or RTC change only takes effect when TrueNAS
+starts the VM again. An in-guest `reboot` may keep the same QEMU process (untested), so use the full stop/start.
+
+1. Silence the alerts for the window (`amtool silence add` on kdk-mon-01 or the
+   Alertmanager UI, as in [Security alerts](../runbooks/security-alerts.md); `HostRebooted`
+   and `InstanceDown` will fire otherwise, see [Pushover alerts](../runbooks/pushover-alerts.md)).
+2. Save the running container list **outside `/tmp`**. `/tmp` is a tmpfs and is gone after
+   the boot. Keep it in `~kdkadmin`:
+   `ssh kdkadmin@192.168.191.20 'sudo docker ps --format "{{.Names}}" | sort > ~/containers-before.txt; wc -l < ~/containers-before.txt'`
+3. Shut the guest down: `ssh kdkadmin@192.168.191.20 'sudo shutdown -h now'`, then wait
+   until `ssh kdkadmin@10.1.3.5 'sudo midclt call vm.status 23'` reports `STOPPED`.
+4. Change the VM, e.g. `ssh kdkadmin@10.1.3.5 "sudo midclt call vm.update 23 '{\"memory\": 32768}'"`.
+5. Start it: `ssh kdkadmin@10.1.3.5 'sudo midclt call vm.start 23'`.
+6. Verify: the [Verify](#verify) block above, plus
+   `ssh kdkadmin@192.168.191.20 'free -g; findmnt -t nfs,nfs4; sudo docker ps --format "{{.Names}}" | sort | diff ~/containers-before.txt - && echo same-containers'`,
+   and `/dev/dri` inside Jellyfin (`sudo docker exec jellyfin ls /dev/dri`). Then lift the silences.
 
 ## Provisioning
 
