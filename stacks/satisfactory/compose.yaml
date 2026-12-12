@@ -43,8 +43,9 @@ services:
     stop_grace_period: 60s       # let the game shut down before SIGKILL
     # UE5 server: threads count against pids; steamcmd adds a few more.
     pids_limit: 1024
-    # Official guidance is 8-16 GB. dmz-01 has 23.5 GiB shared with Jellyfin, Immich and
-    # identity (~6.3 GiB in use 2026-12-11); 10g keeps ~7 GiB headroom. Raise it only
+    # Official guidance is 8-16 GB. dmz-01 has 31 GiB (since 2026-12-12; was 23.5) shared
+    # with Jellyfin, Immich and identity (~6.3 GiB in use 2026-12-11); 10g keeps ~15 GiB
+    # headroom (caps add up to ~41 GiB, so still overcommitted). Raise it only
     # after checking the host if a late-game save gets OOM-killed (exit 137).
     mem_limit: 10g
     cpus: 4                      # half of dmz-01's 8 vCPU; Jellyfin transcodes on the A380

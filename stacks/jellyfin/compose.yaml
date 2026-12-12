@@ -40,7 +40,8 @@ services:
     # Sized from the running container 2026-11-04 (up since 10-30): docker stats
     # 2.7 GiB, cgroup anon ~0.9 GiB, pids.peak 142. The 6 GiB transcode tmpfs below
     # is charged to THIS cgroup (shmem), so the limit = working set + full tmpfs +
-    # headroom; page cache is reclaimed under the limit. Host has 23 GiB.
+    # headroom; page cache is reclaimed under the limit. Host has 31 GiB (since
+    # 2026-12-12; caps on dmz-01 add up to ~41 GiB, still overcommitted).
     mem_limit: 10g
     pids_limit: 2048
     environment:
@@ -73,8 +74,8 @@ services:
     # path (this version defaults TranscodingTempPath to <cache>/transcodes =
     # /config/cache/transcodes -- verified from the FFmpeg.Transcode logs), so it
     # is used with no in-app config. Segments live in RAM: fast, zero SSD wear,
-    # and auto-cleared on restart. 6G is safe on this 23G host (only an idle 12G
-    # /tmp tmpfs besides). tmpfs default mode is 1777 -> writable by PUID 1000.
+    # and auto-cleared on restart. 6G is safe on this 31G host (only an idle /tmp
+    # tmpfs besides). tmpfs default mode is 1777 -> writable by PUID 1000.
     # NOTE: /config/data/transcodes is a stale path from an older version and is
     # NOT used -- do not mount here instead.
     tmpfs:
