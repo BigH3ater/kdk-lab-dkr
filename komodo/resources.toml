@@ -400,6 +400,11 @@ webhook_enabled = true
 # nexroll.kmkdp.com on websecure only, behind Authelia. pre_deploy runs as root on the
 # host: it creates the data dir for uid 1000 (the compose runs NeXroll as 1000:1000 on a
 # read_only rootfs), then renders .env (NEXROLL_STREAM_SECRET) from 1Password.
+# post_deploy closes NeXroll's first-registration window: until an account exists,
+# /auth/register is open to every container on proxy-dmz and the first one becomes
+# admin. tools/ensure-admin.py (inside the container, so from 127.0.0.1) registers
+# `admin` with the password op inject renders to stdout (never argv or a file), and
+# fails the deploy whenever NeXroll's login is off.
 [[stack]]
 tags = ["kdk-lab"]
 name = "nexroll"
@@ -412,6 +417,7 @@ server = "kdk-dkr-dmz-01"
 repo = "BigH3ater/kdk-lab-dkr"
 run_directory = "stacks/nexroll"
 pre_deploy.command = "sh -c 'install -d -m 750 -o 1000 -g 1000 /opt/kdk-lab/nexroll /opt/kdk-lab/nexroll/data && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
+post_deploy.command = "sh -c '. /etc/komodo/op.env && op inject -i admin.tpl | docker exec -i nexroll python3 /tools/ensure-admin.py'"
 webhook_enabled = true
 
 [[stack]]

@@ -6,15 +6,18 @@
 # IIntroProvider, installed by hand) calls http://nexroll:9393/plugin/intros on
 # proxy-dmz when playback starts, downloads the clip from the signed StreamUrl
 # NeXroll returns (http://nexroll:9393/plugin/stream?...) into its intro_cache
-# under Jellyfin's /config, and hands Jellyfin the item. Clients (Neptune on the
-# Apple TV, Jellyfin web) get it from Jellyfin's intros API; no client talks to
-# NeXroll, so there is no public or bypass router. Jellyfin needs no new mount.
+# under Jellyfin's /config, and hands Jellyfin the item. Clients get it from
+# Jellyfin's intros API: Jellyfin web (Cinema mode) and Neptune >= 1.5 with
+# Pre-Rolls on and "From Server" (Neptune can also call a NeXroll server itself;
+# that is left unconnected). No public or bypass router. No new Jellyfin mount.
 #
 # Reached at https://nexroll.kmkdp.com on the DMZ Traefik `websecure` entrypoint
 # only (LAN + tailnet, never the tunnel), behind Authelia ForwardAuth
 # (two_factor, group internal-users). NeXroll's own login is turned on as well
 # (the first account registered becomes admin and switches it on), because
-# every container on proxy-dmz can reach nexroll:9393 directly.
+# every container on proxy-dmz can reach nexroll:9393 directly. Komodo's
+# post_deploy registers that admin from 1Password right after each deploy and
+# fails the deploy while login is off (tools/ensure-admin.py).
 name: nexroll
 
 x-hardened: &hardened
@@ -42,7 +45,9 @@ services:
     user: "1000:1000"
     init: true                 # python + ffmpeg subprocesses: reap children, forward SIGTERM
     # ~140 MiB idle; ffmpeg (thumbnails, loudness levelling, the built-in
-    # generator) is the spike. 1g leaves room on the 23 GiB host.
+    # generator) is the spike. 1g / 2 CPUs leave room on the 32 GiB VM next
+    # to Jellyfin's transcodes.
+    cpus: 2
     env_file: [.env]           # NEXROLL_STREAM_SECRET (op-injected)
     environment:
       TZ: America/Chicago
@@ -56,6 +61,8 @@ services:
       # nexroll.db (SQLite: keep it off NFS), logs/, and prerolls/ (the clips +
       # thumbnails). Local disk, so backup-dmz picks it up with /opt/kdk-lab.
       - /opt/kdk-lab/nexroll/data:/data
+      # ensure-admin.py (run by Komodo post_deploy) and make-preroll.sh, from git.
+      - ./tools:/tools:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9393/health"]
       interval: 30s

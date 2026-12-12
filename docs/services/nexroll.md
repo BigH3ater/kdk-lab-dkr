@@ -31,7 +31,7 @@ starts. Upstream: [JFLXCLOUD/NeXroll](https://github.com/JFLXCLOUD/NeXroll) (MIT
 | Jellyfin plugin | NeXroll Intros 1.15.2.0 (Jellyfin 12 build), installed by hand; server URL `http://nexroll:9393` |
 | Storage | `/opt/kdk-lab/nexroll/data` → `/data` on local disk: `nexroll.db` (SQLite), `logs/`, `prerolls/` (clips + thumbnails). Covered by backup-dmz (`/opt/kdk-lab`) |
 | Deploy | Komodo stack `nexroll` (`deploy = true`, after dmz-proxy + jellyfin), webhook |
-| Blast radius | No pre-rolls; movies still play (the plugin gives up after 5 s and returns nothing) |
+| Blast radius | No pre-rolls; movies still play. NeXroll stopped or removed: the name `nexroll` no longer resolves and the plugin fails at once. NeXroll hung: the movie start waits up to 5 s (the `/plugin/intros` timeout) |
 
 ## How a pre-roll reaches the TV
 
@@ -52,11 +52,30 @@ sequenceDiagram
   `StreamUrl` into `intro_cache` under its plugin data folder in
   `/opt/kdk-lab/jellyfin/config` and registers it as an item. No Jellyfin mount
   is needed; a changed clip gets a new `Version` and is fetched again.
-- **Neptune does not talk to NeXroll.** NeXroll's only playback routes are
-  `/plugin/*`, which only media-server plugins call; Neptune's docs have no
-  NeXroll URL or key setting. Neptune 1.5.0's "Pre-Rolls with native NeXroll
-  integration" is read here as playing the intros Jellyfin returns. Not yet
-  confirmed on the Apple TV: see Verify.
+- The 5 s plugin timeout covers only the `/plugin/intros` call. The **first
+  play of each clip version** also waits for that download, with a 60 s limit
+  (a 3 MB clip on the same host takes well under a second). After that the
+  cached copy plays.
+- **Neptune (Apple TV) plays the intros Jellyfin returns.** Neptune 1.5 added a
+  Pre-Rolls group to its settings. The Neptune MDM plugin's schema
+  (`/opt/kdk-lab/jellyfin/config/data/plugins/Neptune.MDM/settingsSchema.json`,
+  schema 88/89) has these keys:
+
+  | Key | Default | Set here |
+  |---|---|---|
+  | `preRollsEnabled` | off | **on** |
+  | `preRollsScope` | moviesOnly | moviesOnly |
+  | `preRollsSkipOnResume` | on | on |
+  | `preRollsMaxCount` | 3 | 1 |
+  | `preRollsFromServer` ("intro plugin, Plex, Emby") | on | **on**: this is the Jellyfin path above |
+  | `preRollsFromNeXroll` ("the device's connected NeXroll server") | on | **off** |
+
+  Never connect a NeXroll server inside Neptune. `nexroll.kmkdp.com` is behind
+  Authelia (Neptune would get a 302), and a second, direct source would play
+  pre-rolls twice. The keys are per-user settings in the Neptune MDM dashboard
+  (Jellyfin Dashboard > Neptune MDM), which can push them to every device.
+  Neptune 1.5 needs tvOS 26; devices on Neptune 1.4.x (schema 66, the living-room
+  Apple TV 4K on tvOS 18.6 as of 2026-12-12) have no pre-roll support at all.
 - NeXroll only answers with clips once it has a Jellyfin URL.
   `NEXROLL_JELLYFIN_URL=http://jellyfin:8096` sets it at start (it calls only
   Jellyfin's public `/System/Info/Public`). If Jellyfin was down when NeXroll
@@ -76,17 +95,27 @@ ssh kdkadmin@192.168.191.20 'sudo docker logs --since 10m jellyfin 2>&1 | grep -
 Expected log lines on a movie start: `NeXroll: Injecting 1 intro(s) before Movie '<title>'`,
 and on the first play of a clip `NeXroll: Cached intro ...` and `Registered intro ... in Jellyfin DB`.
 
-Neptune check (open until done once): start a movie from the beginning on the
-Apple TV. The pre-roll plays with sound, then the movie. The DMZ Traefik access
-log shows no request for `nexroll.kmkdp.com` from the Apple TV, and NeXroll's
-Connect page lists the Jellyfin plugin as the only client.
+Neptune check (open until done once): with the Apple TV on Neptune 1.5.x and
+the Pre-Rolls keys above, start a movie from the beginning. The pre-roll plays
+once, with sound, then the movie. The Jellyfin log shows `Injecting 1 intro(s)`
+for that play; the DMZ Traefik access log shows no request for
+`nexroll.kmkdp.com` from the Apple TV.
+
+NeXroll's own login is on and its admin exists (Komodo post_deploy runs
+`tools/ensure-admin.py` after every deploy and fails the deploy otherwise):
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker exec nexroll curl -s http://127.0.0.1:9393/auth/status'   # "auth_enabled":true, "users_exist":true
+# who registered the admin, and from where (expect 127.0.0.1 = ensure-admin inside the container)
+ssh kdkadmin@192.168.191.20 'sudo docker exec nexroll python3 -c "import sqlite3; c=sqlite3.connect(\"file:/data/nexroll.db?mode=ro\", uri=True); print(c.execute(\"select timestamp, event_type, username, ip_address from auth_audit_logs where event_type=\x27user_registered\x27\").fetchall())"'
+```
 
 ## Troubleshooting
 
 | Problem | Cause | Command to validate |
 |---|---|---|
 | No pre-roll, log says `NeXroll returned no intros` | no active category / filler / schedule, or NeXroll has no Jellyfin URL | NeXroll UI: Dashboard shows the active category; Settings > Jellyfin shows `http://jellyfin:8096`. Restart NeXroll if the URL is empty |
-| `Failed to reach NeXroll server` in the Jellyfin log | NeXroll down, or the plugin URL is not `http://nexroll:9393` | `sudo docker exec jellyfin curl -fsS http://nexroll:9393/health` |
+| `Failed to reach NeXroll server` in the Jellyfin log | NeXroll down (fails at once when the container is gone, after 5 s when it hangs), or the plugin URL is not `http://nexroll:9393` | `sudo docker exec jellyfin curl -fsS http://nexroll:9393/health` |
 | Plugin URL set to `https://nexroll.kmkdp.com` | that name is behind Authelia: the plugin gets a 302 and plays nothing | set it back to `http://nexroll:9393` |
 | `Invalid or expired API key` (401) | the key in the plugin was deleted in NeXroll | make a new read key (Secret Rotation) |
 | Pre-roll plays before episodes | plugin **Enable for Episodes** on | untick it in the plugin settings |
@@ -94,7 +123,8 @@ Connect page lists the Jellyfin plugin as the only client.
 | Pre-roll silent on the Apple TV | audio track starts at a negative time | `make-preroll.sh --check <file>`; every stream must say `start_time=0.000000` |
 | Pre-roll transcodes (Jellyfin dashboard shows a transcode) | clip outside the target spec | re-render to the spec below |
 | No pre-roll in Jellyfin web | Cinema mode off for that user (web Settings > Playback), or the movie was resumed (intros play only from the start) | start from the beginning with Cinema mode on |
-| No pre-roll on the Apple TV, Jellyfin web plays it | Neptune's own pre-roll / intro setting is off, or Neptune does not ask Jellyfin for intros | Neptune Settings > Playback; then the Jellyfin log for `Intros` on that play |
+| No pre-roll on the Apple TV, Jellyfin web plays it | Neptune older than 1.5 (no pre-roll support), or Pre-Rolls off (`preRollsEnabled` defaults to off), or From Server off | Neptune MDM dashboard: the device's app version and the user's Pre-Rolls keys; Neptune Settings > Playback > Pre-Rolls on the TV |
+| Two pre-rolls on the Apple TV | a NeXroll server connected inside Neptune as well as the Jellyfin path | disconnect it in Neptune; `preRollsFromNeXroll` off in the MDM dashboard |
 
 ## Dependencies
 
@@ -115,12 +145,19 @@ page (UI > Logs) records every `/plugin/intros` call.
 
 One container `nexroll` (uvicorn on `:9393`, ffmpeg for thumbnails and loudness
 levelling) on `proxy-dmz`. Hardened: `user 1000:1000`, `read_only`, `cap_drop ALL`
-with no `cap_add`, `no-new-privileges`, `init`, 1 GiB / 256 pids.
+with no `cap_add`, `no-new-privileges`, `init`, 1 GiB / 2 CPUs / 256 pids.
 
 Two logins on the UI: Authelia ForwardAuth on the router, and NeXroll's own
 login. The second one matters because every container on `proxy-dmz` can reach
 `nexroll:9393` without Traefik; with NeXroll's login off, any of them could
-change NeXroll. What stays open on `proxy-dmz` even with login on: `/plugin/*`
+change NeXroll. NeXroll's first registered account becomes admin and turns the
+login on, and `/auth/register` is open until then. Komodo's post_deploy closes
+that window a few seconds after the container starts: it pipes the
+`kdk-cluster/nexroll-admin` password from `op inject -i admin.tpl` into
+`docker exec -i nexroll python3 /tools/ensure-admin.py`, which registers `admin`
+from 127.0.0.1 if no account exists, and fails the deploy whenever login is off.
+The admin item lives in kdk-cluster (not kdk-ops like other UI logins) because
+the host's op (1Password Connect) only reads kdk-cluster. What stays open on `proxy-dmz` even with login on: `/plugin/*`
 (the intro list with signed links, the connected-plugin list) and `/health`.
 `/plugin/intros` still answers without an API key in 2.6.0 (upstream says a
 later version can require it); the key makes the plugin show as linked and
@@ -143,11 +180,13 @@ NeXroll's settings rather than blocked:
 | Path / setting | What it is |
 |---|---|
 | `stacks/nexroll/compose.yaml` | service, Traefik router + Authelia middleware |
-| `stacks/nexroll/.env.tpl` | `NEXROLL_STREAM_SECRET` (signs `/plugin/stream` links) |
+| `stacks/nexroll/.env.tpl` | `NEXROLL_STREAM_SECRET` (signs `/plugin/stream` links). Optional upstream (NeXroll otherwise writes a random key to `/data/stream_secret.key`); kept in 1Password per lab policy |
+| `stacks/nexroll/admin.tpl` | the admin password reference that post_deploy renders to stdout for `tools/ensure-admin.py` |
 | `stacks/nexroll/tools/make-preroll.sh` | renders and checks a title-card pre-roll |
 | `stacks/identity/authelia/configuration.yml` | `nexroll.kmkdp.com` two_factor rule |
 | Komodo stack `nexroll` | pre_deploy creates `/opt/kdk-lab/nexroll/data` (1000:1000), then `op inject` |
-| Jellyfin plugin NeXroll Intros | URL `http://nexroll:9393`, API key, Movies on, Episodes off, Max Intros 0, Timeout 5, path prefixes empty |
+| Jellyfin plugin NeXroll Intros | 1.15.2.0 from the NeXroll v2.6.0 release zip `NeXroll.Jellyfin12-1.15.2.0.zip` (sha256 `d41dc1704fd78547e0598f53a8541c72e8ce5d5eb7b995f95aa9529f2d6a1cf2`, GitHub's published asset digest), unpacked into `/opt/kdk-lab/jellyfin/config/data/plugins/NeXroll Intros/`. URL `http://nexroll:9393`, API key, Movies on, Episodes off, Max Intros 0, Timeout 5, path prefixes empty |
+| Neptune MDM (per user) | Pre-Rolls: enabled, Movies Only, Skip When Resuming, Max 1, From Server on, From NeXroll off |
 | NeXroll settings | login on (one admin), Updates Never, filler = category "KDK Cinema" (or a schedule) |
 
 ## Making a pre-roll
@@ -200,7 +239,7 @@ Other sources:
 |---|---|---|---|
 | `kdk-cluster/nexroll-stream-secret` (`password`) | signs `/plugin/stream` links (`NEXROLL_STREAM_SECRET`) | 🟢 self-healing | yes: regenerate in 1P, redeploy the stack. Old links fail with 403; the plugin asks again on the next play and keeps its cached copy meanwhile |
 | `kdk-cluster/nexroll-api-key` (API Credential, `credential`) | Jellyfin plugin → NeXroll (`X-Api-Key`, read-only key minted by NeXroll) | 🟢 self-service | yes: NeXroll Settings > API Keys > new read key, store it in 1P, paste it into the plugin, then delete the old key |
-| `kdk-ops/nexroll-admin` | NeXroll's own admin login | 🟢 self-service | change it in NeXroll (Settings > Users), then in 1P |
+| `kdk-cluster/nexroll-admin` (`password`) | NeXroll's own admin login; post_deploy registers it on a fresh install | 🟢 self-service | change it in NeXroll first, then in 1P (post_deploy only registers when no account exists, so a mismatch does not break deploys) |
 
 ## Rollback
 

@@ -85,11 +85,17 @@ check() {
   if [ "$first" = "type:'moov'" ]; then echo "ok    faststart (moov before mdat)"
   else echo "FAIL  moov is not before mdat (remux with -movflags +faststart)"; fail=1; fi
 
-  # Interleave: walking the packets in file order, how far (seconds) does one
-  # stream run ahead of the other? A player reading sequentially wants < 1 s.
+  # Interleave: walking the packets in FILE order (byte position; ffprobe's
+  # MP4 demuxer hands them out in timestamp order, which hides a bad layout),
+  # how far (seconds) does one stream run ahead of the other? A player reading
+  # sequentially wants < 1 s.
   local gap
-  gap=$(ffprobe -v error -show_entries packet=stream_index,dts_time -of csv=p=0 "$f" | awk -F, '
-      $2 != "N/A" { last[$1] = $2; if ((0 in last) && (1 in last)) { d = last[0] - last[1]; if (d < 0) d = -d; if (d > m) m = d } }
+  gap=$(ffprobe -v error -show_entries packet=stream_index,dts_time,pos -of compact=p=0 "$f" | awk -F'|' '
+      { s = ""; t = ""; p = ""
+        for (i = 1; i <= NF; i++) { split($i, kv, "=")
+          if (kv[1] == "stream_index") s = kv[2]; else if (kv[1] == "dts_time") t = kv[2]; else if (kv[1] == "pos") p = kv[2] }
+        if (t != "N/A" && p != "N/A" && p != "") print p, s, t }' | sort -n -k1,1 | awk '
+      { last[$2] = $3; if ((0 in last) && (1 in last)) { d = last[0] - last[1]; if (d < 0) d = -d; if (d > m) m = d } }
       END { printf "%.3f", m + 0 }')
   if awk -v g="$gap" 'BEGIN { exit !(g < 1.0) }'; then echo "ok    interleave: max A/V lead ${gap}s"
   else echo "FAIL  interleave: max A/V lead ${gap}s (want < 1 s; -max_interleave_delta 0)"; fail=1; fi
