@@ -7,10 +7,12 @@ ha_registry.py, plus the guard that the old ids never come back. No live HA.
   garage_entrance -> garage, master_bedroom_closet -> master_closet, bathroom_1 -> full_bath.
   Those are YAML keys, so they change id on deploy (`helpers save/restore/cleanup`).
 """
+import datetime
 import json
 import re
 import sys
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 TOOLS = Path(__file__).resolve().parents[1]
 REPO = TOOLS.parents[2]
@@ -19,6 +21,7 @@ import ha_registry as hr
 
 PLAN = json.loads((TOOLS / "vacuum_plan.json").read_text(encoding="utf-8"))
 AREAS = {a["area_id"] for a in json.loads((TOOLS / "registry_plan.json").read_text(encoding="utf-8"))["areas"]}
+CHI = ZoneInfo("America/Chicago")
 KEYS = {"garage_entrance": "garage", "master_bedroom_closet": "master_closet", "bathroom_1": "full_bath"}
 
 # The only files allowed to name the old ids: this plan and this test.
@@ -177,18 +180,103 @@ def test_helpers_save_reverse_reads_the_new_ids():
     assert saved["values"] == {OLD_DT: {"from": NEW_DT, "state": "2026-12-12 08:40:00", "timestamp": 1765550400.0}}
 
 
-def test_helpers_restore_sets_older_targets_and_keeps_newer_ones():
-    saved = {"values": {NEW_DT: {"from": OLD_DT, "state": "2026-12-11 09:15:40", "timestamp": 1765466140.0},
-                        "input_datetime.rr_last_clean_full_bath":
-                            {"from": "x", "state": "2026-12-11 10:07:03", "timestamp": 1765469223.0},
-                        "input_datetime.rr_last_clean_master_closet":
-                            {"from": "y", "state": "2026-12-11 10:07:03", "timestamp": 1765469223.0}}}
-    states = [st(NEW_DT, "1970-01-01 00:00:00", 21600.0),                                   # fresh helper
-              st("input_datetime.rr_last_clean_full_bath", "2026-12-12 08:40:00", 1765550400.0)]  # Node-RED stamped it
-    calls, errs, notes = hr.helpers_restore_calls(saved, states)
-    assert [c["entity_id"] for c in calls] == [NEW_DT] and calls[0]["timestamp"] == 1765466140.0
+def lts(local: str) -> float:
+    """Epoch of a local (America/Chicago) 'YYYY-MM-DD HH:MM:SS', like input_datetime's timestamp attribute."""
+    return datetime.datetime.strptime(local, "%Y-%m-%d %H:%M:%S").replace(tzinfo=CHI).timestamp()
+
+
+def dt(eid, local):
+    return st(eid, local, lts(local))
+
+
+FB, MC = "input_datetime.rr_last_clean_full_bath", "input_datetime.rr_last_clean_master_closet"
+
+
+def saved_file(taken_local):
+    return {"taken_ts": lts(taken_local), "values": {
+        NEW_DT: {"from": OLD_DT, "state": "2026-12-11 09:15:40", "timestamp": lts("2026-12-11 09:15:40")},
+        FB: {"from": "x", "state": "2026-12-11 10:07:03", "timestamp": lts("2026-12-11 10:07:03")},
+        MC: {"from": "y", "state": "2026-12-11 10:07:03", "timestamp": lts("2026-12-11 10:07:03")}}}
+
+
+def test_helpers_restore_same_day_overwrites_the_midnight_default():
+    """HA 2026.11.3 starts a new input_datetime at TODAY 00:00 local, not empty."""
+    calls, errs, notes = hr.helpers_restore_calls(saved_file("2026-12-11 18:40:00"),
+                                                  [dt(NEW_DT, "2026-12-11 00:00:00"), dt(FB, "2026-12-11 00:00:00"),
+                                                   dt(MC, "2026-12-11 00:00:00")])
+    assert sorted(c["entity_id"] for c in calls) == sorted([NEW_DT, FB, MC]) and errs == [] and notes == []
+
+
+def test_helpers_restore_next_day_still_overwrites_the_midnight_default():
+    """Saved on the 11th, restart on the 12th: the default (12th 00:00) is later than the save and later than
+    the stamp, but it is HA's midnight default, not a Node-RED stamp, so the saved values win."""
+    calls, errs, _ = hr.helpers_restore_calls(saved_file("2026-12-11 18:40:00"),
+                                              [dt(NEW_DT, "2026-12-12 00:00:00"), dt(FB, "2026-12-12 00:00:00"),
+                                               dt(MC, "2026-12-12 00:00:00")])
+    assert errs == [] and len(calls) == 3
+    assert {c["entity_id"]: c["to"] for c in calls}[NEW_DT] == "2026-12-11 09:15:40"
+
+
+def test_helpers_restore_keeps_a_stamp_written_after_the_save():
+    calls, errs, notes = hr.helpers_restore_calls(saved_file("2026-12-11 18:40:00"),
+                                                  [dt(NEW_DT, "2026-12-12 00:00:00"),   # default -> restored
+                                                   dt(FB, "2026-12-12 08:40:12")])       # Node-RED stamped it
+    assert [c["entity_id"] for c in calls] == [NEW_DT]
     assert len(notes) == 1 and "kept" in notes[0]
-    assert errs == ["input_datetime.rr_last_clean_master_closet does not exist yet: deploy the package and restart HA first"]
+    assert errs == [f"{MC} does not exist yet: deploy the package and restart HA first"]
+
+
+def test_helpers_restore_older_value_before_the_save_is_overwritten_and_rerun_is_a_noop():
+    saved = saved_file("2026-12-11 18:40:00")
+    calls, _, _ = hr.helpers_restore_calls(saved, [dt(NEW_DT, "2026-12-10 09:00:01")])
+    assert [c["entity_id"] for c in calls] == [NEW_DT]
+    calls, _, notes = hr.helpers_restore_calls(saved, [dt(NEW_DT, "2026-12-11 09:15:40")])
+    assert calls == [] and "nothing to do" in notes[0]
+
+
+def test_helpers_restore_reverse_file_uses_the_same_rule():
+    saved, _ = hr.helpers_save(PLAN, [dt(NEW_DT, "2026-12-12 08:40:00")], reverse=True)
+    saved["taken_ts"] = lts("2026-12-12 18:00:00")
+    calls, errs, _ = hr.helpers_restore_calls(saved, [dt(OLD_DT, "2026-12-13 00:00:00")])
+    assert errs == [] and calls[0]["entity_id"] == OLD_DT and calls[0]["to"] == "2026-12-12 08:40:00"
+
+
+def test_helpers_restore_reads_an_old_style_taken_string():
+    saved = saved_file("2026-12-11 18:40:00")
+    del saved["taken_ts"]
+    saved["taken"] = "2026-12-11T18:40:00-0600"
+    calls, _, _ = hr.helpers_restore_calls(saved, [dt(NEW_DT, "2026-12-12 00:00:00")])
+    assert len(calls) == 1
+
+
+# --------------------------------------------------------------------------- long-term statistics on a target id
+def test_plan_flags_a_target_that_already_has_statistics():
+    """Live 2026-12-11: sensor.mr_slave_total_cleaning_count has stale statistics from the old pairing."""
+    snap = _snap()
+    snap["statistic_ids"] = ["sensor.mr_slave_total_cleaning_count", "sensor.mr_slave_total_cleaning_count_2"]
+    _, errs = hr.build_ops(PLAN, snap)
+    assert len(errs) == 1 and errs[0].startswith(
+        "sensor.mr_slave_total_cleaning_count_2 -> sensor.mr_slave_total_cleaning_count: long-term statistics")
+
+
+def test_plan_flags_yaml_targets_with_statistics_and_passes_without():
+    snap = _snap()
+    snap["statistic_ids"] = ["sensor.rr_room_garage_cleaned"]
+    _, errs = hr.build_ops(PLAN, snap)
+    assert len(errs) == 1 and "sensor.rr_room_garage_cleaned" in errs[0]
+    snap["statistic_ids"] = ["sensor.mr_slave_total_cleaning_count_2"]  # only the source: fine
+    assert hr.build_ops(PLAN, snap)[1] == []
+
+
+def test_rollback_direction_reports_statistics_conflicts():
+    snap = _snap()
+    ops, _ = hr.build_ops(PLAN, snap)
+    live = hr.simulate(snap, ops)
+    back = hr.rollback_ops(PLAN, snap, live)
+    warn = hr.stats_conflicts(PLAN, back, ["sensor.mr_slave_battery_2", OLD_DT], reverse=True)
+    assert len(warn) == 2
+    assert any(w.startswith("sensor.mr_slave_battery -> sensor.mr_slave_battery_2") for w in warn)
+    assert any(w.startswith(f"{NEW_DT} -> {OLD_DT}") for w in warn)
 
 
 def test_helpers_cleanup_only_removes_orphans():

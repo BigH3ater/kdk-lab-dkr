@@ -181,6 +181,17 @@ def test_vacuum_orphaned_room_sensor_is_not_counted():
     assert v["rooms_total"] == 1 and v["rooms_today"] == 1
 
 
+def test_vacuum_only_restored_room_sensors_still_show_a_line():
+    st = {"sensor.rr_room_bathroom_x_cleaned": {"state": "unavailable", "attributes": {"restored": True}},
+          "input_datetime.rr_next_run": {"state": "2026-11-11 10:00:00", "attributes": {}}}
+    v = vacuum.summary(st, NOW, TZ)
+    assert v["rooms_total"] == 0 and v["rooms_unavailable"]
+    assert vacuum.line_parts(v, MON) == ("room data unavailable · next run Wed 10 AM", [])
+    # no room sensors at all: nothing about rooms, as before
+    v = vacuum.summary({}, NOW, TZ)
+    assert not v["rooms_unavailable"] and vacuum.line_parts(v, MON) == ("", [])
+
+
 def test_vacuum_entity_filter():
     assert vacuum.wanted("sensor.rr_room_hallway_cleaned")
     assert vacuum.wanted("sensor.miss_slave_filter_time_left")

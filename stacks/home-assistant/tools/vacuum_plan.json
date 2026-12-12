@@ -1,5 +1,6 @@
 {
  "description": "Vacuum rename (owner decisions 2026-12-11): Mr Slave drops HA's _2 suffix and the devices lose the dot; three rr_* room keys follow the area ids (garage_entrance -> garage, master_bedroom_closet -> master_closet, bathroom_1 -> full_bath). Registry renames run through `apply`; the YAML helpers change id on deploy and are handled by `helpers save/restore/cleanup`.",
+ "note_statistics": "Registry renames move the recorder history. Long-term statistics move too, unless the target id already has statistics: then the recorder keeps them on the old id ('Cannot rename statistic_id ... already in use'). `plan` refuses such a target. Live 2026-12-11: sensor.mr_slave_total_cleaning_count (state_class total_increasing) holds stale statistics from the older pairing; clear them before `apply`. No other target has statistics.",
  "protected_override": {
   "id_prefixes": [
    "mr_slave"

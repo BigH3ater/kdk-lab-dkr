@@ -926,7 +926,12 @@ Owner decisions of 2026-12-11; plan in `stacks/home-assistant/tools/vacuum_plan.
 
 - **Mr Slave**: his 38 roborock entities lose HA's `_2` suffix (`vacuum.mr_slave`,
   `sensor.mr_slave_battery`, `button.mr_slave_reset_*_consumable`, …), as registry
-  renames (`apply`), so history and statistics follow. The devices are "Mr Slave" and
+  renames (`apply`), so the recorder history follows. Long-term statistics follow too,
+  except onto an id that already has statistics: the recorder then keeps them on the old
+  id ("Cannot rename statistic_id … already in use"), so `plan` refuses such a target.
+  `sensor.mr_slave_total_cleaning_count` (his only entity with statistics) had stale
+  statistics from the older pairing under the new id; they are cleared before `apply`
+  (hand step in PR #658). The devices are "Mr Slave" and
   "Mr Slave Dock" (`name_by_user`). Ids without the suffix (`select.mr_slave_cleaning_mode`,
   `button.mr_slave_dock_*`, …) were already right. HA's `deleted_entities` still holds
   the unsuffixed ids for an older pairing of the robot (same config entry); HA treats
@@ -939,9 +944,11 @@ Owner decisions of 2026-12-11; plan in `stacks/home-assistant/tools/vacuum_plan.
 - These helpers are YAML, so their ids changed on deploy: HA created new, empty entities
   and orphaned the old ones. `ha_registry.py helpers save` (before the deploy) /
   `helpers restore` / `helpers cleanup` carry the three last-clean stamps over and remove
-  the orphaned registry entries. History of those 9 ids starts again at the rename (the
-  old rows stay under the old ids until the recorder purges them); the room sensors' value
-  comes from the carried-over stamp, so nothing on the page resets.
+  the orphaned registry entries. A new `input_datetime` starts at **today 00:00** (HA's
+  default, not empty), so until the restore those three rooms read "cleaned today";
+  `restore` overwrites that midnight default and keeps only a real stamp written after the
+  save. History of those 9 ids starts again at the rename (the old rows stay under the old
+  ids until the recorder purges them); none has long-term statistics.
 
 ## Verify
 

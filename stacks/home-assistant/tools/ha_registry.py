@@ -156,7 +156,7 @@ class HA:
 
     READ_TYPES = frozenset({"config/area_registry/list", "config/floor_registry/list", "config/label_registry/list",
                   "config/device_registry/list", "config/entity_registry/list", "config_entries/get", "get_states",
-                  "auth/current_user"})
+                  "auth/current_user", "recorder/list_statistic_ids"})
 
     def call(self, type_: str, **kw):
         if not self.write and type_ not in self.READ_TYPES:
@@ -270,6 +270,9 @@ def snapshot(ha: HA, plan: dict) -> dict:
         "entities": ha.call("config/entity_registry/list"),
         "config_entries": [{k: e.get(k) for k in ("entry_id", "domain", "title", "state")} for e in ha.call("config_entries/get")],
         "state_ids": sorted(s["entity_id"] for s in ha.call("get_states")),
+        # long-term statistics ids: a rename onto an id that already has statistics leaves the
+        # statistics on the old id (recorder: "Cannot rename statistic_id ... already in use")
+        "statistic_ids": sorted(x["statistic_id"] for x in ha.call("recorder/list_statistic_ids")),
         "scripts": {},
     }
     for s in plan.get("delete_scripts", []):
@@ -401,6 +404,21 @@ def simulate(snap: dict, ops: list[dict]) -> dict:
     return st
 
 
+def stats_msg(old: str, new: str) -> str:
+    return (f"{old} -> {new}: long-term statistics already exist under {new} (stale?); HA would keep the "
+            f"statistics on {old}. Clear {new} first (Developer Tools -> Statistics, or recorder/clear_statistics)")
+
+
+def stats_conflicts(plan: dict, ops: list[dict], stat_ids, reverse: bool = False) -> list[str]:
+    """Rename targets (registry ops and, for the YAML helpers, the ids the deploy creates) that already
+    have long-term statistics. Pure."""
+    stat_ids = set(stat_ids)
+    out = [stats_msg(o["args"]["entity_id"], o["args"]["new_entity_id"]) for o in ops
+           if o["op"] == "entity_update" and o["args"].get("new_entity_id") in stat_ids]
+    out += [stats_msg(src, dst) for src, dst, _ in helper_pairs(plan, reverse) if dst in stat_ids]
+    return out
+
+
 def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict], list[str]]:
     """Return (ordered calls, errors). Pure: no I/O, unit-tested offline.
     resume=True accepts a HomeKit list already shortened by a failed apply (the plan list is used anyway)."""
@@ -413,6 +431,7 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
     devices = {d["id"]: d for d in snap["devices"]}
     ents = {e["entity_id"]: e for e in snap["entities"]}
     states = set(snap.get("state_ids", []))
+    stat_ids = set(snap.get("statistic_ids", []))
     entries = {e["entry_id"]: e for e in snap["config_entries"]}
 
     plan_floor_ids = {f["floor_id"] for f in plan["floors"]}
@@ -541,6 +560,8 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
                 errs.append(f"{old} -> {new}: domain change")
             if new in ents or new in states or new in new_ids:
                 errs.append(f"{old} -> {new}: target id already exists")
+            elif new in stat_ids:
+                errs.append(stats_msg(old, new))
             if not re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", new) or "__" in new or new.endswith("_"):
                 errs.append(f"{new}: not a valid entity_id")
             new_ids.add(new)
@@ -581,6 +602,10 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
             if live != after:
                 ops.append({"op": "homekit_include", "args": {"entry_id": hkp["entry_id"], "entities": after},
                             "changed": sum(1 for a, b in zip(before, after) if a != b)})
+
+    for src, dst, _ in helper_pairs(plan):
+        if dst in stat_ids:
+            errs.append(stats_msg(src, dst))
 
     for aid in sorted(delete_areas):
         if aid not in areas:
@@ -836,19 +861,38 @@ def helpers_save(plan: dict, states: list[dict], reverse: bool = False) -> tuple
     return {"reverse": reverse, "values": values}, errs
 
 
+def saved_at(saved: dict) -> float:
+    """Epoch of `helpers save` (taken_ts; older files only have the local `taken` string)."""
+    if saved.get("taken_ts") is not None:
+        return float(saved["taken_ts"])
+    import datetime
+    return datetime.datetime.strptime(saved["taken"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+
+
 def helpers_restore_calls(saved: dict, states: list[dict]) -> tuple[list[dict], list[str], list[str]]:
-    """(input_datetime.set_datetime calls, errors, notes). A target that already holds a newer stamp
-    (Node-RED cleaned the room after the save) is kept. Pure."""
+    """(input_datetime.set_datetime calls, errors, notes). Pure.
+
+    A new input_datetime without restore data starts at TODAY 00:00 local (HA 2026.11.3
+    input_datetime/entity.py, default_value = now 00:00:00), so "newer than the saved stamp" does not
+    mean "Node-RED stamped it". A target is kept only if it was set after the save (timestamp later than
+    the save file's taken_ts) AND is not exactly local midnight (HA's default; Node-RED stamps carry the
+    real time of day, and no run ends at 00:00:00). Everything else gets the saved value.
+    (Not last_changed: a fresh entity's last_changed is the restart, after the save as well.)"""
     by = {s["entity_id"]: s for s in states}
+    taken = saved_at(saved)
     calls, errs, notes = [], [], []
     for dst, v in saved["values"].items():
         s = by.get(dst)
-        if s is None or s.get("state") == "unavailable":
+        if s is None or s.get("state") in ("unavailable", "unknown"):
             errs.append(f"{dst} does not exist yet: deploy the package and restart HA first")
             continue
-        cur = ((s.get("attributes") or {}).get("timestamp")) or 0
-        if float(cur) >= float(v["timestamp"]):
-            notes.append(f"{dst} already {s.get('state')} (newer or equal), kept")
+        cur = float(((s.get("attributes") or {}).get("timestamp")) or 0)
+        midnight = str(s.get("state", "")).endswith(" 00:00:00")
+        if abs(cur - float(v["timestamp"])) < 1:
+            notes.append(f"{dst} already {s.get('state')}, nothing to do")
+            continue
+        if cur > taken and not midnight:
+            notes.append(f"{dst} = {s.get('state')}, stamped after the save: kept")
             continue
         calls.append({"entity_id": dst, "timestamp": v["timestamp"], "was": s.get("state"), "to": v["state"]})
     return calls, errs, notes
@@ -881,6 +925,7 @@ def helpers_cmd(ha: HA, plan: dict, sub: str, file: str | None, out: Path, stamp
     if sub == "save":
         saved, errs = helpers_save(plan, states, reverse)
         saved["taken"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        saved["taken_ts"] = time.time()
         fp = out / f"ha-helpers-{'reverse-' if reverse else ''}{stamp}.json"
         fp.write_text(json.dumps(saved, indent=1))
         for dst, v in saved["values"].items():
@@ -1045,6 +1090,8 @@ def main(argv=None) -> int:
             simulate(live, ops)
         except ValueError as exc:
             sys.exit(f"rollback would fail: {exc}")
+        for w in stats_conflicts(plan, ops, live.get("statistic_ids", []), reverse=True):
+            print(f"WARNING {w}", file=sys.stderr)
         print(json.dumps(summarize(ops)))
         if not a.yes and input(f"roll back with {len(ops)} calls? type 'rollback': ") != "rollback":
             return 1
