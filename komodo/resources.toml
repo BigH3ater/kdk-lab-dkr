@@ -2376,3 +2376,26 @@ repo = "BigH3ater/kdk-lab-dkr"
 run_directory = "stacks/satisfactory"
 pre_deploy.command = "sh -c 'findmnt -rn -M /mnt/appdata >/dev/null || { echo \"pre_deploy: /mnt/appdata is not mounted; see docs/services/satisfactory.md\" >&2; exit 1; }; install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/satisfactory /opt/kdk-lab/satisfactory/gamefiles /mnt/appdata/satisfactory-gamefiles && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
 webhook_enabled = true
+
+# Silo media server TRIAL on kdk-dkr-dmz-01 (docs/services/silo.md): LAN + tailnet only
+# via the DMZ Traefik websecure entrypoint (silo.kmkdp.com web, silo-jf.kmkdp.com
+# Jellyfin-compatible API); no tunnel. One omnibus container with bundled PostgreSQL +
+# Redis. pre_deploy: refuse unless /mnt/appdata is a real mountpoint (else Docker would
+# bind the bare dirs and artwork/transcodes would fill the 59 GB root disk), create the
+# local /config root (root:root 0755, the image's init insists on it and creates the
+# per-service dirs itself) and the uid-1000 appdata dirs, then render .env (SECRET_KEY).
+# A new stack's first deploy comes from the sync (deploy = true on create); deploy-changed
+# only redeploys stacks that already have a deployed hash.
+[[stack]]
+tags = ["kdk-lab"]
+name = "silo"
+deploy = true
+after = ["dmz-proxy"]
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-dmz-01"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/silo"
+pre_deploy.command = "sh -c 'findmnt -rn -M /mnt/appdata >/dev/null || { echo \"pre_deploy: /mnt/appdata is not mounted; see docs/services/silo.md\" >&2; exit 1; }; install -d -o root -g root -m 755 /opt/kdk-lab/silo /opt/kdk-lab/silo/config && install -d -o 1000 -g 1000 -m 755 /mnt/appdata/silo /mnt/appdata/silo/artwork /mnt/appdata/silo/transcode /mnt/appdata/silo/download-artifacts && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
+webhook_enabled = true
