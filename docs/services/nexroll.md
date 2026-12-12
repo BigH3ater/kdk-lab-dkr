@@ -93,6 +93,8 @@ Connect page lists the Jellyfin plugin as the only client.
 | Two pre-rolls, or an old clip | Local Intros plugin still enabled with clips | Dashboard > Plugins: Local Intros disabled |
 | Pre-roll silent on the Apple TV | audio track starts at a negative time | `make-preroll.sh --check <file>`; every stream must say `start_time=0.000000` |
 | Pre-roll transcodes (Jellyfin dashboard shows a transcode) | clip outside the target spec | re-render to the spec below |
+| No pre-roll in Jellyfin web | Cinema mode off for that user (web Settings > Playback), or the movie was resumed (intros play only from the start) | start from the beginning with Cinema mode on |
+| No pre-roll on the Apple TV, Jellyfin web plays it | Neptune's own pre-roll / intro setting is off, or Neptune does not ask Jellyfin for intros | Neptune Settings > Playback; then the Jellyfin log for `Intros` on that play |
 
 ## Dependencies
 
@@ -204,10 +206,12 @@ Other sources:
 
 1. Jellyfin: Dashboard > Plugins > NeXroll Intros > Uninstall; restart Jellyfin
    (`RestartStack jellyfin` in Komodo). Re-enable Local Intros only if it had clips.
-2. Revert the PR (stack, Authelia rule, resources.toml entry). The Komodo sync
-   then removes the `nexroll` stack; destroy it first if the sync leaves it
-   (`DestroyStack nexroll`). dns-reconcile prunes `nexroll.kmkdp.com` on its next run.
-3. `/opt/kdk-lab/nexroll` stays on the host with the clips and the DB; delete it
+2. Komodo: `DestroyStack nexroll` (stops and removes the container) before the revert;
+   do not count on the sync to remove it.
+3. Revert the PR (stack, Authelia rule, resources.toml entry, docs). The identity
+   stack redeploys with the old Authelia rules; dns-reconcile prunes
+   `nexroll.kmkdp.com` on its next run.
+4. `/opt/kdk-lab/nexroll` stays on the host with the clips and the DB; delete it
    by hand once nothing needs it. Jellyfin's `intro_cache` copies go with the plugin
    folder.
 
@@ -218,3 +222,8 @@ LAN or over Tailscale, pass Authelia, then sign in to NeXroll. Upload clips into
 category, then either set that category as the filler (plays whenever no schedule
 is active) or add a schedule. The next movie started in Jellyfin or Neptune plays
 one clip from it first. Episodes never get a pre-roll.
+
+Everyone sees it: the plugin does not look at the user, so every Jellyfin
+account (family, Wizarr invitees, remote users over the tunnel) gets the
+pre-roll before a movie started from the beginning, on every client that plays
+intros.
