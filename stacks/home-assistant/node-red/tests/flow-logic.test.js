@@ -41,6 +41,11 @@
  * takes the main floor, vacuum only. The mop sections above were removed with
  * the mop nodes; sections M1-M9 cover the new run (order, zones, schedule,
  * ordered-clean fallback, buttons, Vikunja).
+ *
+ * 2026-12-07 (feat/roborock-carpet-max-deep): carpet rooms (master bedroom,
+ * closet, Rachel's office) on fan max + route deep_plus, the rest on balanced +
+ * standard, water always off; the closet runs as its own job before the two
+ * baths; battery gates 75 % / 45 %. Section M10.
  */
 const fs = require("fs");
 const path = require("path");
@@ -192,7 +197,7 @@ console.log("Item 2 -- stale-wait guard (generation token) after a reconnect rec
   const toMsg = {};
   run("arm_48", toMsg, f3);
   const to = run("f_to_w_48", toMsg, f3);
-  ok(to && to.rr_stage === "Master bedroom zone B" && to.rr_mins === 40, "normal w_48 timeout passes -> stall msg");
+  ok(to && to.rr_stage === "Master bedroom zone B" && to.rr_mins === 75, "normal w_48 timeout passes -> stall msg");
 }
 
 console.log("Item 3 -- startup check (f_boot) + f_track interrupted (no stamps)");
@@ -241,10 +246,29 @@ console.log("Item 4b -- f_rcpoll resume / resume-drop");
   r = run("f_rcpoll", { rr_rc_full: 4 }, mkFlow({}),
           mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "97" })));
   ok(r[1] && r[2] && /did not resume/.test(r[2].notify.message), "charged+full 10 min -> drop");
-  // 150-min cap
+  // 330-min backstop (2026-12-07: 20 -> 80 % takes 174-276 min, the old 150-min cap dropped normal recharges)
   r = run("f_rcpoll", { rr_rc_polls: 74 }, mkFlow({}),
           mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "60" })));
-  ok(r[1] && r[2] && /within 150 min/.test(r[2].notify.message), "150-min cap -> drop");
+  ok(r[3] && !r[1], "150 min still charging (60 %) -> keep waiting");
+  r = run("f_rcpoll", { rr_rc_polls: 164 }, mkFlow({}),
+          mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "60" })));
+  ok(r[1] && r[2] && /within 330 min/.test(r[2].notify.message), "330-min backstop -> drop");
+  r = run("f_rcpoll", { rr_rc_full: 4 }, mkFlow({}),
+          mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "86" })));
+  ok(r[1] && /past 85%/.test(r[2].notify.message), ">= 85 % and not cleaning for 5 polls -> drop (she resumes at 80 %)");
+  r = run("f_rcpoll", { rr_rc_full: 4 }, mkFlow({}),
+          mkGlobal(state({ "sensor.miss_slave_status": "charging", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_battery": "79" })));
+  ok(r[3] && r[3].rr_rc_full === 0, "below 85 % -> counter resets, keep waiting");
+  // run generation: a cancel + new Daily clean during the recharge must not be taken as "resumed"
+  r = run("f_rcpoll", { rr_rc_gen: 3 }, mkFlow({ rr_startgen: 4 }), mkGlobal(state({ "sensor.miss_slave_status": "segment_cleaning" })));
+  ok(r.every((x) => x === null), "f_rcpoll: newer run (rr_startgen moved on) -> dropped silently, the new sweep is not 'resumed'");
+  r = run("f_rcpoll", { rr_rc_gen: 4 }, mkFlow({ rr_startgen: 4 }), mkGlobal(state({ "sensor.miss_slave_status": "segment_cleaning" })));
+  ok(r[0], "f_rcpoll: same run -> resumed");
+  {
+    const fg = mkFlow({ rr_waitgen: 2, rr_startgen: 6 });
+    const m = run("f_rc", { rr_wgen: 2 }, fg, mkGlobal(state({ "sensor.miss_slave_battery": "14", "sensor.miss_slave_cleaning_progress": "50" })));
+    ok(m[1] && m[1].rr_rc_gen === 6, "f_rc stamps the run generation on the recharge hand-off");
+  }
 }
 
 console.log("Wiring -- structural rewires and deletions");
@@ -344,21 +368,26 @@ console.log("E -- Rachel's office runs as its own last job (2026-11-05)");
   eq(byId[OFFICE.armBat].wires, [[OFFICE.waitBat]], "arm -> wait battery");
   const wb = byId[OFFICE.waitBat];
   ok(wb.type === "ha-wait-until" && wb.entityId === "sensor.miss_slave_battery" && wb.property === "state"
-     && wb.comparator === "gte" && wb.value === "30" && wb.valueType === "num" && wb.timeout === "90"
-     && wb.timeoutUnits === "minutes" && wb.checkCurrentState === true, "wait battery >=30%, 90 min, checks current state");
+     && wb.comparator === "gte" && wb.value === "45" && wb.valueType === "num" && wb.timeout === "120"
+     && wb.timeoutUnits === "minutes" && wb.checkCurrentState === true, "wait battery >=45%, 120 min, checks current state (office on Max + Deep+, 2026-12-07)");
   eq(wb.wires, [[OFFICE.guardBat], [OFFICE.batTimeout]], "battery ok -> guard, timeout -> skip");
   eq(byId[OFFICE.guardBat].wires, [[OFFICE.modeSet]], "guard -> mode: vacuum (O)");
   eq(byId[OFFICE.batTimeout].wires, [["d_55"], ["lo_tr_restd"], ["lo_n_short"]], "battery timeout -> d_55 + tracker + notify (no stall)");
-  // mode chain mirrors (R): set vacuum -> settle -> check -> one retry -> clean
+  // mode chain mirrors (R), plus the carpet profile (2026-12-07): set vacuum -> fan max ->
+  // route deep_plus -> settle -> check -> one retry (vacuum, fan, route) -> clean
   for (const [o, r] of [["modeSet", "s_mv_R"], ["modeRetry", "s_mv2_R"]]) {
     eq(byId[OFFICE[o]].data, byId[r].data, `${o} same call as ${r}`);
   }
   eq(byId[OFFICE.modeSettle].timeout, byId["d_mv_R"].timeout, "mode settle same timing as (R)");
-  eq(byId[OFFICE.modeSet].wires, [[OFFICE.modeSettle]], "mode set -> settle");
+  eq(byId[OFFICE.modeSet].wires, [["s_fan_O"]], "mode set -> fan");
+  eq(byId["s_fan_O"].wires, [["s_rt_O"]], "fan -> route");
+  eq(byId["s_rt_O"].wires, [[OFFICE.modeSettle]], "route -> settle");
   eq(byId[OFFICE.modeSettle].wires, [[OFFICE.modeCheck]], "settle -> check");
   eq(byId[OFFICE.modeCheck].wires, [[OFFICE.clean], [OFFICE.modeRetry]], "check -> clean / retry");
-  eq(byId[OFFICE.modeRetry].wires, [[OFFICE.clean]], "retry -> clean");
-  ok(byId[OFFICE.modeCheck].func === byId["f_mv_R"].func.replace("(R)", "(O)"), "mode check body = f_mv_R");
+  eq(byId[OFFICE.modeRetry].wires, [["s_fan2_O"]], "retry -> fan");
+  eq(byId["s_fan2_O"].wires, [["s_rt2_O"]], "fan retry -> route retry");
+  eq(byId["s_rt2_O"].wires, [[OFFICE.modeSettle]], "route retry -> settle -> check again");
+  ok(/const want = \{fan: 'max', route: 'deep_plus'\}/.test(byId[OFFICE.modeCheck].func), "office check wants max / deep_plus");
   let mc = run(OFFICE.modeCheck, {}, mkFlow({}), mkGlobal(state({ "select.miss_slave_cleaning_mode": "vac_and_mop" })));
   ok(!mc[0] && mc[1], "mode still vac_and_mop -> retry");
   mc = run(OFFICE.modeCheck, {}, mkFlow({}), mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum" })));
@@ -368,9 +397,9 @@ console.log("E -- Rachel's office runs as its own last job (2026-11-05)");
   eq(byId[OFFICE.arm].wires, [[OFFICE.wait]], "arm -> wait dock (office)");
   const w = byId[OFFICE.wait];
   ok(w.type === "ha-wait-until" && w.entityId === "sensor.miss_slave_status" && w.value === "charging"
-     && w.timeout === "40" && w.checkCurrentState === false, "wait dock (office): charging, 40 min, change-only");
+     && w.timeout === "75" && w.checkCurrentState === false, "wait dock (office): charging, 75 min (Deep+), change-only");
   eq(w.wires, [[OFFICE.done], [OFFICE.timeout]], "wait success -> done?, timeout -> timeout fn");
-  eq(byId[OFFICE.done].wires, [["d_55", OFFICE.evtDone], ["d_55"], ["lo_n_short"]], "done? -> d_55 (+officedone) / d_55 / notify");
+  eq(byId[OFFICE.done].wires, [["d_55", OFFICE.evtDone], ["d_55"], ["lo_n_short"], ["d_srcpoll", "lo_tr_src"]], "done? -> d_55 (+officedone) / d_55 / notify / recharge watcher");
   eq(byId[OFFICE.timeout].wires, [["lo_stop_54"]], "office timeout -> stop");
   eq(byId[OFFICE.evt].wires, [["lo_tr_rest"]], "evt office -> tracker");
   eq(byId[OFFICE.evtDone].wires, [["lo_tr_restd"]], "evt officedone -> tracker");
@@ -398,7 +427,7 @@ console.log("E -- Rachel's office runs as its own last job (2026-11-05)");
   eq(run(OFFICE.done, { rr_wgen: 5 }, mkFlow({ rr_waitgen: 5, rr_cancel: true })), null, "office done dropped when cancelled");
   ok(run(OFFICE.done, { rr_wgen: 5 }, mkFlow({ rr_waitgen: 5 }))[0], "no start time (reconnect recovery) -> done");
   const to = run(OFFICE.timeout, { rr_wgen: 5 }, mkFlow({ rr_waitgen: 5 }));
-  ok(to && to.rr_stage === "Rachel's office (last)" && to.rr_mins === 40, "office timeout -> stall msg");
+  ok(to && to.rr_stage === "Rachel's office (last)" && to.rr_mins === 75, "office timeout -> stall msg");
   eq(run(OFFICE.timeout, { rr_wgen: 4 }, mkFlow({ rr_waitgen: 5 })), null, "stale office timeout dropped");
 
   // battery gate: generation guard + skip path
@@ -470,8 +499,13 @@ console.log("Stage dock watcher -- wiring and timings");
      byId["li_stop"].links.includes("lo_stop_dw"), "link-ins list the new link-outs");
   const C = (byId["f_dw"].func.match(/const C = (\{[^}]*\})/) || [])[1];
   eq(C, "{ LEFT_MIN: 3, RETURN_MAX_MIN: 6, RETRY_MIN: 5, HOLD_MIN: 30 }", "dock watcher timings");
-  // stage caps unchanged (they bound a stage that never comes home; zone A alone takes 20-26 min)
-  eq(["w_42", "w_48", "w_54", "w_R2", OFFICE.wait].map((i) => byId[i].timeout), ["40", "40", "150", "60", "40"], "stage caps");
+  // stage caps (they bound a stage that never comes home). 2026-12-07, Deep+: zone A took 15.2 min
+  // and the office 15 min at Balanced; Deep+ covers ~0.47 m2/min vs 1.0 -> ~2.1x = ~32 min + return
+  // + a mid-job empty ~ 37 min, so 75 min (2x margin); zone B (9 min) and the closet / baths keep room.
+  eq(["w_42", "w_48", "w_54", "w_R2", OFFICE.wait].map((i) => byId[i].timeout), ["75", "75", "150", "60", "75"], "stage caps");
+  for (const [to, m] of [["f_to_w_42", 75], ["f_to_w_48", 75], [OFFICE.timeout, 75], ["f_to_w_R2", 60], ["f_to_w_54", 150]]) {
+    ok(new RegExp("rr_mins = " + m + ";").test(byId[to].func), `${to}: stall note says ${m} min`);
+  }
   for (const id of ["f_to_w_42", "f_to_w_48", "f_to_w_54", "f_to_w_R2", OFFICE.timeout]) {
     ok(byId[id].func.includes("_dw.force = true"), `${id} hands a near-dock timeout to f_dw`);
   }
@@ -960,10 +994,28 @@ console.log("M2 -- vacuum only: no mop day, mop steps, water watch or mop helper
                    "set_mop_mode", "start_wash_then_charge", "button.mr_slave_mopping", "tasks/46", "rrMopDue"]) {
     ok(!txt.includes(s), `no ${s} left in flows.json`);
   }
-  const modes = flows.filter((n) => n.action === "select.select_option");
-  ok(modes.length >= 10 && modes.every((n) => JSON.parse(n.data).option === "vacuum" && JSON.parse(n.data).entity_id === "select.miss_slave_cleaning_mode"),
+  // select writes (2026-12-07): cleaning mode only ever vacuum; the mop ROUTE select
+  // (select.miss_slave_mop_mode: the path the robot drives, no water) only standard /
+  // deep_plus; nothing writes the water (mop intensity) select at all.
+  const sel = flows.filter((n) => n.action === "select.select_option");
+  const ent = (n) => (n.data.match(/"entity_id": "([^"]+)"/) || [])[1];
+  const modes = sel.filter((n) => ent(n) === "select.miss_slave_cleaning_mode");
+  ok(modes.length >= 10 && modes.every((n) => n.dataType === "json" && JSON.parse(n.data).option === "vacuum"),
      "every cleaning-mode call sets select.miss_slave_cleaning_mode to vacuum");
-  eq(byId["d_57"].wires, [["s_67", "f_ev_done"]], "end of run: final empty -> vacuum mode AND evt done side by side (no mop gate)");
+  const routes = sel.filter((n) => ent(n) === "select.miss_slave_mop_mode");
+  ok(routes.length === 9 && routes.every((n) => [...n.data.matchAll(/"(\w+)"/g)].map((m) => m[1])
+       .filter((w) => !["entity_id", "option", "closet", "baths", "select"].includes(w) && !/^select\./.test(w))
+       .every((w) => ["standard", "deep_plus"].includes(w))), "route writes only standard / deep_plus");
+  eq(sel.filter((n) => !["select.miss_slave_cleaning_mode", "select.miss_slave_mop_mode"].includes(ent(n))).map((n) => n.id), [],
+     "no other select is written (never the mop intensity / water)");
+  ok(!/mop_intensity|water_box|set_clean_motor_mode|set_custom_mode/.test(JSON.stringify(flows.filter((n) => n.type === "api-call-service"))),
+     "no raw water / motor-mode command and no intensity write in any service call");
+  const fans = flows.filter((n) => n.action === "vacuum.set_fan_speed");
+  ok(fans.length === 9 && fans.every((n) => /"entity_id": "vacuum\.miss_slave"/.test(n.data)
+       && [...n.data.matchAll(/"(\w+)"/g)].map((m) => m[1]).filter((w) => !["entity_id", "fan_speed", "closet", "baths"].includes(w) && !/^vacuum\./.test(w))
+       .every((w) => ["max", "balanced"].includes(w))), "fan writes: Miss Slave only, max or balanced");
+  eq(byId["d_57"].wires, [["f_endmode", "f_ev_done"]], "end of run: final empty -> (robot not cleaning?) vacuum mode AND evt done side by side (no mop gate)");
+  eq(byId["f_endmode"].wires, [["s_67"]], "f_endmode -> s_67");
   eq(byId["s_67"].wires, [[]], "s_67 (end-of-run mode set) is a leaf: a failed call can't leave the run active");
   eq(byId["f_pre"].outputs, 2, "f_pre: 2 outputs (no mop-only route)");
   eq(byId["f_pre"].wires, [["lo_R", "f_ev_start"], ["lo_n_pre"]], "f_pre -> main sweep + start evt / preflight note");
@@ -1019,14 +1071,14 @@ console.log("M4 -- room order: five jobs, ordered segments, office last");
 {
   // the run: main sweep -> master bedroom A -> dump -> B -> closet + baths -> office
   eq(jsonataSegs("s_49"), [[12, 10, 11, 3, 7, 5], [12, 10, 11, 3, 7, 5]], "main sweep: laundry, garage, half bath, kitchen, living (+entry), hall");
-  eq(jsonataSegs("s_R2"), [[2, 1, 9], [2, 1, 9]], "closet + baths: closet, master bath, full bath");
+  eq(jsonataSegs("s_R2"), [[2], [1, 9], [1, 9]], "closet + baths stage: closet alone (part 1), then master bath, full bath (part 2)");
   for (const id of ["s_49", "s_R2"]) {
     ok(byId[id].dataType === "jsonata", `${id} is JSONata (ordered form + plain fallback)`);
-    ok(/\$\$\.rr_noorder = true \? \{"segments": \[[\d, ]+\], "repeat": 1\} : \{"segments": \[[\d, ]+\], "repeat": 1, "clean_order_mode": 1\}/.test(byId[id].data),
+    ok(/\$\$\.rr_noorder = true \? \{"segments": \[[\d, ]+\], "repeat": 1\} : \{"segments": \[[\d, ]+\], "repeat": 1, "clean_order_mode": 1\}\)?\]\}$/.test(byId[id].data.replace(/ : \$error\([^)]*\)/, "")),
        `${id}: clean_order_mode 1 unless rr_noorder`);
     ok(/"command": "app_segment_clean"/.test(byId[id].data) && /"entity_id": "vacuum\.miss_slave"/.test(byId[id].data), `${id}: app_segment_clean on Miss Slave`);
   }
-  const all = [...jsonataSegs("s_49")[0], 4, ...jsonataSegs("s_R2")[0], ...JSON.parse(byId[OFFICE.clean].data).params[0].segments];
+  const all = [...jsonataSegs("s_49")[0], 4, ...jsonataSegs("s_R2")[0], ...jsonataSegs("s_R2")[1], ...JSON.parse(byId[OFFICE.clean].data).params[0].segments];
   eq(all, [12, 10, 11, 3, 7, 5, 4, 2, 1, 9, 8], "whole run in the owner's order, every segment once");
   ok(!all.includes(6), "no segment 6 (Spare Bedroom 1 is not on her map)");
   // stage chain
@@ -1042,30 +1094,44 @@ console.log("M4 -- room order: five jobs, ordered segments, office last");
   eq(byId["f_R1c"].wires, [["arm_Abat"]], "cancel? -> battery gate");
   eq(byId["arm_Abat"].wires, [["w_Abat"]], "arm -> wait battery");
   const wb = byId["w_Abat"];
-  ok(wb.comparator === "gte" && wb.value === "50" && wb.valueType === "num" && wb.timeout === "120" && wb.timeoutUnits === "minutes"
-     && wb.checkCurrentState === true, "master bedroom gate: battery >= 50 %, 120 min, checks current state");
+  ok(wb.comparator === "gte" && wb.value === "75" && wb.valueType === "num" && wb.timeout === "120" && wb.timeoutUnits === "minutes"
+     && wb.checkCurrentState === true, "master bedroom gate: battery >= 75 % (Max + Deep+, 2026-12-07), 120 min, checks current state");
   eq(wb.wires, [["g_Abat"], ["f_Abat_to"]], "battery ok -> guard, timeout -> stop");
   eq(byId["g_Abat"].wires, [["lo_runA"]], "guard -> master bedroom");
   eq(byId["lo_runA"].links, ["li_runA"], "lo_runA -> li_runA");
   eq(byId["li_runA"].wires, [["s_36"]], "zone A sets vacuum mode first");
   eq(byId["s_37"].wires, [["arm_42", "f_ev_za"]], "zone A -> arm + evt zoneA");
-  eq(byId["f_short_A"].wires, [["d_44"], ["lo_n_shA"]], "zone A done -> settle");
+  eq(byId["f_short_A"].wires, [["d_44"], ["lo_n_shA"], ["d_srcpoll", "lo_tr_src"]], "zone A done -> settle / note / recharge watcher");
   eq(byId["d_44"].wires, [["s_45", "d_46"]], "settle -> empty (A) + collect");
   ok(JSON.parse(byId["s_45"].data).command === "app_start_collect_dust", "dust-bin empty between the two master bedroom halves");
   eq(byId["f_47"].wires, [["lo_zB"]], "-> zone B");
-  eq(byId["f_short_B"].wires, [["d_50", "f_ev_zbdone"], ["lo_n_shB"]], "zone B done -> settle");
+  eq(byId["f_short_B"].wires, [["d_50", "f_ev_zbdone"], ["lo_n_shB"], ["d_srcpoll", "lo_tr_src"]], "zone B done -> settle / note / recharge watcher");
   eq(byId["d_50"].wires, [["s_51", "d_52"]], "settle -> empty (B) + collect");
-  eq(byId["f_53"].wires, [["lo_R2"]], "-> closet + baths");
+  eq(byId["f_53"].wires, [["lo_R2"]], "-> closet + baths (no gate: owner decided on two gates)");
+  for (const id of ["arm_Cbat", "w_Cbat", "g_Cbat", "f_Cbat_to"]) ok(!byId[id], `${id} not in the flow`);
   eq(byId["lo_R2"].links, ["li_R2"], "lo_R2 -> li_R2");
-  eq(byId["li_R2"].wires, [["s_mv_R2"]], "closet + baths sets vacuum mode first");
+  eq(byId["li_R2"].wires, [["f_r2part"]], "closet + baths: stage part first");
+  eq(byId["f_r2part"].wires, [["s_mv_R2"]], "then vacuum mode");
   eq(byId["s_mv_R2"].data, byId["s_mv_R"].data, "same mode call as the sweep");
   eq(byId["f_mv_R2"].wires, [["s_R2"], ["s_mv2_R2"]], "mode check -> clean / retry");
-  eq(byId["s_mv2_R2"].wires, [["s_R2"]], "retry -> clean");
+  eq(byId["s_mv_R2"].wires, [["s_fan_C"]], "vacuum -> fan");
+  eq(byId["s_fan_C"].wires, [["s_rt_C"]], "fan -> route");
+  eq(byId["s_rt_C"].wires, [["d_mv_R2"]], "route -> settle");
+  eq(byId["d_mv_R2"].wires, [["f_mv_R2"]], "settle -> check");
+  eq(byId["s_mv2_R2"].wires, [["s_fan2_C"]], "retry -> fan");
+  eq(byId["s_fan2_C"].wires, [["s_rt2_C"]], "fan retry -> route retry");
+  eq(byId["s_rt2_C"].wires, [["d_mv_R2"]], "route retry -> settle -> check again");
   eq(byId["s_R2"].wires, [["arm_R2", "f_ev_r2"]], "clean -> arm + evt r2");
   eq(byId["arm_R2"].wires, [["w_R2"]], "arm -> wait dock (closet + baths)");
   ok(byId["w_R2"].value === "charging" && byId["w_R2"].checkCurrentState === false, "wait dock: charging, change-only");
   eq(byId["w_R2"].wires, [["f_r2done"], ["f_to_w_R2"]], "wait -> done? / timeout");
-  eq(byId["f_r2done"].wires, [[OFFICE.settle, "f_ev_r2done"], [OFFICE.settle], ["lo_n_short"]], "done -> office stage (+r2done)");
+  eq(byId["f_r2done"].wires, [[OFFICE.settle, "f_ev_r2done"], [OFFICE.settle], ["lo_n_short"], ["d_C2s", "f_ev_r2done"], ["d_C2s"], ["d_srcpoll", "lo_tr_src"]],
+     "baths done -> office stage (+r2done); closet done -> closet empty, then the baths (+r2done)");
+  eq(byId["d_C2s"].wires, [["s_C2e", "d_C2c"]], "closet settle -> empty + collect");
+  ok(JSON.parse(byId["s_C2e"].data).command === "app_start_collect_dust", "dust-bin empty between the closet and the baths");
+  eq(byId["d_C2c"].wires, [["f_C2c"]], "collect -> cancel?");
+  eq(byId["f_C2c"].wires, [["f_r2part"]], "cancel? -> part 2 (baths)");
+  ok(!byId["cat_mid"].scope.includes("s_C2e"), "closet empty stays best-effort");
   eq(byId["f_to_w_R2"].wires, [["lo_stop_R2"]], "timeout -> stop");
   ok(byId["li_stop"].links.includes("lo_stop_R2"), "li_stop lists the closet + baths stop");
   ok(!byId["lo_stop_Abat"] && !byId["li_stop"].links.includes("lo_stop_Abat"), "no stop link for the master bedroom battery gate (it continues)");
@@ -1073,10 +1139,12 @@ console.log("M4 -- room order: five jobs, ordered segments, office last");
   const STG = [...byId["f_dw"].func.match(/const STAGES = \{([^}]*)\}/)[1].matchAll(/^\s*'?(\w+)'?:/gm)].map((m) => m[1]);
   const WAT = byId["f_dockevt"].func.match(/const _watched = \[([^\]]*)\]/)[1].replace(/'/g, "").split(/,\s*/);
   ok(STG.length >= 5 && STG.every((k) => WAT.includes(k)), `f_dockevt watched list covers every f_dw stage (${STG.join(", ")})`);
-  eq(byId[OFFICE.done].wires, [["d_55", OFFICE.evtDone], ["d_55"], ["lo_n_short"]], "office last -> final empty");
+  eq(byId[OFFICE.done].wires, [["d_55", OFFICE.evtDone], ["d_55"], ["lo_n_short"], ["d_srcpoll", "lo_tr_src"]], "office last -> final empty");
   // catches: the first robot command retries the start; later commands cancel
   eq(byId["cat_38"].scope, ["s_mv_R", "s_mv2_R"], "start retry covers the first mode calls");
-  for (const id of ["s_36", "s_mv2_A", "s_37", "s_mv_B", "s_mv2_B", "s_43", "s_mv_R2", "s_mv2_R2", OFFICE.modeSet, OFFICE.modeRetry, OFFICE.clean]) {
+  for (const id of ["s_36", "s_mv2_A", "s_37", "s_mv_B", "s_mv2_B", "s_43", "s_mv_R2", "s_mv2_R2", OFFICE.modeSet, OFFICE.modeRetry, OFFICE.clean,
+    "s_fan_A", "s_rt_A", "s_fan2_A", "s_rt2_A", "s_fan_B", "s_rt_B", "s_fan2_B", "s_rt2_B",
+    "s_fan_C", "s_rt_C", "s_fan2_C", "s_rt2_C", "s_fan_O", "s_rt_O", "s_fan2_O", "s_rt2_O"]) {
     ok(byId["cat_mid"].scope.includes(id), `${id} failure -> catch mid-run (alert + cancel)`);
   }
   ok(!byId["cat_mid"].scope.includes("s_49") && !byId["cat_mid"].scope.includes("s_R2"), "ordered cleans are caught by cat_ord, not cat_mid");
@@ -1106,7 +1174,7 @@ console.log("M5 -- ordered clean failed: 30 s, ordered once more, then plain onc
     for (const text of HA_TEXTS) {
       const f = mkFlow({ rr_startgen: 3 });
       // 1st failure: never plain straight away, wait 30 s and retry ordered
-      let r = run("f_ordfb", err(src, text), f);
+      let r = run("f_ordfb", err(src, text, src === "s_R2" ? { rr_r2_part: "baths" } : {}), f);
       ok(r[2] && r.filter(Boolean).length === 1 && r[2].rr_ordtry === 1 && r[2].rr_noorder !== true && !r[2].error && r[2].rr_ord_gen === 3,
          `${src} "${text}": 1st failure -> 30 s wait, still ordered`);
       // after the wait: ordered retry on the same node
@@ -1128,7 +1196,7 @@ console.log("M5 -- ordered clean failed: 30 s, ordered once more, then plain onc
     f.set("rr_cancel", true);
     eq(run("f_ordgo", Object.assign({}, w), f), null, "hand stop during the 30 s wait -> ordered retry dropped");
     const f2 = mkFlow({ rr_startgen: 5 });
-    const w2 = run("f_ordfb", err("s_R2"), f2)[2];
+    const w2 = run("f_ordfb", err("s_R2", null, { rr_r2_part: "baths" }), f2)[2];
     f2.set("rr_startgen", 6);
     eq(run("f_ordgo", Object.assign({}, w2), f2), null, "newer start during the 30 s wait -> ordered retry dropped");
     eq(run("f_ordfb", err("s_49"), mkFlow({ rr_cancel: true })), NONE, "failure after a cancel -> nothing");
@@ -1136,6 +1204,11 @@ console.log("M5 -- ordered clean failed: 30 s, ordered once more, then plain onc
   // unknown source -> f_fail
   let r = run("f_ordfb", err("x"), mkFlow({}));
   ok(r[4] && r.filter(Boolean).length === 1, "unknown source -> f_fail");
+  // the closet (part 1) is a plain single-room clean: no ordered ladder; a missing part is never guessed
+  r = run("f_ordfb", err("s_R2", null, { rr_r2_part: "closet" }), mkFlow({}));
+  ok(r[4] && r.filter(Boolean).length === 1, "closet clean failed -> f_fail at once (no 30 s / plain resends)");
+  r = run("f_ordfb", err("s_R2"), mkFlow({}));
+  ok(r[4] && r.filter(Boolean).length === 1, "s_R2 failed with no part -> f_fail (no baths guess)");
   // per stage: a sweep that needed the plain form (or one ordered retry) does not carry that into closet + baths or the next run
   const gm = mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum" }));
   r = run("f_mv_R2", { rr_noorder: true, rr_ordtry: 1, x: 1 }, mkFlow({}), gm);
@@ -1145,7 +1218,7 @@ console.log("M5 -- ordered clean failed: 30 s, ordered once more, then plain onc
   {
     // s_R2's first failure after a sweep that went plain: back to the 30 s ordered retry, not straight to f_fail
     const f = mkFlow({ rr_startgen: 1 });
-    const fromSweep = run("f_mv_R2", { rr_noorder: true, rr_ordtry: 1 }, f, gm)[0];
+    const fromSweep = run("f_mv_R2", { rr_noorder: true, rr_ordtry: 1, rr_r2_part: "baths" }, f, gm)[0];
     r = run("f_ordfb", Object.assign(fromSweep, { error: { message: HA_TEXTS[0], source: { id: "s_R2" } } }), f);
     ok(r[2] && r[2].rr_ordtry === 1, "closet + baths starts its own ordered-retry ladder");
   }
@@ -1169,7 +1242,7 @@ console.log("M6 -- master bedroom: two zones on Miss Slave's map, dump between t
   ok(r && r.k === 7 && !("rr_stage" in r) && fA.get("rr_pending") === "" && !fA.get("rr_cancel"), "battery timeout -> continue (no stall msg, run not cancelled)");
   eq(byId["f_Abat_to"].wires, [["lo_runA"]], "battery timeout -> master bedroom zone A (same as battery ok)");
   eq(byId["g_Abat"].wires, [["lo_runA"]], "battery ok -> master bedroom zone A");
-  ok(/recharge/.test(byId["f_Abat_to"].func) && /50%/.test(byId["f_Abat_to"].func), "f_Abat_to explains why it continues");
+  ok(/recharge/.test(byId["f_Abat_to"].func) && /75%/.test(byId["f_Abat_to"].func), "f_Abat_to explains why it continues");
   eq(run("f_Abat_to", { rr_wgen: 2 }, mkFlow({ rr_waitgen: 2, rr_cancel: true })), null, "battery timeout after a cancel -> nothing");
   // f_stall still uses rr_why when a stage passes one
   const s = run("f_stall", { rr_stage: "X", rr_mins: 5, rr_why: "Custom why." }, mkFlow({}), mkGlobal(state({ "sensor.miss_slave_status": "charging" })));
@@ -1207,11 +1280,20 @@ console.log("M7 -- closet + baths stage and the tracker");
   eq(tr[0][0].payload.phase, "Master bedroom — zone A", "zoneA phase");
   tr = run("f_track", { rr_evt: "zbdone" }, ft);
   eq(tr[1][0].payload.stamp, "input_datetime.rr_last_clean_master_bedroom", "zbdone stamps the master bedroom");
-  tr = run("f_track", { rr_evt: "r2" }, ft);
-  eq(tr[0][0].payload.phase, "Closet and baths (3 rooms)", "r2 phase");
+  tr = run("f_track", { rr_evt: "r2", rr_r2_part: "closet" }, ft);
+  eq(tr[0][0].payload.phase, "Closet and baths — master closet (carpet)", "r2 phase (closet)");
+  tr = run("f_track", { rr_evt: "r2done", rr_r2_part: "closet" }, ft);
+  eq(tr[1][0].payload.stamp, ["input_datetime.rr_last_clean_master_bedroom_closet"], "r2done (closet) stamps the closet only");
+  eq(tr[0][0].payload.phase, "Dock — emptying before the master bath and full bath", "closet done phase");
+  tr = run("f_track", { rr_evt: "r2", rr_r2_part: "baths" }, ft);
+  eq(tr[0][0].payload.phase, "Closet and baths — master bath and full bath", "r2 phase (baths)");
+  tr = run("f_track", { rr_evt: "r2done", rr_r2_part: "baths" }, ft);
+  eq(tr[1][0].payload.stamp, ["master_bathroom", "bathroom_1"].map((k) => "input_datetime.rr_last_clean_" + k),
+     "r2done (baths) stamps master bath, full bath");
+  // a recovered r2done (dock watcher / HA reconnect) carries no part: the tracker reads flow rr_r2_part
+  ft.set("rr_r2_part", "closet");
   tr = run("f_track", { rr_evt: "r2done" }, ft);
-  eq(tr[1][0].payload.stamp, ["master_bedroom_closet", "master_bathroom", "bathroom_1"].map((k) => "input_datetime.rr_last_clean_" + k),
-     "r2done stamps closet, master bath, full bath");
+  eq(tr[1][0].payload.stamp, ["input_datetime.rr_last_clean_master_bedroom_closet"], "r2done without msg part -> flow part (closet)");
   const all = JSON.stringify(byId["f_track"].func);
   ok(!/bedroom_1'|front_door_entry/.test(all), "no Spare Bedroom 1 / Front Door Entry stamps");
   eq(run("f_ev_r2", {}).rr_evt, "r2", "f_ev_r2");
@@ -1234,7 +1316,9 @@ console.log("M8 -- room buttons: vacuum mode, then the room's segment on her map
   eq(run("f_btn", { topic: "input_button.rr_clean_front_door_entry" }), null, "Front Door Entry button removed (living room covers the entry)");
   eq(byId["f_btn"].wires, [["s_btnmode"]], "f_btn -> vacuum mode");
   eq(byId["s_btnmode"].data, byId["s_mv_R"].data, "button mode = select vacuum");
-  eq(byId["s_btnmode"].wires, [["d_btn"]], "mode -> settle");
+  eq(byId["s_btnmode"].wires, [["s_btnfan"]], "mode -> fan");
+  eq(byId["s_btnfan"].wires, [["s_btnrt"]], "fan -> route");
+  eq(byId["s_btnrt"].wires, [["d_btn"]], "route -> settle");
   eq(byId["d_btn"].wires, [["s_btnseg"]], "settle -> clean");
   ok(byId["s_btnseg"].dataType === "jsonata" && /"segments": \$\$\.rr_segments/.test(byId["s_btnseg"].data), "clean uses msg.rr_segments");
   eq(byId["t_room"].entities.entity.slice().sort(), Object.keys(BTN).map((k) => "input_button.rr_clean_" + k).sort(), "stamp trigger lists the 11 buttons");
@@ -1266,5 +1350,284 @@ console.log("M9 -- Vikunja chores: Mr Slave kept, Miss Slave added, 46/48 gone")
   ok(r[4] && r[4].payload.task === 92 && r.filter(Boolean).length === 1, "Miss Slave sensors done -> only out4; 93 (bag) presses nothing");
   eq(run("f_vk2", { payload: [T(97, "0001-01-01T00:00:00Z")] }, mkFlow({ vik_done_97: "x" })), null, "reopened (zero done_at) -> nothing");
 }
+console.log("M10 -- carpet on Max + Deep+, hard floor on Balanced + Standard, water always off (2026-12-07)");
+{
+  const vac = (fan, route, mode) => mkGlobal(state({
+    "select.miss_slave_cleaning_mode": mode || "vacuum",
+    "vacuum.miss_slave": { state: "docked", attributes: { fan_speed: fan } },
+    "select.miss_slave_mop_mode": route,
+  }));
+  // carpet stages: vacuum first (water off), then fan max + route deep_plus, verified before the job
+  const CARPET = { A: ["s_36", "d_mv_A", "f_mv_A", "s_mv2_A", "s_37"], B: ["s_mv_B", "d_mv_B", "f_mv_B", "s_mv2_B", "s_43"],
+    O: [OFFICE.modeSet, OFFICE.modeSettle, OFFICE.modeCheck, OFFICE.modeRetry, OFFICE.clean] };
+  for (const [t, [mode, settle, check, retry, job]] of Object.entries(CARPET)) {
+    eq(byId[mode].wires, [[`s_fan_${t}`]], `${t}: vacuum -> fan`);
+    eq(JSON.parse(byId[`s_fan_${t}`].data), { entity_id: "vacuum.miss_slave", fan_speed: "max" }, `${t}: fan max`);
+    eq(byId[`s_fan_${t}`].wires, [[`s_rt_${t}`]], `${t}: fan -> route`);
+    eq(JSON.parse(byId[`s_rt_${t}`].data), { entity_id: "select.miss_slave_mop_mode", option: "deep_plus" }, `${t}: route deep_plus`);
+    eq(byId[`s_rt_${t}`].wires, [[settle]], `${t}: route -> settle`);
+    eq(byId[settle].wires, [[check]], `${t}: settle -> check`);
+    eq(byId[check].wires, [[job], [retry]], `${t}: check -> job / retry`);
+    eq(byId[retry].wires, [[`s_fan2_${t}`]], `${t}: retry vacuum -> fan`);
+    eq(byId[`s_fan2_${t}`].data, byId[`s_fan_${t}`].data, `${t}: retry fan = fan`);
+    eq(byId[`s_rt2_${t}`].data, byId[`s_rt_${t}`].data, `${t}: retry route = route`);
+    eq(byId[`s_fan2_${t}`].wires, [[`s_rt2_${t}`]], `${t}: retry fan -> route`);
+    eq(byId[`s_rt2_${t}`].wires, [[settle]], `${t}: retry route -> settle -> check again`);
+    let r = run(check, {}, mkFlow({}), vac("max", "deep_plus"));
+    ok(r[0] && !r[1], `${t}: vacuum + max + deep_plus -> job`);
+    r = run(check, {}, mkFlow({}), vac("balanced", "standard"));
+    ok(!r[0] && r[1], `${t}: still balanced / standard (guard reset after the dock flip) -> retry`);
+    r = run(check, {}, mkFlow({}), vac("max", "deep_plus", "unknown"));
+    ok(!r[0] && r[1], `${t}: custom preset (mode unknown) -> retry`);
+    r = run(check, {}, mkFlow({}), vac("max", "standard"));
+    ok(!r[0] && r[1], `${t}: route not deep_plus -> retry`);
+    r = run(check, {}, mkFlow({}), mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum" })));
+    ok(r[0] && !r[1], `${t}: fan / route not in HA states -> job (as before)`);
+    eq(run(check, {}, mkFlow({ rr_cancel: true }), vac("max", "deep_plus")), [null, null], `${t}: cancelled -> nothing`);
+  }
+  // hard floor: the sweep's vacuum write IS Balanced + water off + Standard (python-roborock
+  // VACUUM -> fan 102, water 200, route 300); the check makes sure the robot took it
+  eq(byId["s_mv_R"].wires, [["d_mv_R"]], "sweep: vacuum write = balanced / standard, no extra fan / route calls");
+  let r = run("f_mv_R", {}, mkFlow({}), vac("balanced", "standard"));
+  ok(r[0] && !r[1], "sweep: balanced / standard -> go");
+  r = run("f_mv_R", {}, mkFlow({}), vac("max", "deep_plus"));
+  ok(!r[0] && r[1], "sweep: still on the carpet profile -> retry (vacuum again)");
+  // closet / baths stage: part decides the profile and the segments
+  const f = mkFlow({});
+  const m1 = run("f_r2part", { rr_r2_t0: 1 }, f);
+  ok(m1.rr_r2_part === "closet" && f.get("rr_r2_part") === "closet", "entry from zone B -> part 1 closet");
+  r = run("f_mv_R2", Object.assign({ rr_noorder: true, rr_ordtry: 1 }, m1), mkFlow({}), vac("max", "deep_plus"));
+  ok(r[0] && !("rr_noorder" in r[0]) && !("rr_ordtry" in r[0]), "closet: max / deep_plus -> go; per-stage order flags cleared");
+  r = run("f_mv_R2", Object.assign({}, m1), mkFlow({}), vac("balanced", "standard"));
+  ok(!r[0] && r[1], "closet on balanced -> retry");
+  ok(/\$\$\.rr_r2_part = "closet" \? "max" : \$\$\.rr_r2_part = "baths" \? "balanced" : \$error\(/.test(byId["s_fan_C"].data) && byId["s_fan_C"].dataType === "jsonata", "C fan: max for the closet, balanced for the baths");
+  ok(/\$\$\.rr_r2_part = "closet" \? "deep_plus" : \$\$\.rr_r2_part = "baths" \? "standard" : \$error\(/.test(byId["s_rt_C"].data) && byId["s_rt_C"].dataType === "jsonata", "C route: deep_plus for the closet, standard for the baths");
+  eq(byId["s_fan2_C"].data, byId["s_fan_C"].data, "C retry fan = fan");
+  eq(byId["s_rt2_C"].data, byId["s_rt_C"].data, "C retry route = route");
+  ok(byId["s_R2"].data.startsWith('{"entity_id": "vacuum.miss_slave", "command": "app_segment_clean", "params": [$$.rr_r2_part = "closet" ? {"segments": [2], "repeat": 1} : '),
+     "closet alone, plain (one room, no order needed)");
+  // closet done -> stamp closet, empty, then the baths; baths done -> office
+  const T = new Date(2026, 11, 7, 10, 0).getTime();
+  f.set("rr_waitgen", 1);
+  const armed = withDate(T, () => run("arm_R2", Object.assign({}, m1), f));
+  r = withDate(T + 9 * 60e3, () => run("f_r2done", Object.assign({}, armed), f));
+  ok(r[3] && !r[0] && !r[1] && !r[2] && !r[4] && r[3].rr_r2_part === "closet", "closet done -> out3 (closet empty, then baths)");
+  const c = run("f_C2c", Object.assign({}, r[3]), f);
+  ok(c && c.rr_r2_next === "baths" && !("rr_r2_t0" in c), "after the closet empty -> part 2");
+  eq(run("f_C2c", {}, mkFlow({ rr_cancel: true })), null, "closet empty after a cancel -> nothing");
+  const m2 = run("f_r2part", c, f);
+  ok(m2.rr_r2_part === "baths" && f.get("rr_r2_part") === "baths" && !("rr_r2_next" in m2), "part 2 = baths");
+  r = run("f_mv_R2", Object.assign({}, m2), mkFlow({}), vac("balanced", "standard"));
+  ok(r[0], "baths: balanced / standard -> go");
+  r = run("f_mv_R2", Object.assign({}, m2), mkFlow({}), vac("max", "deep_plus"));
+  ok(!r[0] && r[1], "baths still on the closet's max / deep_plus -> retry");
+  const armed2 = withDate(T + 12 * 60e3, () => run("arm_R2", Object.assign({}, m2), f));
+  r = withDate(T + 25 * 60e3, () => run("f_r2done", Object.assign({}, armed2), f));
+  ok(r[0] && !r[3] && r[0].rr_r2_part === "baths", "baths done -> out0 (office)");
+  // short jobs: no stamp, a note, the run moves on
+  f.set("rr_r2_part", "closet");
+  const a3 = withDate(T, () => run("arm_R2", {}, f));
+  r = withDate(T + 60e3, () => run("f_r2done", Object.assign({}, a3), f));
+  ok(!r[0] && !r[1] && !r[3] && r[4] && /master closet ended early/.test(r[2].notify.title) && /master bath and full bath/.test(r[2].notify.message),
+     "closet back in 1 min -> no stamp, note, on to the baths");
+  f.set("rr_r2_part", "baths");
+  const a4 = withDate(T, () => run("arm_R2", {}, f));
+  r = withDate(T + 60e3, () => run("f_r2done", Object.assign({}, a4), f));
+  ok(r[1] && !r[4] && /Rachel's office/.test(r[2].notify.message), "baths back in 1 min -> no stamp, note, on to the office");
+  // recovery msgs (dock watcher / HA reconnect) carry no part: the flow part decides
+  r = run("f_r2done", { rr_wgen: 9 }, mkFlow({ rr_waitgen: 9, rr_r2_part: "closet" }));
+  ok(r[3] && r[3].rr_r2_part === "closet", "recovered closet -> closet path");
+  r = run("f_r2done", { rr_wgen: 9 }, mkFlow({ rr_waitgen: 9 }));
+  ok(r[0], "recovered with no part (a run from before this change) -> baths path (office next)");
+  // HA reconnect recovers either part through the same w_R2 output
+  for (const ph of ["Closet and baths — master closet (carpet)", "Closet and baths — master bath and full bath"]) {
+    const fr = mkFlow({ rr_run: { active: true, phase: ph }, rr_pending: "w_R2", rr_waitgen: 7 });
+    const o = run("f_hareconn", { payload: { event: "states_loaded" } }, fr, mkGlobal(state({ "sensor.miss_slave_status": "charging" })));
+    ok(o[4] && o.filter(Boolean).length === 1, `HA reconnect during "${ph}" -> out4 (f_r2done)`);
+  }
+  // room buttons: carpet rooms max / deep_plus, the rest balanced / standard
+  const CARPET_ROOMS = ["master_bedroom", "master_bedroom_closet", "rachels_office"];
+  for (const k of ["laundry_room", "garage_entrance", "half_bath", "kitchen", "living_room", "hallway", "master_bedroom",
+                   "master_bedroom_closet", "master_bathroom", "bathroom_1", "rachels_office"]) {
+    const b = run("f_btn", { topic: "input_button.rr_clean_" + k });
+    const want = CARPET_ROOMS.includes(k) ? ["max", "deep_plus"] : ["balanced", "standard"];
+    eq([b.rr_fan, b.rr_route], want, `button ${k}: ${want.join(" / ")}`);
+  }
+  ok(byId["s_btnfan"].data === '{"entity_id": "vacuum.miss_slave", "fan_speed": $$.rr_fan}' && byId["s_btnfan"].dataType === "jsonata", "button fan from msg.rr_fan");
+  ok(byId["s_btnrt"].data === '{"entity_id": "select.miss_slave_mop_mode", "option": $$.rr_route}' && byId["s_btnrt"].dataType === "jsonata", "button route from msg.rr_route");
+  eq(JSON.parse(byId["s_btnmode"].data), { entity_id: "select.miss_slave_cleaning_mode", option: "vacuum" }, "button: vacuum (water off) before fan / route");
+  // battery gates (2026-12-07): master bedroom 75 % (continue on timeout), office 45 % / 120 min (skip)
+  const sk = run(OFFICE.batTimeout, { rr_wgen: 1 }, mkFlow({ rr_waitgen: 1 }));
+  ok(sk[0] && sk[1].rr_evt === "officeskip" && /45% within 120 min/.test(sk[2].notify.message), "office skip note names 45% / 120 min");
+  ok(/≥75%/.test(byId["w_Abat"].name) && /≥45%/.test(byId[OFFICE.waitBat].name), "gate node names match their values");
+  const fA = mkFlow({ rr_waitgen: 2, rr_pending: "w_Abat" });
+  ok(run("f_Abat_to", { rr_wgen: 2 }, fA) && !fA.get("rr_cancel"), "master bedroom gate still continues on timeout");
+  eq(run("f_track", { rr_evt: "zbdone" }, mkFlow({ rr_run: { active: true, phase: "x", cancelled: false, near: "" } }))[0][0].payload.phase,
+     "Dock — emptying before the closet and baths", "zbdone phase");
+}
+
+console.log("M11 -- review fixes: mid-job recharge, retry re-check, stage caps, closet nits (2026-12-07)");
+{
+  const G = (st) => mkGlobal(state(st));
+  const LOW = { "sensor.miss_slave_battery": "18", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_status": "charging" };
+  const DONE = { "sensor.miss_slave_battery": "35", "sensor.miss_slave_cleaning_progress": "0", "sensor.miss_slave_status": "charging" };
+  // S1: each non-sweep dock handler tells a recharge dock from the job end
+  const H = [["f_short_A", "A", 2, 3, {}], ["f_short_B", "B", 2, 3, {}], ["f_r2done", "C", 5, 6, { rr_r2_part: "closet" }], [OFFICE.done, "O", 3, 4, {}]];
+  for (const [id, stg, idx, n, fl] of H) {
+    eq(byId[id].outputs, n, `${id}: ${n} outputs`);
+    eq(byId[id].wires[idx], ["d_srcpoll", "lo_tr_src"], `${id} out${idx} -> recharge watcher + tracker`);
+    const f = mkFlow(Object.assign({ rr_waitgen: 4, rr_pending: "x" }, fl));
+    let r = run(id, { rr_wgen: 4 }, f, G(LOW));
+    ok(r[idx] && r.filter(Boolean).length === 1 && r[idx].rr_rc_stage === stg && r[idx].rr_evt === "recharge" && f.get("rr_pending") === "",
+       `${id}: docked at 18 % with 40 % done -> recharge watcher only (no stamp, no next job)`);
+    r = run(id, { rr_wgen: 4, ["rr_rc_" + stg]: 2 }, mkFlow(Object.assign({ rr_waitgen: 4 }, fl)), G(LOW));
+    ok(r && !r[idx], `${id}: third low dock in one stage -> treated as done (bounded, like f_rc)`);
+    r = run(id, { rr_wgen: 4 }, mkFlow(Object.assign({ rr_waitgen: 4 }, fl)), G(DONE));
+    ok(r && !r[idx], `${id}: progress 0 at the dock -> job end, not a recharge`);
+    r = run(id, { rr_wgen: 4 }, mkFlow(Object.assign({ rr_waitgen: 4 }, fl)), G(Object.assign({}, LOW, { "sensor.miss_slave_battery": "21" })));
+    ok(r && !r[idx], `${id}: 21 % -> not a recharge`);
+  }
+  eq(byId["d_srcpoll"].timeout + byId["d_srcpoll"].timeoutUnits, "2minutes", "watcher polls every 2 min");
+  eq(byId["d_srcpoll"].wires, [["f_srcpoll"]], "poll -> f_srcpoll");
+  eq(byId["f_srcpoll"].wires, [["arm_42", "f_ev_za"], ["arm_48", "f_ev_zb"], ["arm_R2", "f_ev_r2"], [OFFICE.arm, OFFICE.evt],
+    ["d_44"], ["d_50"], ["d_C2s"], [OFFICE.settle], ["d_55"], ["lo_n_src"], ["d_srcpoll"],
+    ["f_short_A"], ["f_short_B"], ["f_r2done"], [OFFICE.done]], "f_srcpoll outputs");
+  ok(byId["li_notify"].links.includes("lo_n_src") && byId["li_tr"].links.includes("lo_tr_src"), "watcher links registered");
+  const poll = (m, st, fl) => run("f_srcpoll", m, mkFlow(fl || {}), G(st));
+  const CLEAN = (s) => ({ "sensor.miss_slave_status": s, "sensor.miss_slave_battery": "80", "sensor.miss_slave_cleaning_progress": "40" });
+  for (const [stg, i, s] of [["A", 0, "zoned_cleaning"], ["B", 1, "zoned_cleaning"], ["C", 2, "segment_cleaning"], ["O", 3, "segment_cleaning"]]) {
+    const r = poll({ rr_rc_gen: 0, rr_rc_stage: stg }, CLEAN(s));
+    ok(r[i] && r.filter(Boolean).length === 1 && r[i].rr_resumed === true, `${stg}: resumed -> re-arm its dock wait (out${i})`);
+  }
+  let r = poll({ rr_rc_gen: 0, rr_rc_stage: "A", rr_rc_polls: 3 }, LOW);
+  ok(r[10] && r.filter(Boolean).length === 1 && r[10].rr_rc_polls === 4, "still charging -> poll again");
+  const fA = mkFlow({});
+  r = run("f_srcpoll", { rr_rc_gen: 0, rr_rc_stage: "A" }, fA, G(DONE));
+  ok(r[4] && r[9] && r.filter(Boolean).length === 2 && fA.get("rr_mbr_short") === true && r[9].notify.urgent === true,
+     "A: progress reset -> on to zone B, bedroom not stamped, urgent note");
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "B", rr_rc_full: 4 }, { "sensor.miss_slave_status": "charging", "sensor.miss_slave_battery": "100", "sensor.miss_slave_cleaning_progress": "40" });
+  ok(r[5] && r[9] && r.filter(Boolean).length === 2, "B: charged full ~10 min, no resume -> d_50 without zbdone");
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "C", rr_r2_part: "closet", rr_rc_polls: 164 }, LOW);
+  ok(r[6] && /master closet/.test(r[9].notify.message), "closet: 330 min, no resume -> closet empty, then the baths");
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "C", rr_r2_part: "baths" }, DONE);
+  ok(r[7] && r.filter(Boolean).length === 2, "baths: no resume -> office stage, baths not stamped");
+  r = poll({ rr_rc_gen: 0, rr_rc_stage: "O" }, DONE);
+  ok(r[8] && r.filter(Boolean).length === 2, "office: no resume -> final empty, office not stamped");
+  ok(poll({ rr_rc_gen: 0, rr_rc_stage: "A" }, CLEAN("zoned_cleaning"), { rr_cancel: true }).every((x) => x === null), "cancelled -> watcher stops");
+  // resumed tail: the re-armed wait's short-job check is skipped (arm resets t0)
+  const fr = mkFlow({ rr_waitgen: 8, rr_r2_part: "baths" });
+  const T = new Date(2026, 11, 7, 12, 0).getTime();
+  const am = withDate(T, () => run("arm_R2", { rr_resumed: true }, fr));
+  r = withDate(T + 60e3, () => run("f_r2done", am, fr, G(DONE)));
+  ok(r[0] && !r[2], "baths: 1-min tail after a resume -> done and stamped, no 'ended early' note");
+  const fo = mkFlow({ rr_waitgen: 1 });
+  const ao = withDate(T, () => run(OFFICE.arm, { rr_resumed: true }, fo));
+  r = withDate(T + 60e3, () => run(OFFICE.done, ao, fo, G(DONE)));
+  ok(r[0] && !r[2], "office: short tail after a resume -> done");
+  ok(!("rr_resumed" in run(OFFICE.cancel, { rr_resumed: true }, mkFlow({}))), "office stage entry clears rr_resumed");
+  ok(!("rr_resumed" in run("f_r2part", { rr_resumed: true }, mkFlow({}))), "closet / baths entry clears rr_resumed");
+  // tracker phase keeps the stage name (f_hareconn matches on it)
+  const ft = mkFlow({ rr_run: { active: true, phase: "x", cancelled: false, near: "" }, rr_r2_part: "closet" });
+  for (const [stg, ph] of [["A", "Master bedroom — zone A — recharging"], ["B", "Master bedroom — zone B — recharging"],
+                           ["C", "Closet and baths — master closet — recharging"], ["O", "Rachel's office (last) — recharging"]]) {
+    ok(run("f_track", { rr_evt: "recharge", rr_rc_stage: stg }, ft)[0][0].payload.phase.startsWith(ph), `tracker: ${ph}`);
+  }
+  ok(run("f_track", { rr_evt: "recharge" }, ft)[0][0].payload.phase === "Main sweep — recharging, resumes at 80%", "sweep recharge phase unchanged");
+  // s_67 end-of-run write never lands on a cleaning robot
+  ok(run("f_endmode", { a: 1 }, mkFlow({}), G({ "sensor.miss_slave_status": "charging", "vacuum.miss_slave": "docked" })), "docked -> end-of-run vacuum write");
+  eq(run("f_endmode", { a: 1 }, mkFlow({}), G({ "sensor.miss_slave_status": "segment_cleaning", "vacuum.miss_slave": "cleaning" })), null, "cleaning -> write skipped");
+  // S3: the retry path settles and re-checks, at most 2 retries, then starts anyway
+  const off = mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum", "vacuum.miss_slave": { state: "docked", attributes: { fan_speed: "balanced" } },
+    "select.miss_slave_mop_mode": "standard" }));
+  for (const id of ["f_mv_A", "f_mv_B", OFFICE.modeCheck]) {
+    let m = run(id, {}, mkFlow({}), off);
+    ok(!m[0] && m[1].rr_mvtry === 1, `${id}: off -> retry 1`);
+    m = run(id, m[1], mkFlow({}), off);
+    ok(!m[0] && m[1].rr_mvtry === 2, `${id}: still off after the retry's settle -> retry 2 (late guard write caught)`);
+    m = run(id, m[1], mkFlow({}), off);
+    ok(m[0] && !m[1] && !("rr_mvtry" in m[0]), `${id}: still off after 2 retries -> start anyway, counter cleared`);
+  }
+  let m = run("f_mv_R2", { rr_r2_part: "closet", rr_mvtry: 1 }, mkFlow({}), vacOk());
+  ok(m[0] && !("rr_mvtry" in m[0]), "check passes -> counter cleared for the next stage");
+  function vacOk() { return mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum", "vacuum.miss_slave": { state: "docked", attributes: { fan_speed: "max" } }, "select.miss_slave_mop_mode": "deep_plus" })); }
+  eq(byId["s_mv2_R"].wires, [["d_mv_R"]], "sweep retry -> settle -> check again");
+  // f_C2c: hand stop or a newer start drops part 2
+  const fc = mkFlow({ rr_startgen: 4 });
+  run("f_r2part", {}, fc);
+  ok(fc.get("rr_r2_gen") === 4 && run("f_C2c", {}, fc).rr_r2_next === "baths", "same run -> baths");
+  fc.set("rr_startgen", 5);
+  eq(run("f_C2c", {}, fc), null, "newer start during the closet empty -> dropped");
+  ok(/\$\$\.rr_r2_part = "baths" \? .*: \$error\(/.test(byId["s_R2"].data), "s_R2: no part -> error (cat_ord -> f_ordfb -> f_fail), never a guessed baths job");
+}
+
+console.log("M12 -- second review: recharge watcher drop rule, run generation, finished tail (2026-12-08)");
+{
+  const NOW = new Date(2026, 11, 8, 12, 0).getTime();
+  const S = (st, batt, prog, lcMs, endMs) => mkGlobal({
+    "sensor.miss_slave_status": { state: st, last_changed: new Date(lcMs === undefined ? NOW - 3600e3 : lcMs).toISOString() },
+    "sensor.miss_slave_battery": { state: String(batt) }, "sensor.miss_slave_cleaning_progress": { state: String(prog) },
+    "sensor.miss_slave_last_clean_end": { state: new Date(endMs === undefined ? NOW - 60e3 : endMs).toISOString() } });
+  const P = (m, g, fl) => withDate(NOW, () => run("f_srcpoll", Object.assign({ rr_rc_gen: 0, rr_rc_at: NOW - 120e3 }, m), mkFlow(fl || {}), g));
+  // handlers stamp the generation and the hand-off time
+  const LOW = mkGlobal(state({ "sensor.miss_slave_battery": "18", "sensor.miss_slave_cleaning_progress": "40", "sensor.miss_slave_status": "charging" }));
+  for (const [id, idx, fl] of [["f_short_A", 2, {}], ["f_short_B", 2, {}], ["f_r2done", 5, { rr_r2_part: "baths" }], [OFFICE.done, 3, {}]]) {
+    const r = withDate(NOW, () => run(id, { rr_wgen: 1 }, mkFlow(Object.assign({ rr_waitgen: 1, rr_startgen: 7 }, fl)), LOW));
+    ok(r[idx].rr_rc_gen === 7 && r[idx].rr_rc_at === NOW, `${id}: hand-off carries rr_startgen + time`);
+  }
+  // a normal recharge is not dropped: 20 -> 80 % can take 276 min
+  let r = P({ rr_rc_stage: "A", rr_rc_polls: 130 }, S("charging", 70, 40));
+  ok(r[10] && r.filter(Boolean).length === 1, "260 min in, 70 %, still charging -> keep waiting (no false rr_no_resume)");
+  r = P({ rr_rc_stage: "A", rr_rc_polls: 164 }, S("charging", 70, 40));
+  ok(r[4] && /330 min/.test(r[9].notify.message), "330-min backstop -> drop");
+  r = P({ rr_rc_stage: "B", rr_rc_full: 4 }, S("charging", 86, 40));
+  ok(r[5] && /past 85%/.test(r[9].notify.message), ">= 85 % and not cleaning for 5 polls -> no resume");
+  r = P({ rr_rc_stage: "B", rr_rc_full: 4 }, S("charging", 82, 40));
+  ok(r[10] && r[10].rr_rc_full === 0, "82 % (she resumes at 80 %, give her time) -> keep waiting, counter reset");
+  // run generation
+  r = P({ rr_rc_stage: "A", rr_rc_gen: 3 }, S("zoned_cleaning", 80, 10), { rr_startgen: 4 });
+  ok(r.every((x) => x === null), "cancel + new Daily clean during the recharge -> old poll dropped, new run untouched");
+  r = P({ rr_rc_stage: "A", rr_rc_gen: 4 }, S("zoned_cleaning", 80, 10), { rr_startgen: 4 });
+  ok(r[0], "same run -> resumed");
+  // resumed tail finished between two polls
+  for (const [stg, i, fl] of [["A", 11, {}], ["B", 12, {}], ["C", 13, { rr_r2_part: "baths" }], ["O", 14, {}]]) {
+    r = P({ rr_rc_stage: stg }, S("charging", 74, 0, NOW - 30e3), Object.assign({ rr_waitgen: 9 }, fl));
+    ok(r[i] && r.filter(Boolean).length === 1 && r[i].rr_resumed === true && r[i].rr_wgen === 9, `${stg}: docked, progress 0, status changed since the last poll -> done handler (out${i})`);
+  }
+  r = P({ rr_rc_stage: "A", rr_rc_at: NOW - 120e3 }, S("charging", 30, 0, NOW - 30e3, NOW - 3 * 3600e3));
+  ok(r[4] && r[9] && r.filter(Boolean).length === 2,
+     "first poll: dock arrival moved the status but no clean record after the hand-off -> dropped + rr_no_resume (not stamped)");
+  {
+    const m = { rr_rc_gen: 0, rr_rc_stage: "A", rr_rc_at: NOW - 120e3 };
+    const r1 = withDate(NOW, () => run("f_srcpoll", m, mkFlow({}), S("charging", 30, 40, NOW - 30e3, NOW - 3 * 3600e3)));
+    ok(r1[10] && r1[10].rr_rc_t0 === NOW - 120e3 && r1[10].rr_rc_at === NOW, "the hand-off time is kept in rr_rc_t0 while rr_rc_at moves");
+    const r2 = withDate(NOW + 120e3, () => run("f_srcpoll", Object.assign({}, r1[10]), mkFlow({}), S("charging", 74, 0, NOW + 60e3, NOW - 200e3)));
+    ok(r2[4] && r2[9], "clean end before the hand-off (the job before) -> not a finished tail");
+    const r3 = withDate(NOW + 120e3, () => run("f_srcpoll", Object.assign({}, r1[10]), mkFlow({}), S("charging", 74, 0, NOW + 60e3, NOW + 50e3)));
+    ok(r3[11] && !r3[9], "clean end after the hand-off -> finished tail");
+  }
+  r = P({ rr_rc_stage: "A" }, S("charging", 74, 0, NOW - 3600e3));
+  ok(r[4] && r[9], "progress 0 with no status change since the last poll -> resume flag cleared, dropped");
+  r = P({ rr_rc_stage: "A" }, S("charging_complete", 100, 0, NOW - 30e3));
+  ok(r[4] && r[9], "charging_complete at 100 % with progress 0 -> dropped, not a finished tail");
+  // the finished-tail msg passes the done handler and is stamped
+  {
+    const fl = mkFlow({ rr_waitgen: 9, rr_r2_part: "baths" });
+    const fin = P({ rr_rc_stage: "C", rr_r2_part: "baths" }, S("charging", 74, 0, NOW - 30e3), { rr_waitgen: 9 })[13];
+    const d = run("f_r2done", fin, fl, mkGlobal(state({ "sensor.miss_slave_battery": "74", "sensor.miss_slave_cleaning_progress": "0" })));
+    ok(d[0] && !d[2], "finished baths tail -> done (stamped), no short note");
+  }
+  // resume lets f_hareconn recover this phase again
+  {
+    const fl = mkFlow({ rr_run: { active: true, phase: "Master bedroom — zone A", recoveredPhase: "Master bedroom — zone A" } });
+    withDate(NOW, () => run("f_srcpoll", { rr_rc_gen: 0, rr_rc_stage: "A" }, fl, S("zoned_cleaning", 80, 30)));
+    eq(fl.get("rr_run").recoveredPhase, "", "f_srcpoll resume clears recoveredPhase");
+    const fs = mkFlow({ rr_run: { active: true, phase: "Main floor sweep (6 rooms)", recoveredPhase: "Main floor sweep (6 rooms)" } });
+    run("f_rcpoll", { rr_rc_gen: 0 }, fs, mkGlobal(state({ "sensor.miss_slave_status": "segment_cleaning" })));
+    eq(fs.get("rr_run").recoveredPhase, "", "f_rcpoll resume clears recoveredPhase");
+  }
+  // closet and baths count recharges separately
+  ok(!("rr_rc_C" in run("f_r2part", { rr_rc_C: 2, rr_r2_next: "baths" }, mkFlow({}))), "f_r2part resets the closet/baths recharge counter");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
