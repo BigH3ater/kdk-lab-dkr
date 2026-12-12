@@ -56,7 +56,7 @@
     {
       "description": "Patch + digest updates for stacks on kdk-dkr-dmz-01: separate group, merged first (dmz-proxy -> identity -> rest).",
       "matchFileNames": [
-        "stacks/{dmz-proxy,identity,jellyfin,wizarr,dmz-apps,immich,immich-albums,tandoor,audiobookshelf,reading-sync,satisfactory}/**",
+        "stacks/{dmz-proxy,identity,jellyfin,wizarr,dmz-apps,immich,immich-albums,tandoor,audiobookshelf,reading-sync,satisfactory,silo}/**",
         "docs/services/dmz-proxy.md",
         "docs/services/identity.md",
         "docs/services/jellyfin.md",
@@ -66,7 +66,8 @@
         "docs/services/tandoor.md",
         "docs/services/audiobookshelf.md",
         "docs/services/reading-sync.md",
-        "docs/services/satisfactory.md"
+        "docs/services/satisfactory.md",
+        "docs/services/silo.md"
       ],
       "matchUpdateTypes": [
         "patch",
@@ -236,6 +237,16 @@
         "major"
       ],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Silo (stacks/silo, trial): tags are build-N (immutable, several a day; latest/nightly float). Docker versioning cannot parse build-N, so N is the major: every new build is one PR behind a Dependency Dashboard tick (the majors rule), because a build can run one-way database migrations on the bundled PostgreSQL (Silo takes a before-upgrade backup first). Read the commits between builds before ticking.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/silo-server/silo-server"
+      ],
+      "versioning": "regex:^build-(?<major>\\d+)$"
     },
     {
       "description": "kosync-helper Python deps (stacks/reading-sync/kosync-helper uv.lock): one grouped PR; the helper's pytest suite gates it in the reading-sync workflow.",
