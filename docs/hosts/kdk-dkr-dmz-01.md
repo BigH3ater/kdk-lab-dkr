@@ -137,7 +137,7 @@ Arc A380 (`0000:84:00.0` + audio) passed through via `midclt vm.device.create`. 
   offset until timesyncd corrected it (the boot log showed `rtc_cmos: setting system
   clock to … 16:30:39 UTC` while real UTC was 22:30).
 
-### Planned reboot / resize of this VM
+### Planned reboot or resize of this VM
 
 This procedure worked on 2026-12-12. A memory or RTC change only takes effect when TrueNAS
 starts the VM again. An in-guest `reboot` may keep the same QEMU process (untested), so use the full stop/start.
