@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || die "ffmpeg and ffprobe are required"
+if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then die "ffmpeg and ffprobe are required"; fi
 
 # ---------------------------------------------------------------- checks ----
 # Every check prints one line; any FAIL makes the script exit 1.

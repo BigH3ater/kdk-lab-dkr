@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [authelia-app-secrets, authelia-postgres, authelia-redis, lldap-admin, lldap-authelia-bind, lldap-app-secrets, proton-bridge-smtp]
-updated: 2026-12-03
+updated: 2026-12-12
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -85,7 +85,7 @@ Three networks (2026-10-28, security plan A1.2):
 |---|---|---|
 | `identity_default` | all five services, the DMZ Traefik, `wizarr-sync`, `backup-dmz` | Postgres `:5432` and Redis `:6379` live only here; the DMZ Traefik reaches the LLDAP UI `:17170` here (`traefik.docker.network=identity_default` on lldap); `wizarr-sync` uses `lldap:17170` GraphQL; `backup-dmz` dumps Postgres |
 | `identity_ldap` (`internal: true`, created by this stack) | lldap (alias `lldap.kmkdp.com`), Authelia, [[jellyfin]], [[wizarr]] | the LDAP clients reach LDAPS `:6360` under the certificate's name; no gateway, no egress |
-| `proxy-dmz` | Authelia only | `sso.kmkdp.com` router and the ForwardAuth target `http://authelia:9091` for `wizarr-auth` and `lldap-auth` |
+| `proxy-dmz` | Authelia only | `sso.kmkdp.com` router and the ForwardAuth target `http://authelia:9091` for `wizarr-auth`, `lldap-auth` and `nexroll-auth` |
 
 lldap left `proxy-dmz`, so Seerr, Immich, Tandoor, Audiobookshelf, Libreseerr and the other public apps can no longer open `lldap:3890` (plain LDAP), `:6360` or `:17170` (GraphQL) on the bridge (docker-hosts audit H-08). Jellyfin and Wizarr still can, on `identity_ldap`: they already hold bind credentials, and lldap has no switch to turn the plain listener off. Postgres and Redis stay on `identity_default` only. The containers from other stacks on that network are the DMZ Traefik, `wizarr-sync` and `backup-dmz`, and both datastores require a password.
 
@@ -151,7 +151,7 @@ The `netbox` client and the dead `learn-k3s`, `swagger`, `grafana-embed` rules w
 
 Users manage their profile and TOTP at `sso.kmkdp.com`; admins manage accounts and groups at `users.kmkdp.com` (SSO as a `lldap_admin` member, then the LLDAP login).
 
-Group memberships that grant app access: `wizarr-admin` (Wizarr admin portal), `internal-users` (arr apps, Komodo, Wizarr admin, Libreseerr), `dashboard-users` (home), `ha-users` (Home Assistant; `ha-admins` = HA admin role), `audiobookshelf-users`, `immich-users`, `jellyfin-users` (Jellyfin LDAP and Jellyfin SSO; Wizarr invitees via `wizarr-sync`).
+Group memberships that grant app access: `wizarr-admin` (Wizarr admin portal), `internal-users` (arr apps, Komodo, Wizarr admin, Libreseerr, NeXroll), `dashboard-users` (home), `ha-users` (Home Assistant; `ha-admins` = HA admin role), `audiobookshelf-users`, `immich-users`, `jellyfin-users` (Jellyfin LDAP and Jellyfin SSO; Wizarr invitees via `wizarr-sync`).
 
 ## Hand steps for the 2026-10-28 auth-boundary change
 
