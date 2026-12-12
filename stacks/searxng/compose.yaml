@@ -50,7 +50,7 @@ services:
     <<: *hardened
     # Rolling release: tags are YYYY.M.D-<commit> (no semver); Renovate tracks them with
     # the searxng regex rule in renovate.json.
-    image: docker.io/searxng/searxng:2026.11.29-ed70399f6@sha256:c9338de16bc4a1357a3bd9f924b7887ebe8419c627670dfcb44fd10a6e7a8cc7
+    image: docker.io/searxng/searxng:2026.12.12-01a122555@sha256:90a1434f9681b174675c183054238a37c55da9dac86bd4b0cec14045093eac4b
     container_name: searxng
     # The image's own searxng user (uid/gid 977, owns /etc/searxng and /var/cache/searxng
     # in the base image). The image defaults to root only so the entrypoint can chown
