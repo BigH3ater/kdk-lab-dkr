@@ -27,15 +27,15 @@ SUBVIEWS = {"vacuum-map": "/home-controls/vacuums"}
 # Vacuums tab Rooms: Miss Slave's daily run order (PR #649) -> helper key.
 VACUUM_RUN_ORDER = [
     ("Laundry Room", "laundry_room"),
-    ("Garage Entry", "garage_entrance"),
+    ("Garage Entry", "garage"),
     ("Half Bath", "half_bath"),
     ("Kitchen", "kitchen"),
     ("Living Room", "living_room"),
     ("Hallway", "hallway"),
     ("Master Bedroom", "master_bedroom"),
-    ("Master Closet", "master_bedroom_closet"),
+    ("Master Closet", "master_closet"),
     ("Master Bathroom", "master_bathroom"),
-    ("Full Bath", "bathroom_1"),
+    ("Full Bath", "full_bath"),
     ("Rachel's Office", "rachels_office"),
 ]
 # Phone pop-ups that are not areas: hash -> name, footer entries after the rooms.
