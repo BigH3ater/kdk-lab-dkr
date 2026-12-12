@@ -110,7 +110,7 @@ services:
       # `docker events` / `docker inspect` through the read-only socket proxy.
       DOCKER_HOST: "tcp://socket-proxy:2375"
       # Deploy-noise guards (see docker-event-watch.sh header):
-      #   a 137/143 die is paged only if no `start` for the same name arrives
+      #   a 130/137/143 die is paged only if no `start` for the same name arrives
       #   within DIE_GRACE seconds (a Komodo recreate cancels it); the startup
       #   "watch online" ping is log-only unless ONLINE_PAGE=1.
       EVENT_WATCH_DIE_GRACE: "${EVENT_WATCH_DIE_GRACE:-90}"
