@@ -118,7 +118,7 @@ END:VCALENDAR
 HA_STATES = {
     "sensor.rr_room_kitchen_cleaned": {"state": "2026-11-09T19:32:13+00:00", "attributes": {"at": "Mon Nov 9 13:32"}},
     "sensor.rr_room_hallway_cleaned": {"state": "2026-11-09T19:32:13+00:00", "attributes": {"at": "Mon Nov 9 13:32"}},
-    "sensor.rr_room_garage_entrance_cleaned": {"state": "2026-11-07T19:32:13+00:00", "attributes": {"at": "Sat Nov 7 13:32"}},
+    "sensor.rr_room_garage_cleaned": {"state": "2026-11-07T19:32:13+00:00", "attributes": {"at": "Sat Nov 7 13:32"}},
     "input_datetime.rr_next_run": {"state": "2026-11-10 08:30:00", "attributes": {}},
     "binary_sensor.miss_slave_water_shortage": {"state": "on", "attributes": {}},   # ignored: vacuum only
     "sensor.rr_vacuum_error": {"state": "no error", "attributes": {"advice": {"title": "Miss Slave is OK"}}},

@@ -63,8 +63,9 @@ services:
     # software number. Worst concurrent case: idle 0.7 + transcode 1.1 + a video
     # thumbnail ffmpeg on another 5.7K file ~1.0 + sharp/libvips previews of large
     # panorama stills (3 concurrent) ~1.0 = ~3.8 GiB, too close to 4g for an OOM
-    # kill mid-job. 6g leaves ~2 GiB headroom; the host has 23 GiB with ~5 GiB in
-    # use (Jellyfin 10g cap, ML 4g, postgres 2g are caps, not reservations).
+    # kill mid-job. 6g leaves ~2 GiB headroom; the host has 31 GiB (since
+    # 2026-12-12; was 23) with ~5 GiB in use when sized (Jellyfin 10g cap, ML 4g,
+    # postgres 2g are caps, not reservations).
     # /tmp tmpfs is charged to this cgroup too.
     mem_limit: 6g
     pids_limit: 1024

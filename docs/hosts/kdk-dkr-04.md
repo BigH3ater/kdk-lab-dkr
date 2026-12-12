@@ -12,7 +12,7 @@ vmid: kdkdkr04
 console: TrueNAS UI → Virtualization → kdkdkr04 → Console
 standards: baseline-at-build
 secrets: []
-updated: 2026-12-06
+updated: 2026-12-12
 tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
@@ -143,7 +143,7 @@ Built by `scripts/create-vm-kdk-dkr-04.sh` + `cloud-init/kdk-dkr-04-user-data.ya
 (NoCloud seed ISO, MAC-matched netplan). The script (run from the admin
 workstation) creates the `vmpool/vm-kdk-dkr-04-os` zvol, writes the Debian 13
 genericcloud image onto it with `qemu-img`, creates VM `kdkdkr04` (12 vCPU, 32
-GiB, `cpu_mode HOST-MODEL`, UEFI, autostart) with a DISK, two VIRTIO NICs
+GiB, `cpu_mode HOST-MODEL`, UEFI, autostart, RTC `UTC`) with a DISK, two VIRTIO NICs
 (`br20` MAC `00:a0:98:dd:04:20`, `br0` MAC `00:a0:98:dd:04:52`) and the seed
 CDROM, then starts it.
 
@@ -162,6 +162,10 @@ Hand steps after the VM is up:
      'sudo install -m 600 -o root -g root /dev/stdin /etc/kdk/pushover.env'
    ```
    (or copy kdk-dkr-01's `/etc/kdk/pushover.env` 1:1).
+
+RTC: the VM was built with `"time": "LOCAL"`; it was switched to `UTC` on 2026-12-12
+(`vm.update 24 '{"time": "UTC"}'`) and takes effect at its next start from TrueNAS
+(see [[kdk-nas-01]] § VM clock). The script now creates it with `UTC`.
 
 Rebuild: replay the script; Phase A carries no durable state (agents are
 stateless). Rollback: `vm.stop` / `vm.delete` `kdkdkr04`, then

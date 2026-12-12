@@ -44,8 +44,8 @@ directory's perms (here `2755 root:root`), which Jellyfin's `abc`/PUID 1000 user
 cannot write to — transcoding would fail with *permission denied*. Forcing
 `1777` (sticky world-writable, like `/tmp`) fixes it.
 
-**Sizing:** 6 GB. The DMZ host has 23 GB RAM (only an idle 12 GB `/tmp` tmpfs
-besides), so 6 GB is safe. Pair it with segment deletion (below) so a long 4K
+**Sizing:** 6 GB. The DMZ host has 31 GiB RAM since 2026-12-12 (was 23; only an
+idle `/tmp` tmpfs besides), so 6 GB is safe. Pair it with segment deletion (below) so a long 4K
 transcode can't fill it.
 
 ### Verify the ramdisk

@@ -51,6 +51,10 @@ services:
       - /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump:/dest
     networks: [tandoor_default]
 
+  # Silo (trial): its live PostgreSQL/Redis dirs are excluded below (torn if copied
+  # live) and there is no pgdump service here: Silo's own nightly backup (04:00, 7
+  # kept, pg_dump + restore set) writes to its blob store on the appdata NFS
+  # (/mnt/appdata/silo/artwork/backups/). Trial data; add a pgdump here if Silo stays.
   rsync:
     image: instrumentisto/rsync-ssh:alpine3.23-r3@sha256:6cbad37c2fbdca4ac7ad9d1c1bb8990af9efd4dc76321b349935876cbb1e9e4a
     restart: "no"
@@ -70,6 +74,7 @@ services:
           --exclude 'jellyfin/config/cache' \
           --exclude 'audiobookshelf/podcasts' \
           --exclude 'jellyfin/config/data/transcodes' \
+          --exclude 'silo/config/postgres' --exclude 'silo/config/redis' \
           /src/ /dest/kdk-dkr-dmz-01/state/
         rc=$$?
         if [ $$rc -eq 0 ] || [ $$rc -eq 24 ]; then touch /dest/kdk-dkr-dmz-01/.last-backup; else echo "rsync failed rc=$$rc"; fi

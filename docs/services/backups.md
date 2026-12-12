@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [proton-mirror-crypt, authelia-postgres, immich-postgres, jellystat, wger-postgres, authelia-app-secrets]
-updated: 2026-12-06
+updated: 2026-12-12
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -127,7 +127,7 @@ Other DMZ data that lives on `/mnt/appdata` instead of `/opt/kdk-lab` (Seerr, Wi
 | `stacks/backup-dkr-01/compose.yaml` | Jellystat + wger pg dumps + rsync of `/opt/kdk-lab` to the NAS. `pgdump-wger` joins the external `wger_backend` network: if the wger stack is down, the whole dkr-01 stage fails |
 | `stacks/backup-offsite/compose.yaml` | separate stage: `pack` service builds per-host `tar.zst`, then `offsite` service `rclone sync`s `offsite/` + `pve-templates/` + `*/pgdump/` to Proton (crypt), `--max-duration 25m` per pass, writes `.offsite-status` |
 | `stacks/backup-offsite/pack.sh` | builds `/mnt/backup/dkr/offsite/<host>-YYYY-MM-DD.tar.zst` per host (excludes caches/logs/clones/creds/pgdump), plus `3d-prints-YYYY-MM-DD.tar.zst` from `/src/3d-prints` (ro bind of dkr-04 `/mnt/3d-prints`), keeps newest 3 of each |
-| `stacks/backup-dmz/compose.yaml` | Authelia + Immich + Tandoor pg dumps + rsync of `/opt/kdk-lab` (excludes live Postgres dirs, certs, clones, Jellyfin metadata/cache/transcodes, `audiobookshelf/podcasts`) |
+| `stacks/backup-dmz/compose.yaml` | Authelia + Immich + Tandoor pg dumps + rsync of `/opt/kdk-lab` (excludes live Postgres dirs, certs, clones, Jellyfin metadata/cache/transcodes, `audiobookshelf/podcasts`, Silo's live `silo/config/postgres` + `silo/config/redis`: Silo dumps its own DB nightly to the appdata NFS, [[silo]]) |
 | `stacks/backup-photos/compose.yaml`, `photos.sh` | separate stage after offsite: guard, then `rclone sync --size-only --max-delete 100` of the photo originals to `proton-crypt:photos/`, up to 4 × 25-min passes, writes `.photos-status-proton`; then B2 (DB dumps + photos, up to 2 × 60-min passes, `.photos-status-b2`) ([[photo-offsite]]) |
 | `/etc/kdk/backup-photos-b2/b2.env` (kdk-dkr-04, root 600) | B2 key, bucket, crypt password + salt for `backup-photos` (from 1Password `kdk-ops/b2-photos-app-key` + `b2-photos-crypt`; never in `rclone.conf`) |
 | `/opt/kdk-lab/backup/rclone/rclone.conf` | `proton` + `proton-crypt` remotes (shared by `backup-offsite` and `backup-photos`, which never run at once) |

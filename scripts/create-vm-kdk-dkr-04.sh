@@ -103,7 +103,7 @@ VMID=$(ssh "$NAS" "sudo midclt call vm.create '{
   \"memory\": $MEM_MIB, \"bootloader\": \"UEFI\",
   \"bootloader_ovmf\": \"OVMF_CODE_4M.fd\",
   \"cpu_mode\": \"HOST-MODEL\", \"autostart\": true,
-  \"time\": \"LOCAL\", \"shutdown_timeout\": 90,
+  \"time\": \"UTC\", \"shutdown_timeout\": 90,
   \"ensure_display_device\": false
 }' | python3 -c 'import sys,json;print(json.load(sys.stdin)[\"id\"])'")
 say "VM id = $VMID"

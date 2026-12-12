@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Apply the HA area / floor / label / name cleanup in registry_plan.json.
+"""Apply an HA registry plan: the area / floor / label / name cleanup in registry_plan.json (default),
+or another plan via --plan (vacuum_plan.json: the 2026-12-11 vacuum rename).
 
 Standard library only (the laptop has no websockets/PyYAML).
 
@@ -12,9 +13,13 @@ Standard library only (the laptop has no websockets/PyYAML).
   ha_registry.py verify              exit 1 unless live HA (HomeKit include list too) matches the plan
   ha_registry.py z2m [--execute]     print (or publish via HA mqtt.publish) the z2m friendly_name renames
   ha_registry.py refs [ROOT]         list repo lines that still use a renamed entity_id
+  ha_registry.py helpers save|restore FILE|cleanup [--execute] [--reverse]
+                                     YAML helpers renamed in git (plan "yaml_renames"): save the old
+                                     input_datetime values before the deploy, set them on the new ids
+                                     after it, then remove the orphaned old registry entries
 
 The token is an admin long-lived token: HA_TOKEN env or --token-file (0600). It is never printed.
-`snapshot`, `plan` and `verify` only read. The one exception: `plan` opens the HomeKit
+`snapshot`, `plan`, `verify` and `helpers save` only read. The one exception: `plan` opens the HomeKit
 options flow, submits its first (init) step to see the include form, and aborts the flow.
 The init step only moves the flow forward and saves nothing.
 """
@@ -40,6 +45,26 @@ DEFAULT_URL = "http://10.1.30.21:8123"
 # Platforms other sessions own this round; the plan must never rename their entities.
 PROTECTED_PLATFORMS = {"roborock", "bambu_lab", "rest", "nut"}
 PROTECTED_ID = re.compile(r"(^|\.)(rr_|p1s_|mr_slave|miss_slave)")
+
+
+PLAN_LISTS = ("floors", "labels", "areas", "devices", "entities")
+
+
+def plan_defaults(plan: dict) -> dict:
+    """A plan may leave out the sections it does not touch (vacuum_plan.json has no floors/areas)."""
+    return {**{k: [] for k in PLAN_LISTS}, **plan}
+
+
+def protected(plan: dict, entity_id: str) -> bool:
+    """PROTECTED_ID unless the plan explicitly takes over that id prefix (protected_override.id_prefixes)."""
+    if not PROTECTED_ID.search(entity_id):
+        return False
+    prefixes = (plan.get("protected_override") or {}).get("id_prefixes") or []
+    return not any(entity_id.split(".", 1)[-1].startswith(px) for px in prefixes)
+
+
+def protected_platforms(plan: dict) -> set:
+    return PROTECTED_PLATFORMS - set((plan.get("protected_override") or {}).get("platforms") or [])
 
 
 def slugify(name: str) -> str:
@@ -131,7 +156,7 @@ class HA:
 
     READ_TYPES = frozenset({"config/area_registry/list", "config/floor_registry/list", "config/label_registry/list",
                   "config/device_registry/list", "config/entity_registry/list", "config_entries/get", "get_states",
-                  "auth/current_user"})
+                  "auth/current_user", "recorder/list_statistic_ids"})
 
     def call(self, type_: str, **kw):
         if not self.write and type_ not in self.READ_TYPES:
@@ -245,6 +270,9 @@ def snapshot(ha: HA, plan: dict) -> dict:
         "entities": ha.call("config/entity_registry/list"),
         "config_entries": [{k: e.get(k) for k in ("entry_id", "domain", "title", "state")} for e in ha.call("config_entries/get")],
         "state_ids": sorted(s["entity_id"] for s in ha.call("get_states")),
+        # long-term statistics ids: a rename onto an id that already has statistics leaves the
+        # statistics on the old id (recorder: "Cannot rename statistic_id ... already in use")
+        "statistic_ids": sorted(x["statistic_id"] for x in ha.call("recorder/list_statistic_ids")),
         "scripts": {},
     }
     for s in plan.get("delete_scripts", []):
@@ -376,9 +404,25 @@ def simulate(snap: dict, ops: list[dict]) -> dict:
     return st
 
 
+def stats_msg(old: str, new: str) -> str:
+    return (f"{old} -> {new}: long-term statistics already exist under {new} (stale?); HA would keep the "
+            f"statistics on {old}. Clear {new} first (Developer Tools -> Statistics, or recorder/clear_statistics)")
+
+
+def stats_conflicts(plan: dict, ops: list[dict], stat_ids, reverse: bool = False) -> list[str]:
+    """Rename targets (registry ops and, for the YAML helpers, the ids the deploy creates) that already
+    have long-term statistics. Pure."""
+    stat_ids = set(stat_ids)
+    out = [stats_msg(o["args"]["entity_id"], o["args"]["new_entity_id"]) for o in ops
+           if o["op"] == "entity_update" and o["args"].get("new_entity_id") in stat_ids]
+    out += [stats_msg(src, dst) for src, dst, _ in helper_pairs(plan, reverse) if dst in stat_ids]
+    return out
+
+
 def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict], list[str]]:
     """Return (ordered calls, errors). Pure: no I/O, unit-tested offline.
     resume=True accepts a HomeKit list already shortened by a failed apply (the plan list is used anyway)."""
+    plan = plan_defaults(plan)
     ops: list[dict] = []
     errs: list[str] = []
     floors = {f["floor_id"]: f for f in snap["floors"]}
@@ -387,6 +431,7 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
     devices = {d["id"]: d for d in snap["devices"]}
     ents = {e["entity_id"]: e for e in snap["entities"]}
     states = set(snap.get("state_ids", []))
+    stat_ids = set(snap.get("statistic_ids", []))
     entries = {e["entry_id"]: e for e in snap["config_entries"]}
 
     plan_floor_ids = {f["floor_id"] for f in plan["floors"]}
@@ -471,28 +516,30 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
             errs.append(f"device {did[:8]} is removed by a config-entry delete")
             continue
         cur = devices[did]
-        if not area_ok(p.get("area_id")):
+        has_area = "area_id" in p  # a plan entry without area_id leaves the device's area alone
+        if has_area and not area_ok(p["area_id"]):
             errs.append(f"device {did[:8]}: area {p.get('area_id')} not planned")
         bad = [lb for lb in p.get("labels", []) if not label_ok(lb)]
         if bad:
             errs.append(f"device {did[:8]}: unknown labels {bad}")
         upd = {}
-        if cur.get("area_id") != p.get("area_id"):
-            upd["area_id"] = p.get("area_id")
+        if has_area and cur.get("area_id") != p["area_id"]:
+            upd["area_id"] = p["area_id"]
         if "name_by_user" in p and cur.get("name_by_user") != p["name_by_user"]:
             upd["name_by_user"] = p["name_by_user"]
         if p.get("labels"):
             want = sorted(set(cur.get("labels") or []) | set(p["labels"]))
             if want != sorted(cur.get("labels") or []):
                 upd["labels"] = want
-        dev_area_after[did] = p.get("area_id")
+        if has_area:
+            dev_area_after[did] = p["area_id"]
         if upd:
             ops.append({"op": "device_update", "args": {"device_id": did, **upd}, "note": p.get("was")})
 
     new_ids, renames = set(), {}
     for p in plan["entities"]:
         old, new = p["entity_id"], p.get("new_entity_id")
-        if PROTECTED_ID.search(old) or (new and PROTECTED_ID.search(new)):
+        if protected(plan, old) or (new and protected(plan, new)):
             errs.append(f"{old}: protected id (vacuum / printer) is out of scope")
             continue
         if old not in ents:
@@ -501,7 +548,7 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
             errs.append(f"entity {old} not found")
             continue
         cur = ents[old]
-        if cur.get("platform") in PROTECTED_PLATFORMS:
+        if cur.get("platform") in protected_platforms(plan):
             errs.append(f"{old}: platform {cur['platform']} is out of scope")
             continue
         if old in removed_entities:
@@ -513,6 +560,8 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
                 errs.append(f"{old} -> {new}: domain change")
             if new in ents or new in states or new in new_ids:
                 errs.append(f"{old} -> {new}: target id already exists")
+            elif new in stat_ids:
+                errs.append(stats_msg(old, new))
             if not re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", new) or "__" in new or new.endswith("_"):
                 errs.append(f"{new}: not a valid entity_id")
             new_ids.add(new)
@@ -553,6 +602,10 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
             if live != after:
                 ops.append({"op": "homekit_include", "args": {"entry_id": hkp["entry_id"], "entities": after},
                             "changed": sum(1 for a, b in zip(before, after) if a != b)})
+
+    for src, dst, _ in helper_pairs(plan):
+        if dst in stat_ids:
+            errs.append(stats_msg(src, dst))
 
     for aid in sorted(delete_areas):
         if aid not in areas:
@@ -679,6 +732,7 @@ def execute(ha: HA, ops: list[dict], journal: Path) -> None:
 
 # --------------------------------------------------------------------------- verify
 def verify(plan: dict, live: dict) -> list[str]:
+    plan = plan_defaults(plan)
     errs = []
     ents = {e["entity_id"]: e for e in live["entities"]}
     devices = {d["id"]: d for d in live["devices"]}
@@ -706,7 +760,7 @@ def verify(plan: dict, live: dict) -> list[str]:
         if not d:
             errs.append(f"device {p['device_id'][:8]} missing")
             continue
-        if d.get("area_id") != p.get("area_id"):
+        if "area_id" in p and d.get("area_id") != p["area_id"]:
             errs.append(f"device {p['device_id'][:8]}: area {d.get('area_id')}, want {p.get('area_id')}")
         if "name_by_user" in p and d.get("name_by_user") != p["name_by_user"]:
             errs.append(f"device {p['device_id'][:8]}: name_by_user {d.get('name_by_user')!r}")
@@ -733,6 +787,13 @@ def verify(plan: dict, live: dict) -> list[str]:
         if p.get("new_entity_id") and p["entity_id"] in ents:
             errs.append(f"old id {p['entity_id']} still registered")
         errs += [f"{new}: label {lb} missing" for lb in p.get("labels", []) if new in ents and lb not in (ents[new].get("labels") or [])]
+    for y in plan.get("yaml_renames", []):
+        if y["new"] not in ents:
+            errs.append(f"{y['new']} (YAML) missing from the entity registry: deployed and restarted?")
+        elif y["new"] not in states:
+            errs.append(f"{y['new']} (YAML) has no state")
+        if y["old"] in ents:
+            errs.append(f"old YAML id {y['old']} still registered: run `helpers cleanup --execute`")
     return errs
 
 
@@ -773,9 +834,131 @@ def z2m_rename(ha: HA, plan: dict, out=print, err=None) -> int:
     return failed
 
 
+# --------------------------------------------------------------------------- YAML helper renames
+# A helper defined in YAML (input_datetime / input_button, template sensors) gets a new entity id when
+# its key changes in git: HA creates a new, empty entity and the old one is orphaned (state lost).
+# `helpers save` keeps the old input_datetime values before the deploy, `helpers restore` sets them on
+# the new ids after it, `helpers cleanup` removes the orphaned registry entries. --reverse swaps old/new
+# (rollback after a git revert).
+def helper_pairs(plan: dict, reverse: bool = False) -> list[tuple[str, str, dict]]:
+    """(source, target, entry) per plan yaml_renames entry; reverse = rollback direction."""
+    return [((y["new"], y["old"]) if reverse else (y["old"], y["new"])) + (y,) for y in plan.get("yaml_renames", [])]
+
+
+def helpers_save(plan: dict, states: list[dict], reverse: bool = False) -> tuple[dict, list[str]]:
+    """Values to carry ({target: {from, state, timestamp}}) from live states. Pure."""
+    by = {s["entity_id"]: s for s in states}
+    values, errs = {}, []
+    for src, dst, y in helper_pairs(plan, reverse):
+        if y.get("carry") != "datetime":
+            continue
+        s = by.get(src)
+        ts = ((s or {}).get("attributes") or {}).get("timestamp")
+        if s is None or s.get("state") in ("unknown", "unavailable") or ts is None:
+            errs.append(f"{src}: no value to carry (state {(s or {}).get('state')!r})")
+            continue
+        values[dst] = {"from": src, "state": s["state"], "timestamp": ts}
+    return {"reverse": reverse, "values": values}, errs
+
+
+def saved_at(saved: dict) -> float:
+    """Epoch of `helpers save` (taken_ts; older files only have the local `taken` string)."""
+    if saved.get("taken_ts") is not None:
+        return float(saved["taken_ts"])
+    import datetime
+    return datetime.datetime.strptime(saved["taken"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+
+
+def helpers_restore_calls(saved: dict, states: list[dict]) -> tuple[list[dict], list[str], list[str]]:
+    """(input_datetime.set_datetime calls, errors, notes). Pure.
+
+    A new input_datetime without restore data starts at TODAY 00:00 local (HA 2026.11.3
+    input_datetime/entity.py, default_value = now 00:00:00), so "newer than the saved stamp" does not
+    mean "Node-RED stamped it". A target is kept only if it was set after the save (timestamp later than
+    the save file's taken_ts) AND is not exactly local midnight (HA's default; Node-RED stamps carry the
+    real time of day, and no run ends at 00:00:00). Everything else gets the saved value.
+    (Not last_changed: a fresh entity's last_changed is the restart, after the save as well.)"""
+    by = {s["entity_id"]: s for s in states}
+    taken = saved_at(saved)
+    calls, errs, notes = [], [], []
+    for dst, v in saved["values"].items():
+        s = by.get(dst)
+        if s is None or s.get("state") in ("unavailable", "unknown"):
+            errs.append(f"{dst} does not exist yet: deploy the package and restart HA first")
+            continue
+        cur = float(((s.get("attributes") or {}).get("timestamp")) or 0)
+        midnight = str(s.get("state", "")).endswith(" 00:00:00")
+        if abs(cur - float(v["timestamp"])) < 1:
+            notes.append(f"{dst} already {s.get('state')}, nothing to do")
+            continue
+        if cur > taken and not midnight:
+            notes.append(f"{dst} = {s.get('state')}, stamped after the save: kept")
+            continue
+        calls.append({"entity_id": dst, "timestamp": v["timestamp"], "was": s.get("state"), "to": v["state"]})
+    return calls, errs, notes
+
+
+def helpers_cleanup_ids(plan: dict, entities: list[dict], states: list[dict], reverse: bool = False) -> tuple[list[str], list[str]]:
+    """Old YAML registry entries that are safe to remove: the replacement is registered and the old id is
+    orphaned (no state, or only HA's restored placeholder). Pure."""
+    reg = {e["entity_id"] for e in entities}
+    by = {s["entity_id"]: s for s in states}
+    ids, errs = [], []
+    for src, dst, _ in helper_pairs(plan, reverse):
+        if src not in reg:
+            continue  # already gone
+        if dst not in reg:
+            errs.append(f"{dst} is not registered yet: deploy the package and restart HA first")
+            continue
+        s = by.get(src)
+        if s is not None and not (s.get("attributes") or {}).get("restored"):
+            errs.append(f"{src} is still provided (state {s.get('state')!r}): is the old YAML still deployed?")
+            continue
+        ids.append(src)
+    return ids, errs
+
+
+def helpers_cmd(ha: HA, plan: dict, sub: str, file: str | None, out: Path, stamp: str, execute: bool, reverse: bool) -> int:
+    if not plan.get("yaml_renames"):
+        sys.exit("this plan has no yaml_renames")
+    states = ha.call("get_states")
+    if sub == "save":
+        saved, errs = helpers_save(plan, states, reverse)
+        saved["taken"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        saved["taken_ts"] = time.time()
+        fp = out / f"ha-helpers-{'reverse-' if reverse else ''}{stamp}.json"
+        fp.write_text(json.dumps(saved, indent=1))
+        for dst, v in saved["values"].items():
+            print(f"{v['from']} = {v['state']}  -> later onto {dst}")
+        print("\n".join(errs))
+        print(f"saved: {fp}")
+        return 1 if errs else 0
+    if sub == "restore":
+        if not file:
+            sys.exit("helpers restore needs the file written by `helpers save`")
+        calls, errs, notes = helpers_restore_calls(json.loads(Path(file).read_text()), states)
+        print("\n".join(notes + errs))
+        for c in calls:
+            print(f"{'set' if execute else 'would set'} {c['entity_id']}: {c['was']} -> {c['to']}")
+            if execute:
+                ha.call("call_service", domain="input_datetime", service="set_datetime",
+                        service_data={"entity_id": c["entity_id"], "timestamp": c["timestamp"]})
+        return 1 if errs else 0
+    if sub == "cleanup":
+        ids, errs = helpers_cleanup_ids(plan, ha.call("config/entity_registry/list"), states, reverse)
+        print("\n".join(errs))
+        for eid in ids:
+            print(f"{'removed' if execute else 'would remove'} orphaned registry entry {eid}")
+            if execute:
+                ha.call("config/entity_registry/remove", entity_id=eid)
+        return 1 if errs else 0
+    sys.exit("helpers: save | restore FILE | cleanup")
+
+
 # --------------------------------------------------------------------------- repo refs
 def repo_refs(plan: dict, root: Path) -> list[str]:
-    olds = [p["entity_id"] for p in plan["entities"] if p.get("new_entity_id") and p["new_entity_id"] != p["entity_id"]]
+    olds = [p["entity_id"] for p in plan_defaults(plan)["entities"] if p.get("new_entity_id") and p["new_entity_id"] != p["entity_id"]]
+    olds += [y["old"] for y in plan.get("yaml_renames", [])]
     pat = re.compile(r"(?<![\w.])(" + "|".join(re.escape(o) for o in olds) + r")(?![\w])")
     hits = []
     for path in sorted(root.rglob("*")):
@@ -810,17 +993,20 @@ def summarize(ops: list[dict]) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["snapshot", "plan", "apply", "rollback", "verify", "z2m", "refs"])
-    ap.add_argument("arg", nargs="?", help="rollback: snapshot file; refs: repo root")
+    ap.add_argument("cmd", choices=["snapshot", "plan", "apply", "rollback", "verify", "z2m", "refs", "helpers"])
+    ap.add_argument("arg", nargs="?", help="rollback: snapshot file; refs: repo root; helpers: save|restore|cleanup")
+    ap.add_argument("file", nargs="?", help="helpers restore: the file `helpers save` wrote")
     ap.add_argument("--url", default=os.environ.get("HA_URL", DEFAULT_URL))
     ap.add_argument("--token-file")
     ap.add_argument("--plan", default=str(PLAN))
     ap.add_argument("--out", default=".", help="directory for snapshot / dry-run / journal files")
-    ap.add_argument("--execute", action="store_true", help="z2m: publish via HA instead of printing")
+    ap.add_argument("--execute", action="store_true",
+                    help="z2m: publish via HA; helpers restore/cleanup: make the calls (default: print them)")
+    ap.add_argument("--reverse", action="store_true", help="helpers: new ids -> old ids (rollback after a git revert)")
     ap.add_argument("--yes", action="store_true", help="apply/rollback: do not ask")
     ap.add_argument("--resume", metavar="FIRST_SNAPSHOT", help="apply: continue after a failed apply")
     a = ap.parse_args(argv)
-    plan = json.loads(Path(a.plan).read_text(encoding="utf-8"))
+    plan = plan_defaults(json.loads(Path(a.plan).read_text(encoding="utf-8")))
     out = Path(a.out)
     stamp = time.strftime("%Y%m%d-%H%M%S")
 
@@ -829,7 +1015,13 @@ def main(argv=None) -> int:
         print("\n".join(hits) or "no references to renamed entity ids")
         return 1 if hits else 0
 
+    if a.cmd == "helpers":
+        write = a.arg in ("restore", "cleanup") and a.execute
+        return helpers_cmd(HA(a.url, token_from(a), write=write), plan, a.arg, a.file, out, stamp, a.execute, a.reverse)
+
     if a.cmd == "z2m":
+        if not plan.get("z2m"):
+            sys.exit("this plan has no z2m renames")
         renames = plan["z2m"]["renames"]
         topic = plan["z2m"]["base_topic"] + "/bridge/request/device/rename"
         if not a.execute:
@@ -898,6 +1090,8 @@ def main(argv=None) -> int:
             simulate(live, ops)
         except ValueError as exc:
             sys.exit(f"rollback would fail: {exc}")
+        for w in stats_conflicts(plan, ops, live.get("statistic_ids", []), reverse=True):
+            print(f"WARNING {w}", file=sys.stderr)
         print(json.dumps(summarize(ops)))
         if not a.yes and input(f"roll back with {len(ops)} calls? type 'rollback': ") != "rollback":
             return 1

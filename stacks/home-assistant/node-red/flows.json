@@ -33,14 +33,14 @@
         "id": "t_1",
         "type": "server-state-changed",
         "z": "rr_tab_1",
-        "name": "btn master_bedroom_closet",
+        "name": "btn master_closet",
         "server": "38978576.ca0eea",
         "version": 6,
         "outputs": 2,
         "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
-                "input_button.rr_clean_master_bedroom_closet"
+                "input_button.rr_clean_master_closet"
             ],
             "substring": [],
             "regex": []
@@ -156,14 +156,14 @@
         "id": "t_9",
         "type": "server-state-changed",
         "z": "rr_tab_1",
-        "name": "btn bathroom_1",
+        "name": "btn full_bath",
         "server": "38978576.ca0eea",
         "version": 6,
         "outputs": 2,
         "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
-                "input_button.rr_clean_bathroom_1"
+                "input_button.rr_clean_full_bath"
             ],
             "substring": [],
             "regex": []
@@ -197,14 +197,14 @@
         "id": "t_11",
         "type": "server-state-changed",
         "z": "rr_tab_1",
-        "name": "btn garage_entrance",
+        "name": "btn garage",
         "server": "38978576.ca0eea",
         "version": 6,
         "outputs": 2,
         "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
-                "input_button.rr_clean_garage_entrance"
+                "input_button.rr_clean_garage"
             ],
             "substring": [],
             "regex": []
@@ -1378,7 +1378,7 @@
         "id": "s_91",
         "type": "api-call-service",
         "z": "rr_tab_1",
-        "name": "press mr_slave_reset_air_filter_consumable_2",
+        "name": "press mr_slave_reset_air_filter_consumable",
         "server": "38978576.ca0eea",
         "version": 5,
         "debugenabled": false,
@@ -1387,7 +1387,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"button.mr_slave_reset_air_filter_consumable_2\"}",
+        "data": "{\"entity_id\": \"button.mr_slave_reset_air_filter_consumable\"}",
         "dataType": "json",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -1407,7 +1407,7 @@
         "id": "s_92",
         "type": "api-call-service",
         "z": "rr_tab_1",
-        "name": "press mr_slave_reset_side_brush_consumable_2",
+        "name": "press mr_slave_reset_side_brush_consumable",
         "server": "38978576.ca0eea",
         "version": 5,
         "debugenabled": false,
@@ -1416,7 +1416,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"button.mr_slave_reset_side_brush_consumable_2\"}",
+        "data": "{\"entity_id\": \"button.mr_slave_reset_side_brush_consumable\"}",
         "dataType": "json",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -1436,7 +1436,7 @@
         "id": "s_93",
         "type": "api-call-service",
         "z": "rr_tab_1",
-        "name": "press mr_slave_reset_main_brush_consumable_2",
+        "name": "press mr_slave_reset_main_brush_consumable",
         "server": "38978576.ca0eea",
         "version": 5,
         "debugenabled": false,
@@ -1445,7 +1445,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"button.mr_slave_reset_main_brush_consumable_2\"}",
+        "data": "{\"entity_id\": \"button.mr_slave_reset_main_brush_consumable\"}",
         "dataType": "json",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -1465,7 +1465,7 @@
         "id": "s_95",
         "type": "api-call-service",
         "z": "rr_tab_1",
-        "name": "press mr_slave_reset_sensor_consumable_2",
+        "name": "press mr_slave_reset_sensor_consumable",
         "server": "38978576.ca0eea",
         "version": 5,
         "debugenabled": false,
@@ -1474,7 +1474,7 @@
         "areaId": [],
         "deviceId": [],
         "entityId": [],
-        "data": "{\"entity_id\": \"button.mr_slave_reset_sensor_consumable_2\"}",
+        "data": "{\"entity_id\": \"button.mr_slave_reset_sensor_consumable\"}",
         "dataType": "json",
         "mergeContext": "",
         "mustacheAltTags": false,
@@ -1619,11 +1619,11 @@
         "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
-                "input_button.rr_clean_master_bedroom_closet",
+                "input_button.rr_clean_master_closet",
                 "input_button.rr_clean_master_bedroom",
                 "input_button.rr_clean_master_bathroom",
-                "input_button.rr_clean_bathroom_1",
-                "input_button.rr_clean_garage_entrance",
+                "input_button.rr_clean_full_bath",
+                "input_button.rr_clean_garage",
                 "input_button.rr_clean_half_bath",
                 "input_button.rr_clean_laundry_room",
                 "input_button.rr_clean_rachels_office",
@@ -2135,7 +2135,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "run tracker",
-        "func": "\n// Phase-level run tracker. Publishes sensor.rr_run_progress via HA REST (out 0)\n// and emits guarded room stamps (out 1, same shape s_room consumes).\n// Miss Slave's daily run (2026-12-06; closet split 2026-12-07), six robot jobs:\n//   main sweep 12 laundry, 10 garage entry, 11 half bath, 3 kitchen, 7 living\n//   (+ entry), 5 hall -> master bedroom zone A -> dump -> zone B -> closet 2\n//   -> dump -> master bath 1, full bath 9 -> Rachel's office 8 (last).\n// Room keys = the input_datetime.rr_last_clean_<key> helpers (ids kept from Mr\n// Slave's map; the friendly names follow HA areas).\nconst SWEEP_ROOMS = ['laundry_room','garage_entrance','half_bath','kitchen','living_room','hallway'];\nconst R2_CLOSET = ['master_bedroom_closet'];            // part 1, carpet\nconst R2_BATHS = ['master_bathroom','bathroom_1'];      // part 2, hard floor\nconst r2part = () => (msg.rr_r2_part || flow.get('rr_r2_part')) === 'closet' ? 'closet' : 'baths';\nlet run = flow.get('rr_run', 'file') || {active:false, phase:'', cancelled:false, near:''};\nconst evt = msg.rr_evt;\nlet stamp = null;\nswitch (evt) {\n    case 'start':\n        run = {active:true, phase: 'Main floor sweep (6 rooms)', cancelled:false, near:''};\n        break;\n    case 'zoneA':\n        run.phase = 'Master bedroom \u2014 zone A'; break;\n    case 'zoneB':\n        run.phase = 'Master bedroom \u2014 zone B'; break;\n    case 'zbdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel') && !flow.get('rr_mbr_short')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_master_bedroom',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying before the closet and baths';\n        }\n        break;\n    case 'rest':\n        run.phase = 'Main floor sweep (6 rooms)'; break;\n    case 'restdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp: SWEEP_ROOMS.map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying, then the master bedroom (battery 75%)';\n        }\n        break;\n    case 'r2':\n        // two jobs since 2026-12-07: closet (carpet), then the two baths\n        run.phase = r2part() === 'closet' ? 'Closet and baths \u2014 master closet (carpet)'\n                                          : 'Closet and baths \u2014 master bath and full bath';\n        break;\n    case 'r2done':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            const closet = r2part() === 'closet';\n            stamp = {stamp: (closet ? R2_CLOSET : R2_BATHS).map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = closet ? 'Dock \u2014 emptying before the master bath and full bath'\n                               : \"Dock \u2014 emptying before Rachel's office\";\n        }\n        break;\n    case 'office':\n        run.phase = \"Rachel's office (last)\"; break;\n    case 'officedone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_rachels_office',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'All rooms done';\n        }\n        break;\n    case 'officeskip':\n        if (run.active && !run.cancelled) run.phase = \"Rachel's office skipped (battery)\";\n        break;\n    case 'recharge': {\n        // sweep (f_rc) or, since 2026-12-07, a later stage (msg.rr_rc_stage). The\n        // stage names stay in the text: f_hareconn matches on them.\n        const RC = {A: 'Master bedroom \u2014 zone A', B: 'Master bedroom \u2014 zone B',\n                    C: r2part() === 'closet' ? 'Closet and baths \u2014 master closet' : 'Closet and baths \u2014 master bath and full bath',\n                    O: \"Rachel's office (last)\"};\n        if (run.active && !run.cancelled) run.phase = (RC[msg.rr_rc_stage] || 'Main sweep') + ' \u2014 recharging, resumes at 80%';\n        break;\n    }\n    case 'done':\n        run.phase = run.cancelled ? 'Cancelled' : 'Complete';\n        run.active = false; run.near = '';\n        break;\n    case 'cancel':\n        run.cancelled = true; run.active = false;\n        run.phase = 'Cancelled \u2014 returning to dock';\n        break;\n    case 'failed':\n        run.cancelled = true; run.active = false; run.near = '';\n        run.phase = msg.rr_phase || 'Failed';\n        break;\n    case 'idle':\n        if (run.active && !run.cancelled) {\n            run.cancelled = true; run.active = false;\n            flow.set('rr_cancel', true);\n            run.phase = 'Stopped by hand \u2014 rest of run cancelled';\n        } else { return null; }\n        break;\n    case 'dock':\n        run.phase = msg.rr_phase || run.phase; break;\n    case 'job':\n        // The robot started cleaning (cleaning -> on). Inside a Node-RED run\n        // this is just the next stage. Otherwise it is a job from\n        // the Roborock app, HomeKit or a room button: replace the last run's\n        // final phase so the dashboard does not show e.g. \"Stopped by hand\"\n        // from hours ago (2026-11-04 13:15 robot routine). cleaning also flips\n        // off/on at every empty visit; rewriting the same text is a no-op.\n        if (run.active) return null;\n        run.phase = 'Robot job started outside the daily run (app, HomeKit or a room button)';\n        run.near = '';\n        break;\n    case 'room':\n        if (!run.active) return null;\n        run.near = String(msg.payload || '');\n        break;\n    default:\n        return null;\n}\nflow.set('rr_run', run, 'file');\nconst prog = {payload: {phase: run.phase.substring(0,255), near: (run.near || '').substring(0,100)}};\nreturn [[prog], stamp ? [{payload: stamp}] : []];\n",
+        "func": "\n// Phase-level run tracker. Publishes sensor.rr_run_progress via HA REST (out 0)\n// and emits guarded room stamps (out 1, same shape s_room consumes).\n// Miss Slave's daily run (2026-12-06; closet split 2026-12-07), six robot jobs:\n//   main sweep 12 laundry, 10 garage entry, 11 half bath, 3 kitchen, 7 living\n//   (+ entry), 5 hall -> master bedroom zone A -> dump -> zone B -> closet 2\n//   -> dump -> master bath 1, full bath 9 -> Rachel's office 8 (last).\n// Room keys = the input_datetime.rr_last_clean_<key> helpers = the HA area ids\n// (2026-12-11 rename).\nconst SWEEP_ROOMS = ['laundry_room','garage','half_bath','kitchen','living_room','hallway'];\nconst R2_CLOSET = ['master_closet'];            // part 1, carpet\nconst R2_BATHS = ['master_bathroom','full_bath'];      // part 2, hard floor\nconst r2part = () => (msg.rr_r2_part || flow.get('rr_r2_part')) === 'closet' ? 'closet' : 'baths';\nlet run = flow.get('rr_run', 'file') || {active:false, phase:'', cancelled:false, near:''};\nconst evt = msg.rr_evt;\nlet stamp = null;\nswitch (evt) {\n    case 'start':\n        run = {active:true, phase: 'Main floor sweep (6 rooms)', cancelled:false, near:''};\n        break;\n    case 'zoneA':\n        run.phase = 'Master bedroom \u2014 zone A'; break;\n    case 'zoneB':\n        run.phase = 'Master bedroom \u2014 zone B'; break;\n    case 'zbdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel') && !flow.get('rr_mbr_short')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_master_bedroom',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying before the closet and baths';\n        }\n        break;\n    case 'rest':\n        run.phase = 'Main floor sweep (6 rooms)'; break;\n    case 'restdone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp: SWEEP_ROOMS.map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'Dock \u2014 emptying, then the master bedroom (battery 75%)';\n        }\n        break;\n    case 'r2':\n        // two jobs since 2026-12-07: closet (carpet), then the two baths\n        run.phase = r2part() === 'closet' ? 'Closet and baths \u2014 master closet (carpet)'\n                                          : 'Closet and baths \u2014 master bath and full bath';\n        break;\n    case 'r2done':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            const closet = r2part() === 'closet';\n            stamp = {stamp: (closet ? R2_CLOSET : R2_BATHS).map(r => 'input_datetime.rr_last_clean_' + r),\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = closet ? 'Dock \u2014 emptying before the master bath and full bath'\n                               : \"Dock \u2014 emptying before Rachel's office\";\n        }\n        break;\n    case 'office':\n        run.phase = \"Rachel's office (last)\"; break;\n    case 'officedone':\n        if (run.active && !run.cancelled && !flow.get('rr_cancel')) {\n            stamp = {stamp:'input_datetime.rr_last_clean_rachels_office',\n                     ts: Math.floor(Date.now()/1000)};\n            run.phase = 'All rooms done';\n        }\n        break;\n    case 'officeskip':\n        if (run.active && !run.cancelled) run.phase = \"Rachel's office skipped (battery)\";\n        break;\n    case 'recharge': {\n        // sweep (f_rc) or, since 2026-12-07, a later stage (msg.rr_rc_stage). The\n        // stage names stay in the text: f_hareconn matches on them.\n        const RC = {A: 'Master bedroom \u2014 zone A', B: 'Master bedroom \u2014 zone B',\n                    C: r2part() === 'closet' ? 'Closet and baths \u2014 master closet' : 'Closet and baths \u2014 master bath and full bath',\n                    O: \"Rachel's office (last)\"};\n        if (run.active && !run.cancelled) run.phase = (RC[msg.rr_rc_stage] || 'Main sweep') + ' \u2014 recharging, resumes at 80%';\n        break;\n    }\n    case 'done':\n        run.phase = run.cancelled ? 'Cancelled' : 'Complete';\n        run.active = false; run.near = '';\n        break;\n    case 'cancel':\n        run.cancelled = true; run.active = false;\n        run.phase = 'Cancelled \u2014 returning to dock';\n        break;\n    case 'failed':\n        run.cancelled = true; run.active = false; run.near = '';\n        run.phase = msg.rr_phase || 'Failed';\n        break;\n    case 'idle':\n        if (run.active && !run.cancelled) {\n            run.cancelled = true; run.active = false;\n            flow.set('rr_cancel', true);\n            run.phase = 'Stopped by hand \u2014 rest of run cancelled';\n        } else { return null; }\n        break;\n    case 'dock':\n        run.phase = msg.rr_phase || run.phase; break;\n    case 'job':\n        // The robot started cleaning (cleaning -> on). Inside a Node-RED run\n        // this is just the next stage. Otherwise it is a job from\n        // the Roborock app, HomeKit or a room button: replace the last run's\n        // final phase so the dashboard does not show e.g. \"Stopped by hand\"\n        // from hours ago (2026-11-04 13:15 robot routine). cleaning also flips\n        // off/on at every empty visit; rewriting the same text is a no-op.\n        if (run.active) return null;\n        run.phase = 'Robot job started outside the daily run (app, HomeKit or a room button)';\n        run.near = '';\n        break;\n    case 'room':\n        if (!run.active) return null;\n        run.near = String(msg.payload || '');\n        break;\n    default:\n        return null;\n}\nflow.set('rr_run', run, 'file');\nconst prog = {payload: {phase: run.phase.substring(0,255), near: (run.near || '').substring(0,100)}};\nreturn [[prog], stamp ? [{payload: stamp}] : []];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -5991,7 +5991,7 @@
         "type": "function",
         "z": "rr_tab_1",
         "name": "room button -> segment + suction (vacuum mode first)",
-        "func": "// Room buttons (input_button.rr_clean_<room>) -> one app_segment_clean on Miss\n// Slave's map (2026-12-06 segment ids). Vacuum only: s_btnmode sets the\n// cleaning mode to vacuum before every job (the mode is whatever the last job\n// or the app left). Ids kept from Mr Slave's buttons; only the segments changed.\nconst SEG = {\"laundry_room\": 12, \"garage_entrance\": 10, \"half_bath\": 11, \"kitchen\": 3, \"living_room\": 7, \"hallway\": 5, \"master_bedroom\": 4, \"master_bedroom_closet\": 2, \"master_bathroom\": 1, \"bathroom_1\": 9, \"rachels_office\": 8};\n// Carpet rooms (owner, 2026-12-07): fan max + route deep_plus; every other room\n// fan balanced + route standard (the robot keeps the last setting, so both are\n// set every time). Water stays off: s_btnmode writes vacuum first.\nconst CARPET = ['master_bedroom', 'master_bedroom_closet', 'rachels_office'];\nconst key = String(msg.topic || '').replace('input_button.rr_clean_', '');\nconst seg = SEG[key];\nif (!seg) { node.warn('no segment for ' + msg.topic); return null; }\nmsg.rr_segments = [seg];\nconst carpet = CARPET.includes(key);\nmsg.rr_fan = carpet ? 'max' : 'balanced';\nmsg.rr_route = carpet ? 'deep_plus' : 'standard';\nnode.status({fill:'blue', text: key + ' -> segment ' + seg + ' (' + msg.rr_fan + ' / ' + msg.rr_route + ')'});\nreturn msg;",
+        "func": "// Room buttons (input_button.rr_clean_<room>) -> one app_segment_clean on Miss\n// Slave's map (2026-12-06 segment ids). Vacuum only: s_btnmode sets the\n// cleaning mode to vacuum before every job (the mode is whatever the last job\n// or the app left). Keys = the HA area ids (2026-12-11 rename).\nconst SEG = {\"laundry_room\": 12, \"garage\": 10, \"half_bath\": 11, \"kitchen\": 3, \"living_room\": 7, \"hallway\": 5, \"master_bedroom\": 4, \"master_closet\": 2, \"master_bathroom\": 1, \"full_bath\": 9, \"rachels_office\": 8};\n// Carpet rooms (owner, 2026-12-07): fan max + route deep_plus; every other room\n// fan balanced + route standard (the robot keeps the last setting, so both are\n// set every time). Water stays off: s_btnmode writes vacuum first.\nconst CARPET = ['master_bedroom', 'master_closet', 'rachels_office'];\nconst key = String(msg.topic || '').replace('input_button.rr_clean_', '');\nconst seg = SEG[key];\nif (!seg) { node.warn('no segment for ' + msg.topic); return null; }\nmsg.rr_segments = [seg];\nconst carpet = CARPET.includes(key);\nmsg.rr_fan = carpet ? 'max' : 'balanced';\nmsg.rr_route = carpet ? 'deep_plus' : 'standard';\nnode.status({fill:'blue', text: key + ' -> segment ' + seg + ' (' + msg.rr_fan + ' / ' + msg.rr_route + ')'});\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,

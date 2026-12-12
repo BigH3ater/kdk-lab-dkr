@@ -198,6 +198,11 @@
     "ghcr.io/seerr-team/seerr": {
       "github": "seerr-team/seerr"
     },
+    "ghcr.io/silo-server/silo-server": {
+      "github": "Silo-Server/silo-server",
+      "tag_is_version": false,
+      "note": "omnibus image (Silo + bundled PostgreSQL 18 + Redis); tags are CI build numbers (build-N), not product versions, so GHSA ranges cannot be compared and the verdict stays Unknown. Bundled PostgreSQL/Redis/FFmpeg CVEs come from trivy-scan."
+    },
     "ghcr.io/tandoorrecipes/recipes": {
       "github": "TandoorRecipes/recipes",
       "note": "GHSA-c7mc-c9jr-38hf (2026-10) carries the malformed range 'recipes' upstream, so it stays Unknown/Medium by design; it is PATCHED in 2.7.0 (release notes name the GHSA; running 2.7.2 code filters by request.space, verified 2026-11-08). Re-check when Tandoor fixes the advisory metadata."

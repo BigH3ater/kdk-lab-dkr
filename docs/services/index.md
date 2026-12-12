@@ -28,6 +28,7 @@ Stack definitions live in `stacks/` in the repo; Komodo deploys them from git. O
 | [Traefik DMZ + tunnel](dmz-proxy.md) | kdk-dkr-dmz-01 | — | dmz-proxy |
 | [Identity](identity.md) | kdk-dkr-dmz-01 | https://sso.kmkdp.com | identity |
 | [Jellyfin](jellyfin.md) | kdk-dkr-dmz-01 | https://jellyfin.kmkdp.com (LAN + tailnet) | jellyfin |
+| [Silo (trial)](silo.md) | kdk-dkr-dmz-01 | https://silo.kmkdp.com, https://silo-jf.kmkdp.com (LAN + tailnet) | silo |
 | [Audiobookshelf](audiobookshelf.md) | kdk-dkr-dmz-01 | https://audiobookshelf.kmkdp.com | audiobookshelf |
 | [Reading sync](reading-sync.md) | kdk-dkr-dmz-01 | https://opds.kmkdp.com/opds, https://kosync.kmkdp.com (LAN + tailnet) | reading-sync |
 | [Immich](immich.md) | kdk-dkr-dmz-01 | https://immich.kmkdp.com | immich |

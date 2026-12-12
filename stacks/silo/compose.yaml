@@ -1,0 +1,213 @@
+# Silo media server (https://siloserver.org) on kdk-dkr-dmz-01: a LAN-only TRIAL as a
+# possible Jellyfin replacement. Jellyfin is untouched and keeps running beside it.
+# Reached through the DMZ Traefik on the `websecure` entrypoint only (LAN + tailnet):
+#   silo.kmkdp.com     -> :8080  web UI + Silo's native apps
+#   silo-jf.kmkdp.com  -> :8096  Jellyfin-compatible API (Neptune, Findroid, ...)
+# dns-reconcile points both names at 192.168.191.20 from the Host rules below.
+# Auth: Silo's own accounts (no Authelia ForwardAuth: it would break the native and
+# Jellyfin apps). OIDC SSO via Authelia is a follow-up PR. Page: docs/services/silo.md.
+#
+# One "omnibus" container: s6-overlay runs Silo + a bundled PostgreSQL 18 (pgvector)
+# + Redis, each as its own account (silo = PUID, postgres 999, redis 998), with
+# their state under /config/<service>. Ports, data paths and the init behaviour
+# below were read from upstream docker-compose.yml, Dockerfile, omnibus/Dockerfile
+# and omnibus/rootfs/etc/s6-overlay/scripts/ (build-3485, commit 0462d07).
+#
+# Storage:
+#   /opt/kdk-lab/silo/config -> /config  LOCAL disk: postgres/ (live cluster, never on
+#       NFS), redis/, silo/ (settings, plugins, Jellyfin-compat state). The init
+#       resets /config itself to root:root 0755 on every start (install -d) and
+#       creates the per-service dirs below it.
+#   /mnt/appdata/silo/artwork -> /config/silo/artwork  (appdata NFS) Silo's local
+#       blob store: artwork, trickplay, avatars AND its own nightly backups
+#       (backups/<server-id>/..., pg_dump + restore set, 04:00, 7 kept). Grows with
+#       the library, so it stays off the 59 GB root disk. Mounted AT the default
+#       root, so no storage setting changes (Silo records the root on first write;
+#       moving it later needs a managed storage transition).
+#   /mnt/appdata/silo-scratch/{transcode,download-artifacts} -> /tmp/silo-transcode,
+#       /tmp/silo-download-artifacts. silo-scratch is its OWN dataset
+#       (tankz3/appdata/silo-scratch, own NFS share, excluded from the appdata
+#       snapshot tasks, 50G ZFS quota), so segments are never pinned by hourly/daily
+#       snapshots and a runaway session cannot fill the pool.
+#       NOT a tmpfs: Silo keeps 600 s of segments behind the playhead
+#       (segment_retention_seconds) plus up to 300 s buffered ahead, ~900 s of output
+#       per stream. A 4K remux at ~80 Mbit/s is ~9 GB per session; even a 1080p
+#       transcode is 1-2 GB. A tmpfs that size would be charged to this cgroup next
+#       to the bundled Postgres (OOM kills the DB), and the root disk has ~30 GB free.
+#   /mnt/media/{movies,tv} read-only at the SAME paths as on the host.
+# Every NFS bind uses create_host_path: false. docker.service is not ordered after the
+# NFS mounts, so after a reboot with a slow mount `restart: unless-stopped` would
+# otherwise start Silo on empty dirs Docker creates on the root disk (artwork and
+# transcodes filling vda1, empty libraries). Now the start fails instead and the
+# container stays down until it is started again once NFS is up (docs/services/silo.md,
+# "After a host reboot"). The Komodo pre_deploy (deploys only, not reboots) refuses
+# to run unless /mnt/appdata and the silo-scratch dataset are mounted, creates the
+# dirs and renders .env (SECRET_KEY).
+name: silo
+
+# Compose hardening baseline (docs/reference/compose-baseline.md). Modelled on the
+# jellyfin anchor: s6-overlay must be PID 1 (no init: true) and rewrites /etc and /run
+# at start (no read_only).
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  silo:
+    <<: *hardened
+    # build-N tags are immutable; Renovate tracks them (regex versioning, each new
+    # build waits for a Dependency Dashboard tick: migrations are one-way).
+    image: ghcr.io/silo-server/silo-server:build-3485@sha256:543633d138f4fb67f21aca176b507ab9cc62ac1548b2bd6abf402dc10968a6a9
+    container_name: silo
+    # s6 root init (init-adduser, init-config, init-postgres) maps the silo account
+    # onto PUID/PGID, lays out /config, chowns each service dir to its account and
+    # drops to that account per service:
+    #   CHOWN         install -d -o / own_tree chown of /config/<service>, transcode dirs
+    #   FOWNER        chmod/install -m on dirs owned by postgres/redis/silo
+    #   DAC_OVERRIDE  root reads PG_VERSION in the 0700 postgres-owned data dir
+    #   SETUID,SETGID s6-setuidgid / setpriv to silo, postgres, redis
+    #   KILL          the root supervisor signals the service processes on stop
+    # NET_ADMIN (upstream default) is left out: it only lets Silo tune BBR/send
+    # buffers; svc-silo probes for it and starts without it. /dev/dri needs no
+    # capability (device cgroup + the render group init-adduser adds).
+    # Set INFERRED from the init scripts, not from a run -- VALIDATE ON DEPLOY:
+    # `sudo docker logs silo 2>&1 | grep -i 'not permitted'` is empty and the
+    # healthcheck passes. Rollback: delete cap_drop/cap_add and redeploy.
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID, KILL]
+    # Sizing (dmz-01: 32 GiB VM since 2026-12-12, ~31 GiB visible, no swap; caps already
+    # overcommitted: Jellyfin 10g, Satisfactory 10g, Immich 6g+4g+2g, tandoor 2g).
+    # Working set estimate: Silo ~0.5-1 GiB, Postgres ~0.5 GiB (auto-tune gives
+    # shared_buffers 1/4 of a 25 % budget of THIS limit = 256 MiB), Redis small,
+    # one VAAPI/QSV ffmpeg ~0.5 GiB. No tmpfs is charged here (transcode is on NFS).
+    # 4g leaves headroom for the first library scan. Do NOT run the in-app
+    # "Jellyfin Web" installer: upstream says it needs ~4.5 GB free and would OOM
+    # this cgroup (taking the bundled Postgres with it); native/Neptune clients do
+    # not need it.
+    mem_limit: 4g
+    # CPU: dmz-01 has 8 vCPU and the caps already add up past it (Satisfactory 4,
+    # immich-server 3, immich-ml 2; Jellyfin uncapped). Upstream defaults to 8 scanner
+    # + 8 matcher workers, so the first scan would peg every core it is given for
+    # hours. 2 CPUs, half the default CPU weight (Jellyfin and the game win under
+    # contention) and 2+2 workers (SILO_SCANNER_WORKERS / SILO_MATCHER_WORKERS below).
+    # HW transcodes run on the A380, not these cores.
+    cpus: 2
+    cpu_shares: 512
+    # Postgres backends + Go threads + ffmpeg/ffprobe workers during scans.
+    pids_limit: 1024
+    # No shm_size: the omnibus postgresql.omnibus.conf sets
+    # dynamic_shared_memory_type = sysv, which /dev/shm does not cap.
+    # Upstream: Silo drains, then Postgres does a fast shutdown. Docker's default
+    # 10 s would SIGKILL the database mid-shutdown.
+    stop_grace_period: 2m
+    env_file: [.env]           # SECRET_KEY (op-injected; losing it loses every encrypted setting)
+    environment:
+      TZ: America/Chicago
+      # Container listeners (fixed upstream; only the host side is ever remapped).
+      PORT: "8080"
+      JF_PORT: "8096"
+      # uid 1000 owns the media (and is free in the image: its accounts are
+      # silo 911, postgres 999, redis 998, meilisearch 997).
+      PUID: "1000"
+      PGID: "1000"
+      # Upstream compose default: Watch Party rooms need Redis.
+      ENABLE_REDIS: "true"
+      ENABLE_MEILISEARCH: "false"
+      # Server settings from the environment are re-applied on every start and show
+      # READ-ONLY in the admin UI; change them here, not in the UI.
+      SILO_PUBLIC_URL: "https://silo.kmkdp.com"
+      SILO_JELLYFIN_ENABLED: "true"
+      SILO_JELLYFIN_PUBLIC_URL: "https://silo-jf.kmkdp.com"
+      SILO_AUDIOBOOKSHELF_ENABLED: "false"   # ABS stays the audiobook server
+      # Public sign-up AND invite codes off (an invite-code sign-up needs this on).
+      # Household users: Admin creates the account, or sends a personal (link/email)
+      # invitation, which does not need sign-up; later LDAP/OIDC (follow-up PR).
+      SILO_SIGNUP_ENABLED: "false"
+      # Only the DMZ Traefik (pinned 10.211.2.3 on proxy-dmz) may set X-Forwarded-For.
+      # The default trusts every RFC 1918 range, i.e. any container on proxy-dmz.
+      SILO_TRUSTED_PROXIES: "10.211.2.3/32"
+      # No NET_ADMIN: keep the kernel defaults instead of logging what it cannot set.
+      SILO_NET_TCP_CONGESTION: "off"
+      SILO_NET_TCP_SEND_BUFFER: "off"
+      # Per-process scan/match parallelism (upstream default 8 each); see cpus above.
+      SILO_SCANNER_WORKERS: "2"
+      SILO_MATCHER_WORKERS: "2"
+    devices:
+      - /dev/dri:/dev/dri      # Arc A380, shared with Jellyfin and Immich; renderD128 is gid 991
+    volumes:
+      - /opt/kdk-lab/silo/config:/config
+      # NFS sources: long syntax with create_host_path: false (see the header).
+      - type: bind
+        source: /mnt/appdata/silo/artwork
+        target: /config/silo/artwork
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/appdata/silo-scratch/transcode
+        target: /tmp/silo-transcode
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/appdata/silo-scratch/download-artifacts
+        target: /tmp/silo-download-artifacts
+        bind: { create_host_path: false }
+      # MEDIA_CONTAINER_ROOT defaults to /mnt/media: init-adduser checks uid 1000
+      # can read it. Libraries: /mnt/media/movies, /mnt/media/tv. An unmounted media
+      # share must fail the start, not hand Silo two empty folders to "clean up".
+      - type: bind
+        source: /mnt/media/movies
+        target: /mnt/media/movies
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/media/tv
+        target: /mnt/media/tv
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      # The image's own check. start_period covers upstream's 20-minute migration
+      # budget (migrations run before the listener starts); the first pass ends it.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/v1/health -o /dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20m
+    # proxy-dmz: Traefik ingress + egress (metadata providers).
+    # identity_ldap: LDAPS to lldap.kmkdp.com:6360 for a later LDAP/SSO step (same
+    # alias Jellyfin uses). Silo is a glibc Go binary on Debian, so the
+    # `dns_search: .` musl workaround does not apply.
+    networks: [proxy-dmz, identity_ldap]
+    labels:
+      kdk.baseline.exception: "devices: /dev/dri for Arc A380 VAAPI/QSV transcode"
+      # s6 init runs groupmod/usermod/groupadd (rewrites /etc/passwd, /etc/group) and
+      # writes /run at start; same as the LinuxServer images (baseline doc).
+      kdk.baseline.skip: "read_only"
+      traefik.enable: "true"
+      traefik.docker.network: "proxy-dmz"
+      # websecure ONLY (LAN + tailnet). That entrypoint carries just strip-cf (a
+      # headers middleware): no compress, no buffering, no body limit, no HTTP/3,
+      # which is what Silo's proxy docs ask for. No Authelia ForwardAuth.
+      # Each port gets its own hostname (Silo requirement for the compat API).
+      traefik.http.routers.silo.rule: "Host(`silo.kmkdp.com`)"
+      traefik.http.routers.silo.entrypoints: "websecure"
+      traefik.http.routers.silo.service: "silo"
+      traefik.http.services.silo.loadbalancer.server.port: "8080"
+      traefik.http.routers.silo-jf.rule: "Host(`silo-jf.kmkdp.com`)"
+      traefik.http.routers.silo-jf.entrypoints: "websecure"
+      traefik.http.routers.silo-jf.service: "silo-jf"
+      traefik.http.services.silo-jf.loadbalancer.server.port: "8096"
+      # GO PUBLIC (later, only after a homelab-security-review of Silo):
+      #   1. entrypoints "websecure,tunnel" on both routers;
+      #   2. Cloudflare tunnel public hostnames silo + silo-jf -> https://traefik:8443,
+      #      Origin Server Name = the public hostname (dmz-proxy pattern);
+      #   3. Cloudflare WAF custom rule blocking Silo admin paths from the internet;
+      #   4. Loki alert rules (admin path / login failures from the tunnel);
+      #   5. re-check SILO_TRUSTED_PROXIES (10.211.2.3/32: the tunnel entrypoint
+      #      does not append, so Silo sees the visitor IP). Checklist: docs/services/silo.md.
+
+networks:
+  proxy-dmz:
+    external: true
+  identity_ldap:
+    external: true       # created by stacks/identity

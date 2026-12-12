@@ -12,7 +12,7 @@ vmid: 23
 console: TrueNAS UI → Virtualization → kdkdkrdmz01 → Console
 standards: drifted
 secrets: []
-updated: 2026-12-11
+updated: 2026-12-12
 tags: [homelab/host, role/docker-host, status/live, tier/dmz]
 ---
 
@@ -32,7 +32,7 @@ The DMZ Docker host: DMZ Traefik + cloudflared, Authelia/LLDAP identity, Seerr, 
 | Host | VM 23 on kdk-nas-01 (TrueNAS `vm.*` API) |
 | Address | `192.168.191.20/24` (VLAN 191, br191) · storage `172.16.30.51` |
 | OS | Debian 13, kernel `6.12.107+deb13-amd64` (full kernel — required for i915) |
-| Hardware | 8 vCPU / 23 GiB / 59 GB vmpool zvol · Intel Arc A380 passthrough |
+| Hardware | 8 vCPU / 31 GiB (32768 MiB VM since 2026-12-12) / 59 GB vmpool zvol · Intel Arc A380 passthrough · RTC `UTC` (effective from the VM's next start from TrueNAS) |
 | Managed by | cloud-init (NoCloud seed ISO) at build; Komodo periphery thereafter |
 | Blast radius | All public services + all lab authentication |
 
@@ -100,11 +100,11 @@ VLAN 191 (DMZ). Traefik `80/443`, periphery `8120`. Outbound: cloudflared to Clo
 
 | Mount | Source | FS | Consumed by | Backup |
 |---|---|---|---|---|
-| `/mnt/media` (RO) | `172.16.30.2:/mnt/tankz3/media` | NFS | Jellyfin | tankz3 snapshots |
-| `/mnt/appdata` | `…/appdata` | NFS | Seerr, Wizarr, Libreseerr, Immich library, Jellyfin metadata (`jellyfin/metadata`), ABS podcasts (`audiobookshelf/podcasts`), Satisfactory game files (`satisfactory-gamefiles`, ~9 GB) | snapshots |
+| `/mnt/media` (RO) | `172.16.30.2:/mnt/tankz3/media` | NFS | Jellyfin, Silo | tankz3 snapshots |
+| `/mnt/appdata` | `…/appdata` | NFS | Seerr, Wizarr, Libreseerr, Immich library, Jellyfin metadata (`jellyfin/metadata`), ABS podcasts (`audiobookshelf/podcasts`), Satisfactory game files (`satisfactory-gamefiles`, ~2 GB), Silo artwork + own nightly backups (`silo/`) and transcode/download scratch (`silo-scratch`, its own dataset + NFS share, no snapshots; [[silo]]) | snapshots |
 | `/mnt/backup` | `…/backup` | NFS | backup-dmz | snapshots |
 | `/mnt/insta360-flat` (RO) | `…/insta360-flat` | NFS (systemd unit `mnt-insta360\x2dflat.mount`, in `hosts/kdk-dkr-dmz-01/systemd/`, not fstab) | Immich external library (`immich-server` + `immich-albums`, both `:ro`; [[immich]]) | the NAS dataset is the only copy; Immich indexes it in place |
-| `/opt/kdk-lab` | vmpool zvol | zfs | identity, immich, jellyfin config + DB, audiobookshelf config + metadata | nightly rsync + pg dumps → NAS; zvol replication |
+| `/opt/kdk-lab` | vmpool zvol | zfs | identity, immich, jellyfin config + DB, audiobookshelf config + metadata, Silo bundled PostgreSQL/Redis (`silo/config`) | nightly rsync + pg dumps → NAS; zvol replication |
 
 **Root disk.** `/dev/vda1` is only 59 GB and holds the OS, Docker images and `/opt/kdk-lab`. It hit 75 % (alert) on 2026-10-28; the fixes were moving the two growing write paths to `/mnt/appdata` (Jellyfin metadata 8.3 GB, ABS podcasts 7.5 GB) and the weekly `prune-images` Procedure (old image tags; see [Komodo GitOps](../komodo-gitops.md)). Keep only small state and SQLite DBs here; anything that grows with the library goes on the appdata NFS. Check: `ssh kdkadmin@192.168.191.20 'df -h /; sudo du -xsh /opt/kdk-lab/* | sort -h | tail'`.
 
@@ -122,6 +122,55 @@ Host holds no credential of its own; stack secrets are in [[identity]], [[immich
 ## Out-of-band changes
 
 Arc A380 (`0000:84:00.0` + audio) passed through via `midclt vm.device.create`. Full kernel installed by cloud-init. None outside that.
+
+## Planned reboot or resize
+
+This worked on 2026-12-12 (see [History](#history)). A memory or RTC change only takes effect
+when TrueNAS starts the VM again: an in-guest `reboot` does not apply it (it only resets the
+running QEMU process); a stop then start from TrueNAS (guest shutdown + `vm.start`, or
+`vm.stop`/`vm.start`) does, because TrueNAS builds the domain from its settings at `vm.start`.
+
+1. Silence the alerts for the window. dmz-01 carries 13 probe targets, so a ~9-minute stop
+   fires `EndpointDown` and `CadvisorDown` as well as `HostRebooted`/`InstanceDown`, and
+   `MonitoringBlackout` (critical) once 10 or more targets are down:
+   ```sh
+   ssh kdkadmin@10.1.20.30 'sudo docker exec alertmanager-ext amtool --alertmanager.url=http://127.0.0.1:9093 silence add "alertname=~HostRebooted|InstanceDown|CadvisorDown|EndpointDown|MonitoringBlackout" --duration=1h --comment="dmz-01 planned stop/start"'
+   ```
+   It prints the silence id. This mutes those five alerts **lab-wide** for the hour, not just
+   for dmz-01. To end it early (and at step 6):
+   ```sh
+   ssh kdkadmin@10.1.20.30 'sudo docker exec alertmanager-ext amtool --alertmanager.url=http://127.0.0.1:9093 silence expire <id>'
+   ```
+   `docker-event-watch` pages Pushover directly, not through Alertmanager, so container-stop
+   pages may still arrive. Background: [Security alerts](../runbooks/security-alerts.md),
+   [Pushover alerts](../runbooks/pushover-alerts.md).
+2. Save the running container list **outside `/tmp`**. `/tmp` is a tmpfs and is gone after
+   the boot. Keep it in `~kdkadmin`:
+   `ssh kdkadmin@192.168.191.20 'sudo docker ps --format "{{.Names}}" | sort > ~/containers-before.txt; wc -l < ~/containers-before.txt'`
+3. Shut the guest down: `ssh kdkadmin@192.168.191.20 'sudo shutdown -h now'`, then wait
+   until `ssh kdkadmin@10.1.3.5 'sudo midclt call vm.status 23'` reports `STOPPED`.
+4. Change the VM, e.g. `ssh kdkadmin@10.1.3.5 "sudo midclt call vm.update 23 '{\"memory\": 32768}'"`.
+5. Start it: `ssh kdkadmin@10.1.3.5 'sudo midclt call vm.start 23'`.
+6. Verify: the [Verify](#verify) block above, plus
+   `ssh kdkadmin@192.168.191.20 'free -g; findmnt -t nfs,nfs4; sudo docker ps --format "{{.Names}}" | sort | diff ~/containers-before.txt - && echo same-containers'`
+   and `ssh kdkadmin@192.168.191.20 'sudo docker exec jellyfin ls /dev/dri'`. One-shot
+   containers (`trivy-scan*`, `immich-albums`, `backup-dmz-*`, `wizarr-sync`) can show up in
+   the diff depending on whether they were running; that is fine. Then expire the silence.
+
+## History
+
+- **2026-12-12: memory 24576 → 32768 MiB.** The guest now shows `MemTotal` 32865792 kB
+  (~31.3 GiB); vCPU unchanged at 8. Per-container `mem_limit`s are unchanged: the
+  long-running caps add up to ~41 GiB, so the host is still overcommitted, with ~8 GiB
+  more headroom than before. The NAS had ~157 GB `vm.get_available_memory` before the
+  change; with the A380 passed through, all guest memory is pinned when the VM starts.
+  Done by the owner, validated 16:26–16:35 CST: all 28 containers back, `/dev/dri` in
+  Jellyfin, NFS mounts up, public endpoints 200, no alerts.
+- **2026-12-12: RTC `LOCAL` → `UTC`** on all four NAS VMs (see [[kdk-nas-01]] § VM
+  clock). The guest expects a UTC hardware clock, so every boot started off by the UTC
+  offset until timesyncd corrected it (the boot log showed `rtc_cmos: setting system
+  clock to … 16:30:39 UTC` while real UTC was 22:30). Effective from the VM's next start
+  from TrueNAS. Procedure for both changes: [Planned reboot or resize](#planned-reboot-or-resize).
 
 ## Provisioning
 

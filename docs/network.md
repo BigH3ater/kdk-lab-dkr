@@ -21,7 +21,7 @@ PR as any change that adds or moves an address.
 | kdk-mon-01 | 10.1.20.30 | 20 | bare metal Pi 5 | — |
 | kdk-dns-01/02/03 | 10.1.1.120/.121/.122 (VIP .53/.54) | 10 | VM / NAS VM / Pi | 210/—/— |
 | kdk-dee-01 | 10.1.1.130 | 10 | VM on kdk-hyp-01 | 220 |
-| kdk-pbs-01 | 10.1.1.102 | 10 | VM 23 on kdk-nas-01 | — |
+| kdk-pbs-01 | 10.1.1.102 | 10 | VM 1 on kdk-nas-01 | — |
 
 > Host FQDNs (`kdk-*.kmkdp.com`) are A-records written by `stacks/dns-reconcile`
 > (`EXTRA` map) from this table; unknown names fall through the `*.kmkdp.com`
