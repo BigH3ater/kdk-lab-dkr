@@ -136,4 +136,4 @@ curl -k -s -X POST https://192.168.191.20:7777/api/v1 -H 'Content-Type: applicat
 | Server must go private again | — | delete the three UniFi forwards; the stack keeps running for the LAN |
 | Players get "version mismatch" after a game patch | the server updates only on container start | `sudo docker restart satisfactory` (steamcmd updates, then the game starts) |
 | Deploy fails at `pre_deploy: /mnt/appdata is not mounted` | appdata NFS down; the guard stops steamcmd filling the root disk | `findmnt /mnt/appdata`; see [[kdk-dkr-dmz-01]] storage map |
-| Pushover "satisfactory exited (code 130)" | a clean SIGINT stop exits 130; docker-event-watch pages it only if no restart follows within 90 s | if the server should be up: `sudo docker logs --tail 50 satisfactory`, then start it; any other code is a crash |
+| Pushover "kdk container down: kdk-dkr-dmz-01" / "satisfactory exited (code 130) on … and did not restart within 90s" | a clean SIGINT stop (exit 130) that stayed down; a recreate does not page | if the server should be up: `sudo docker logs --tail 50 satisfactory`, then start it. A page without "did not restart" is a crash |

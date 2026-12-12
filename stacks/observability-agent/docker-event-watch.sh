@@ -10,16 +10,17 @@
 #
 # Deploy-noise guards (2026-10-30):
 #   - A die with exit 137 (SIGKILL) or 143 (SIGTERM) is how Komodo recreates or
-#     stops a container, so it is NOT paged immediately. 130 (SIGINT) is the same
-#     for images whose STOPSIGNAL is SIGINT (satisfactory, 2026-12-12). Instead it is deferred
-#     for EVENT_WATCH_DIE_GRACE seconds and the page is cancelled if a `start`
-#     for the SAME container name arrives in time (a recreate). A 137/143 that
-#     does NOT come back still pages -- the service went down and stayed down.
+#     stops a container, and 130 (SIGINT) is the same for images whose STOPSIGNAL
+#     is SIGINT (satisfactory, 2026-12-12), so none is paged immediately. Instead
+#     it is deferred for EVENT_WATCH_DIE_GRACE seconds and the page is cancelled
+#     if a `start` for the SAME container name arrives in time (a recreate). A
+#     130/137/143 that does NOT come back still pages -- the service went down
+#     and stayed down.
 #     Every other non-zero exit (a real crash) pages at once, as before.
 #   - The "kdk container watch online" startup ping is log-only unless
 #     EVENT_WATCH_ONLINE_PAGE=1; it fired once per host on every deploy wave.
 set -u
-# Grace window (seconds) to wait for a recreate `start` before paging a 137/143
+# Grace window (seconds) to wait for a recreate `start` before paging a 130/137/143
 # die. busybox date/read only; state lives in /tmp like the rate-limit state.
 GRACE="${EVENT_WATCH_DIE_GRACE:-90}"
 WATCH_ONLINE_PAGE="${EVENT_WATCH_ONLINE_PAGE:-0}"
@@ -53,7 +54,7 @@ page_limited() {   # $1 = state key, $2 = title, $3 = message
     log "  rate-limited: $1 (suppressed $((n + 1)) since last page)"
   fi
 }
-# Defer a 137/143 die: record it, wait GRACE in the background, then page only
+# Defer a 130/137/143 die: record it, wait GRACE in the background, then page only
 # if no `start` for the same name arrived AFTER the die (i.e. it was not a
 # recreate and the service stayed down). Backgrounded so the event loop keeps
 # reading, like the unhealthy debounce below.
@@ -78,7 +79,7 @@ fi
 while true; do
   # Same-key filters OR, different keys AND:
   #   (container|image) x (die|start|health_status|create|pull).
-  # `start` is tracked so a just-seen 137/143 die can be recognised as a recreate.
+  # `start` is tracked so a just-seen 130/137/143 die can be recognised as a recreate.
   docker events --filter type=container --filter type=image \
     --filter event=die --filter event=start --filter event=health_status \
     --filter event=create --filter event=pull \
@@ -104,7 +105,7 @@ while true; do
     esac
     case "$action" in
       start)
-        # Remember the restart so a 137/143 die just seen for this name is
+        # Remember the restart so a 130/137/143 die just seen for this name is
         # recognised as a recreate and its deferred page is cancelled.
         date +%s > "/tmp/start-${name}" 2>/dev/null || true ;;
       die)

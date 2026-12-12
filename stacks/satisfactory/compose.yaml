@@ -81,7 +81,7 @@ services:
           curl -k -fsS --max-time 10 -X POST https://127.0.0.1:7777/api/v1
           -H 'Content-Type: application/json'
           -d '{"function":"HealthCheck","data":{"clientCustomData":""}}'
-          | grep -qE '"health":"(healthy|slow)"'
+          | grep -qE '"health" *: *"(healthy|slow)"'
       interval: 60s
       timeout: 30s
       retries: 3
