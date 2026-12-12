@@ -6,7 +6,7 @@ tier: dmz
 status: new
 storage: yes
 secrets: [satisfactory-admin, satisfactory-join]
-updated: 2026-12-11
+updated: 2026-12-12
 tags: [homelab/service, tier/dmz, status/new, games]
 ---
 
@@ -30,7 +30,7 @@ forward so friends outside the house can join. Players add it in the in-game
 | Ports | `7777/udp` game, `7777/tcp` HTTPS API, `8888/tcp` messaging, on `192.168.191.20` only |
 | WAN forward | UniFi: udp+tcp `7777`, tcp `8888` → `192.168.191.20` (network checklist row 7) |
 | Saves | `/opt/kdk-lab/satisfactory/saved/server/`: in the nightly `backup-dmz` copy, so saves go offsite |
-| Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~9 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk). The appdata snapshots keep the blocks each game patch replaces; if that grows, give it a child dataset with no snapshots |
+| Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~2 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk). The appdata snapshots keep the blocks each game patch replaces; if that grows, give it a child dataset with no snapshots |
 | Passwords | `kdk-cluster/satisfactory-admin` (admin), `kdk-cluster/satisfactory-join` (players); rendered into `.env` so the image claims the server itself on first start |
 | Updates | every container start runs steamcmd, so a restart updates the game |
 | Containment | runs as uid 1000, no capabilities; DOCKER-USER and the storage fence drop new connections it opens toward private networks and the DMZ segment. It can still reach the internet and this host's own published ports (Traefik 443, LDAPS 6360) |
@@ -58,7 +58,7 @@ root on dmz-01 and Komodo admins can open.
 ## First start, then open the port
 
 1. After the merge, wait for the deploy. The first start downloads the game
-   (~9 GB, can take a while) and the container shows `health: starting` until
+   (~3 GB download, a few minutes) and the container shows `health: starting` until
    the server answers. The log then says `Claimed the server as kdk-lab` and
    `Set the server password`.
 2. In the game, from a PC in the house: **Server Manager → Add Server**,
@@ -136,4 +136,4 @@ curl -k -s -X POST https://192.168.191.20:7777/api/v1 -H 'Content-Type: applicat
 | Server must go private again | — | delete the three UniFi forwards; the stack keeps running for the LAN |
 | Players get "version mismatch" after a game patch | the server updates only on container start | `sudo docker restart satisfactory` (steamcmd updates, then the game starts) |
 | Deploy fails at `pre_deploy: /mnt/appdata is not mounted` | appdata NFS down; the guard stops steamcmd filling the root disk | `findmnt /mnt/appdata`; see [[kdk-dkr-dmz-01]] storage map |
-| Pushover "satisfactory exited (code N)" on every redeploy | the game's exit code on SIGINT is not 0/137/143 | add the code to docker-event-watch's held-back list |
+| Pushover "satisfactory exited (code 130)" | a clean SIGINT stop exits 130; docker-event-watch pages it only if no restart follows within 90 s | if the server should be up: `sudo docker logs --tail 50 satisfactory`, then start it; any other code is a crash |

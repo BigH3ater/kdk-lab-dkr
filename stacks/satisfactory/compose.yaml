@@ -16,7 +16,7 @@
 #   /opt/kdk-lab/satisfactory -> /config: saved/ (saves, blueprints, server settings),
 #     backups/ (the image copies saved/server on each start), logs/. Copied nightly by
 #     backup-dmz (all of /opt/kdk-lab), so saves go offsite.
-#   /mnt/appdata/satisfactory-gamefiles -> /config/gamefiles: ~9 GB of game files
+#   /mnt/appdata/satisfactory-gamefiles -> /config/gamefiles: ~2 GB of game files
 #     steamcmd can always re-download. On the appdata NFS, not the 59 GB root disk
 #     (host doc: only small state on vda1), and outside /opt/kdk-lab, so not in backup-dmz.
 # The Komodo pre_deploy refuses to run unless /mnt/appdata is mounted, creates both dirs
@@ -37,9 +37,9 @@ services:
     cap_drop: [ALL]
     restart: unless-stopped
     init: true                   # tini forwards the stop signal to run.sh, which stops the game
-    # The image's STOPSIGNAL is SIGINT; run.sh exits with the game's status. Check the
-    # exit code of a controlled stop after deploy (docker-event-watch holds back only
-    # 0/137/143).
+    # The image's STOPSIGNAL is SIGINT; run.sh exits with the game's status, which is
+    # 130 on a clean stop (measured 2026-12-12, ~2 s). docker-event-watch treats 130
+    # like 137/143: paged only if no restart follows.
     stop_grace_period: 60s       # let the game shut down before SIGKILL
     # UE5 server: threads count against pids; steamcmd adds a few more.
     pids_limit: 1024
@@ -70,9 +70,10 @@ services:
       - "192.168.191.20:7777:7777/tcp"
       - "192.168.191.20:8888:8888/tcp"
     # The image's HealthCheck API call, but "slow" (low tick rate on a late-game save)
-    # also counts as up, so heavy load does not page as unhealthy. start_period covers
-    # the first ~9 GB download plus the steamcmd validate that runs on every start; the
-    # first passing probe ends it early.
+    # also counts as up, so heavy load does not page as unhealthy. grep, not jq: jq 1.6
+    # in the image exits 0 on empty input, so a refused curl read as healthy (seen on
+    # the first deploy). start_period covers the first ~3 GB download plus the steamcmd
+    # validate that runs on every start; the first passing probe ends it early.
     healthcheck:
       test:
         - CMD-SHELL
@@ -80,7 +81,7 @@ services:
           curl -k -fsS --max-time 10 -X POST https://127.0.0.1:7777/api/v1
           -H 'Content-Type: application/json'
           -d '{"function":"HealthCheck","data":{"clientCustomData":""}}'
-          | jq -e '.data.health == "healthy" or .data.health == "slow"'
+          | grep -qE '"health":"(healthy|slow)"'
       interval: 60s
       timeout: 30s
       retries: 3

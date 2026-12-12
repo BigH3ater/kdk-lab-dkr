@@ -10,7 +10,8 @@
 #
 # Deploy-noise guards (2026-10-30):
 #   - A die with exit 137 (SIGKILL) or 143 (SIGTERM) is how Komodo recreates or
-#     stops a container, so it is NOT paged immediately. Instead it is deferred
+#     stops a container, so it is NOT paged immediately. 130 (SIGINT) is the same
+#     for images whose STOPSIGNAL is SIGINT (satisfactory, 2026-12-12). Instead it is deferred
 #     for EVENT_WATCH_DIE_GRACE seconds and the page is cancelled if a `start`
 #     for the SAME container name arrives in time (a recreate). A 137/143 that
 #     does NOT come back still pages -- the service went down and stayed down.
@@ -109,7 +110,7 @@ while true; do
       die)
         case "${code:-0}" in
           0) : ;;        # clean exit
-          137|143)       # SIGKILL / SIGTERM: how Komodo recreates/stops -> defer
+          130|137|143)   # SIGINT / SIGKILL / SIGTERM: how Komodo recreates/stops -> defer
             defer_die "$name" "$code" ;;
           *) page_limited "die-${name}" "kdk container down: ${NODE_NAME}" \
                "${name} exited (code ${code}) on ${NODE_NAME}" ;;
