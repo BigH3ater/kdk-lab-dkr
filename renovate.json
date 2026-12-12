@@ -56,7 +56,7 @@
     {
       "description": "Patch + digest updates for stacks on kdk-dkr-dmz-01: separate group, merged first (dmz-proxy -> identity -> rest).",
       "matchFileNames": [
-        "stacks/{dmz-proxy,identity,jellyfin,wizarr,dmz-apps,immich,immich-albums,tandoor,audiobookshelf,reading-sync}/**",
+        "stacks/{dmz-proxy,identity,jellyfin,wizarr,dmz-apps,immich,immich-albums,tandoor,audiobookshelf,reading-sync,satisfactory}/**",
         "docs/services/dmz-proxy.md",
         "docs/services/identity.md",
         "docs/services/jellyfin.md",
@@ -65,7 +65,8 @@
         "docs/services/immich.md",
         "docs/services/tandoor.md",
         "docs/services/audiobookshelf.md",
-        "docs/services/reading-sync.md"
+        "docs/services/reading-sync.md",
+        "docs/services/satisfactory.md"
       ],
       "matchUpdateTypes": [
         "patch",

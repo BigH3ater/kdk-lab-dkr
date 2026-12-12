@@ -328,6 +328,10 @@
     "nandyalu/trailarr": {
       "github": "nandyalu/trailarr"
     },
+    "robtme/satisfactory-server": {
+      "github": "robtme/satisfactory-server",
+      "note": "tag = the image repo's own release (steamcmd wrapper), so it is comparable; the game is a closed Steam binary with no advisory feed. OS/library CVEs come from trivy-scan."
+    },
     "nginx": {
       "github": "nginx/nginx",
       "nvd_cpe": "cpe:2.3:a:f5:nginx"

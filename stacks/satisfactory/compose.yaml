@@ -1,0 +1,92 @@
+# satisfactory: Satisfactory dedicated game server (Steam app 1690800) on kdk-dkr-dmz-01.
+# Public by a UniFi WAN port forward (udp+tcp 7777, tcp 8888 -> 192.168.191.20; game
+# traffic is UDP, so Cloudflare's tunnel cannot carry it). LAN players add
+# 192.168.191.20 port 7777 in the in-game Server Manager. No Traefik, no *.kmkdp.com
+# name. The image claims the server itself on first start from SERVERADMINPASSWORD /
+# SERVERPASSWORD (.env, op-injected from kdk-cluster satisfactory-admin and
+# satisfactory-join), so a fresh install is never unclaimed behind the forward.
+# DMZ containment: DOCKER-USER (enforce) + the storage fence drop new connections this
+# container opens toward private networks and the DMZ segment; it can still reach the
+# internet and this host's own published ports (Traefik 443, LDAPS 6360).
+#
+# Community image robtme/satisfactory-server (formerly wolveix). It installs/updates
+# the game with steamcmd on every start, so a restart = game update.
+#
+# State:
+#   /opt/kdk-lab/satisfactory -> /config: saved/ (saves, blueprints, server settings),
+#     backups/ (the image copies saved/server on each start), logs/. Copied nightly by
+#     backup-dmz (all of /opt/kdk-lab), so saves go offsite.
+#   /mnt/appdata/satisfactory-gamefiles -> /config/gamefiles: ~9 GB of game files
+#     steamcmd can always re-download. On the appdata NFS, not the 59 GB root disk
+#     (host doc: only small state on vda1), and outside /opt/kdk-lab, so not in backup-dmz.
+# The Komodo pre_deploy refuses to run unless /mnt/appdata is mounted, creates both dirs
+# 1000:1000 and renders .env.
+#
+# Restore a save, claim, verify: docs/services/satisfactory.md.
+name: satisfactory
+
+services:
+  server:
+    # Pin x.y.z (Renovate keeps the digest current).
+    image: robtme/satisfactory-server:v1.10.0@sha256:e33f39a824fa2093e1e2e27954be8df0f7276a816d93f5da8cdc1ddcd0d8e4d6
+    container_name: satisfactory
+    # The image's steam user is 1000:1000, so it runs fully non-root (init.sh skips its
+    # chown/gosu step) and needs no capabilities.
+    user: "1000:1000"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    init: true                   # tini forwards the stop signal to run.sh, which stops the game
+    # The image's STOPSIGNAL is SIGINT; run.sh exits with the game's status. Check the
+    # exit code of a controlled stop after deploy (docker-event-watch holds back only
+    # 0/137/143).
+    stop_grace_period: 60s       # let the game shut down before SIGKILL
+    # UE5 server: threads count against pids; steamcmd adds a few more.
+    pids_limit: 1024
+    # Official guidance is 8-16 GB. dmz-01 has 23.5 GiB shared with Jellyfin, Immich and
+    # identity (~6.3 GiB in use 2026-12-11); 10g keeps ~7 GiB headroom. Raise it only
+    # after checking the host if a late-game save gets OOM-killed (exit 137).
+    mem_limit: 10g
+    cpus: 4                      # half of dmz-01's 8 vCPU; Jellyfin transcodes on the A380
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    env_file: [.env]             # SERVERADMINPASSWORD, SERVERPASSWORD (op-injected)
+    environment:
+      TZ: America/Chicago
+      SERVERNAME: "kdk-lab"
+      PUID: "1000"
+      PGID: "1000"
+      MAXPLAYERS: "4"
+      STEAMBETA: "false"         # "true" only if the restored save came from Experimental
+    volumes:
+      - /opt/kdk-lab/satisfactory:/config
+      - /mnt/appdata/satisfactory-gamefiles:/config/gamefiles   # rw NFS, no root squash
+    # Bound to the DMZ address only (the storage NIC never carries game traffic); the
+    # UniFi WAN forward targets the same three ports on 192.168.191.20.
+    # 7777/udp game, 7777/tcp HTTPS API (Server Manager), 8888/tcp reliable messaging.
+    ports:
+      - "192.168.191.20:7777:7777/udp"
+      - "192.168.191.20:7777:7777/tcp"
+      - "192.168.191.20:8888:8888/tcp"
+    # The image's HealthCheck API call, but "slow" (low tick rate on a late-game save)
+    # also counts as up, so heavy load does not page as unhealthy. start_period covers
+    # the first ~9 GB download plus the steamcmd validate that runs on every start; the
+    # first passing probe ends it early.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -k -fsS --max-time 10 -X POST https://127.0.0.1:7777/api/v1
+          -H 'Content-Type: application/json'
+          -d '{"function":"HealthCheck","data":{"clientCustomData":""}}'
+          | jq -e '.data.health == "healthy" or .data.health == "slow"'
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 60m
+    labels:
+      # steamcmd self-updates under /home/steam, run.sh replaces the save-dir symlink in
+      # /home/steam/.config, and the game writes crash dumps to /tmp/dumps; the image has
+      # no setting to move these, and a tmpfs over /home/steam would hide steamcmd itself.
+      kdk.baseline.skip: "read_only"

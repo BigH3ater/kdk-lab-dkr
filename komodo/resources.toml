@@ -2357,3 +2357,22 @@ enabled = true
 executions = [
   { execution.type = "DeployStack", execution.params.stack = "grocery-weekly-poll", enabled = true },
 ]
+
+# Satisfactory dedicated server on kdk-dkr-dmz-01 (docs/services/satisfactory.md). Public
+# via a UniFi WAN port forward: 7777/udp+tcp and 8888/tcp published on 192.168.191.20, no
+# Traefik/tunnel. pre_deploy: refuse unless /mnt/appdata is a real mountpoint (else
+# Docker would bind the bare dir and steamcmd would fill the 59 GB root disk), create
+# the two uid-1000 dirs (state under /opt/kdk-lab, backed up by backup-dmz; game files
+# on the appdata NFS, not backed up), then render .env (the auto-claim passwords).
+[[stack]]
+tags = ["kdk-lab"]
+name = "satisfactory"
+deploy = true
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-dmz-01"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/satisfactory"
+pre_deploy.command = "sh -c 'findmnt -rn -M /mnt/appdata >/dev/null || { echo \"pre_deploy: /mnt/appdata is not mounted; see docs/services/satisfactory.md\" >&2; exit 1; }; install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/satisfactory /opt/kdk-lab/satisfactory/gamefiles /mnt/appdata/satisfactory-gamefiles && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
+webhook_enabled = true

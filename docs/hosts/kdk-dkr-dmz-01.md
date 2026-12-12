@@ -12,7 +12,7 @@ vmid: 23
 console: TrueNAS UI → Virtualization → kdkdkrdmz01 → Console
 standards: drifted
 secrets: []
-updated: 2026-11-08
+updated: 2026-12-11
 tags: [homelab/host, role/docker-host, status/live, tier/dmz]
 ---
 
@@ -27,6 +27,7 @@ The DMZ Docker host: DMZ Traefik + cloudflared, Authelia/LLDAP identity, Seerr, 
 | Field | Value |
 |---|---|
 | Purpose | Runs the DMZ/public stacks and lab identity |
+| WAN port forwards | udp+tcp `7777`, tcp `8888` → `satisfactory` game server ([[satisfactory]]); every other public service rides the Cloudflare tunnel |
 | Status | 🟢 Live — periphery active, `/dev/dri` present (2026-09-12) |
 | Host | VM 23 on kdk-nas-01 (TrueNAS `vm.*` API) |
 | Address | `192.168.191.20/24` (VLAN 191, br191) · storage `172.16.30.51` |
@@ -100,7 +101,7 @@ VLAN 191 (DMZ). Traefik `80/443`, periphery `8120`. Outbound: cloudflared to Clo
 | Mount | Source | FS | Consumed by | Backup |
 |---|---|---|---|---|
 | `/mnt/media` (RO) | `172.16.30.2:/mnt/tankz3/media` | NFS | Jellyfin | tankz3 snapshots |
-| `/mnt/appdata` | `…/appdata` | NFS | Seerr, Wizarr, Libreseerr, Immich library, Jellyfin metadata (`jellyfin/metadata`), ABS podcasts (`audiobookshelf/podcasts`) | snapshots |
+| `/mnt/appdata` | `…/appdata` | NFS | Seerr, Wizarr, Libreseerr, Immich library, Jellyfin metadata (`jellyfin/metadata`), ABS podcasts (`audiobookshelf/podcasts`), Satisfactory game files (`satisfactory-gamefiles`, ~9 GB) | snapshots |
 | `/mnt/backup` | `…/backup` | NFS | backup-dmz | snapshots |
 | `/mnt/insta360-flat` (RO) | `…/insta360-flat` | NFS (systemd unit `mnt-insta360\x2dflat.mount`, in `hosts/kdk-dkr-dmz-01/systemd/`, not fstab) | Immich external library (`immich-server` + `immich-albums`, both `:ro`; [[immich]]) | the NAS dataset is the only copy; Immich indexes it in place |
 | `/opt/kdk-lab` | vmpool zvol | zfs | identity, immich, jellyfin config + DB, audiobookshelf config + metadata | nightly rsync + pg dumps → NAS; zvol replication |
