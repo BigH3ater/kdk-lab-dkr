@@ -23,7 +23,7 @@ Nightly app-state backups run as one-shot stacks that a Komodo Procedure redeplo
 | Purpose | pg dumps + `/opt/kdk-lab` rsync to the NAS, then selected sets offsite |
 | Status | 🟢 Local NAS live (nightly 03:20) · 🟢 offsite packs per-host `tar.zst` (+ the CAD library `3d-prints-*.tar.zst`) then syncs `offsite/` + `pve-templates/` + `*/pgdump/` to Proton · 🟡 photo originals (Immich + Insta360) synced file by file to `proton-crypt:photos/` and to Backblaze B2 `b2photoscrypt:photos/` + the Immich DB dumps to `b2photoscrypt:immich-db/` (`backup-photos`, [[photo-offsite]]) |
 | Hosts | [[kdk-dkr-01]] (`backup-dkr-01`), [[kdk-dkr-dmz-01]] (`backup-dmz`), [[kdk-dkr-04]] (`backup-offsite`, `backup-photos`) |
-| Images | `postgres:19.0-alpine` (pg_dump client), `instrumentisto/rsync-ssh:alpine3.23-r3`, `busybox:1.38.0`, `alpine:3.25.0`, `rclone/rclone:1.76.0` (digest-pinned in the four `stacks/backup-*` compose files) |
+| Images | `postgres:19.0-alpine` (pg_dump client), `instrumentisto/rsync-ssh:alpine3.23-r3`, `busybox:1.38.0`, `alpine:3.25.0`, `rclone/rclone:1.76.1` (digest-pinned in the four `stacks/backup-*` compose files) |
 | Deploy | Komodo Procedure `nightly-backups` redeploys both stacks (`deploy = false` otherwise) |
 | Destinations | `/mnt/backup/dkr/<host>` (NFS tankz3) → Proton Drive (crypt) |
 | Blast radius | No new restore points; existing backups intact |

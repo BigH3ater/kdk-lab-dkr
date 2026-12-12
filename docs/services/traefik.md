@@ -25,7 +25,7 @@ This is one of **three** Traefiks: this one (internal apps), the DMZ one with th
 | Purpose | Reverse proxy + ACME wildcard certs for internal services |
 | Status | 🟢 Live — serves 80/443, wildcard cert valid |
 | Host | [[kdk-dkr-01]], ports `80`/`443` bound to `10.1.20.20` only (VLAN 20; not the storage NIC, not docker0). LAN, tailnet (routed to 10.1.20.20) and DMZ→443 all arrive there |
-| Image | `traefik:v3.8.0` + `ghcr.io/tecnativa/docker-socket-proxy:v0.5.0` (both digest-pinned; Renovate proposes updates) |
+| Image | `traefik:v3.8.2` + `ghcr.io/tecnativa/docker-socket-proxy:v0.5.0` (both digest-pinned; Renovate proposes updates) |
 | Deploy | Komodo stack `proxy` (git-linked) |
 | Cert | `kmkdp.com` + `*.kmkdp.com`, ACME DNS-01 via Cloudflare, stored `/opt/kdk-lab/proxy/letsencrypt/acme.json` |
 | Blast radius | Every internal `*.kmkdp.com` service is unreachable |

@@ -55,7 +55,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   alloy:
-    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
     container_name: alloy
     # Recreate on config change: compose does not hash single-file bind mounts;
     # the Komodo pre_deploy writes AGENT_CONFIG_SHA (alloy/config.alloy +
@@ -95,7 +95,7 @@ services:
   # non-graceful exit) or unhealthy health status. Uses the Docker API, so it
   # works despite the containerd-snapshotter driver that breaks cAdvisor names.
   docker-event-watch:
-    image: docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
+    image: docker:29.10.2-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08
     container_name: docker-event-watch
     # Recreate on config change: compose does not hash single-file bind mounts;
     # the Komodo pre_deploy writes AGENT_CONFIG_SHA (alloy/config.alloy +
