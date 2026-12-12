@@ -3,7 +3,7 @@ title: Home Assistant dashboard standard
 status: active
 tier: apps
 tags: [home-assistant, dashboards, lovelace, naming]
-updated: 2026-12-07
+updated: 2026-12-11
 ---
 
 # Home Assistant dashboard standard
@@ -371,7 +371,8 @@ place a device on a floor.
   with the empty storage Map dashboard. The `packages/homelab.yaml` sensors stay.
 - **Style demo**: retired in step 7 (2026-12-08); Home is the reference.
 - **button-card**: was used only by the demo; disallowed now (the tests reject it).
-  Uninstalling it from Settings → Marketplace is an optional owner step.
+  Uninstalled through the Marketplace on 2026-12-11 (files, loader resource and
+  Marketplace entry removed; no dashboard used it).
 
 ## 9. Reviewer checklist
 

@@ -6,7 +6,7 @@ tier: apps
 status: live
 storage: yes
 secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals]
-updated: 2026-12-07
+updated: 2026-12-11
 tags: [homelab/stack, tier/apps, status/live]
 ---
 
@@ -86,8 +86,9 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
   the **Dashboard Demo** (style demo, step 1; Home and the
   [dashboard standard](../reference/ha-dashboards.md) carry the examples) and the
   empty storage-mode **Map** dashboard (`map`, HA's auto-created map strategy).
-  button-card was used only by the demo; uninstalling it (Settings → Marketplace) is
-  optional. Kodiak stays the backend default theme (and the vacuum map image's
+  button-card was used only by the demo; it was uninstalled through the Marketplace on
+  2026-12-11 (files, loader resource and Marketplace entry removed; no dashboard used
+  it). Kodiak stays the backend default theme (and the vacuum map image's
   palette); Bernese is set per Home view.
 - **Treadmill** — retired 2026-11-08 with the whole treadmill integration (see
   below). Exercise, walks included, is logged in [[wger]].
