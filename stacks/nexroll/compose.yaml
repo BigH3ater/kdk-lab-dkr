@@ -1,0 +1,97 @@
+# NeXroll on kdk-dkr-dmz-01: pre-roll manager for Jellyfin (schedules, holiday
+# and seasonal sequences, one random clip before each movie). Upstream:
+# github.com/JFLXCLOUD/NeXroll (MIT). docs/services/nexroll.md.
+#
+# How a pre-roll reaches the TV: Jellyfin's "NeXroll Intros" plugin (an
+# IIntroProvider, installed by hand) calls http://nexroll:9393/plugin/intros on
+# proxy-dmz when playback starts, downloads the clip from the signed StreamUrl
+# NeXroll returns (http://nexroll:9393/plugin/stream?...) into its intro_cache
+# under Jellyfin's /config, and hands Jellyfin the item. Clients get it from
+# Jellyfin's intros API: Jellyfin web (Cinema mode) and Neptune >= 1.5 with
+# Pre-Rolls on and "From Server" (Neptune can also call a NeXroll server itself;
+# that is left unconnected). No public or bypass router. No new Jellyfin mount.
+#
+# Reached at https://nexroll.kmkdp.com on the DMZ Traefik `websecure` entrypoint
+# only (LAN + tailnet, never the tunnel), behind Authelia ForwardAuth
+# (two_factor, group internal-users). NeXroll's own login is turned on as well
+# (the first account registered becomes admin and switches it on), because
+# every container on proxy-dmz can reach nexroll:9393 directly. Komodo's
+# post_deploy registers that admin from 1Password right after each deploy and
+# fails the deploy unless it is the only admin and login is on
+# (tools/ensure-admin.py).
+name: nexroll
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  restart: unless-stopped
+  pids_limit: 256
+  mem_limit: 1g
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  nexroll:
+    <<: *hardened
+    image: ghcr.io/jflxcloud/nexroll:2.6.0@sha256:57a453aff5ca48873187aaf9cdbea7fa0b6dfea594337bcdb044f54338cd4a48
+    container_name: nexroll
+    # The image runs as root unless told otherwise; nothing in it needs root.
+    # 1000:1000 (kdkadmin) owns /opt/kdk-lab/nexroll (Komodo pre_deploy). With
+    # `user:` set the entrypoint skips its PUID chown step and execs uvicorn.
+    # No cap_add: tested 2026-12-12 with cap_drop ALL + read_only (upload,
+    # ffmpeg thumbnail, /plugin/intros, /plugin/stream all worked).
+    user: "1000:1000"
+    init: true                 # python + ffmpeg subprocesses: reap children, forward SIGTERM
+    # ~140 MiB idle; ffmpeg (thumbnails, loudness levelling, the built-in
+    # generator) is the spike. 1g / 2 CPUs leave room on the 32 GiB VM next
+    # to Jellyfin's transcodes.
+    cpus: 2
+    env_file: [.env]           # NEXROLL_STREAM_SECRET (op-injected)
+    environment:
+      TZ: America/Chicago
+      # Sets NeXroll's Jellyfin URL at start (only /System/Info/Public is
+      # called, no API key). NeXroll only answers /plugin/intros with clips once
+      # a Jellyfin (or Emby) URL is set, so this is required. No Jellyfin API
+      # key on purpose: a Jellyfin key is admin-level and NeXroll only needs it
+      # for genre rules and pushing the plugin's settings, which we do by hand.
+      NEXROLL_JELLYFIN_URL: http://jellyfin:8096
+    volumes:
+      # nexroll.db (SQLite: keep it off NFS), logs/, and prerolls/ (the clips +
+      # thumbnails). Local disk, so backup-dmz picks it up with /opt/kdk-lab.
+      - /opt/kdk-lab/nexroll/data:/data
+      # ensure-admin.py (run by Komodo post_deploy) and make-preroll.sh, from git.
+      - ./tools:/tools:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9393/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # proxy-dmz: the DMZ Traefik reaches the UI, and Jellyfin's plugin reaches
+    # http://nexroll:9393 by container name.
+    networks: [proxy-dmz]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "proxy-dmz"
+      traefik.http.routers.nexroll.rule: "Host(`nexroll.kmkdp.com`)"
+      traefik.http.routers.nexroll.entrypoints: "websecure"   # LAN + tailnet ONLY, never tunnel
+      traefik.http.routers.nexroll.middlewares: "nexroll-auth,nexroll-headers"
+      traefik.http.services.nexroll.loadbalancer.server.port: "9393"
+      # ForwardAuth -> Authelia on proxy-dmz (same middleware shape as
+      # stacks/wizarr and the lldap router). Rule: stacks/identity
+      # authelia/configuration.yml, nexroll.kmkdp.com.
+      traefik.http.middlewares.nexroll-auth.forwardauth.address: "http://authelia:9091/api/authz/forward-auth"
+      traefik.http.middlewares.nexroll-auth.forwardauth.maxResponseBodySize: "1048576"
+      traefik.http.middlewares.nexroll-auth.forwardauth.trustForwardHeader: "true"
+      traefik.http.middlewares.nexroll-auth.forwardauth.authResponseHeaders: "Remote-User,Remote-Groups,Remote-Name,Remote-Email"
+      traefik.http.middlewares.nexroll-headers.headers.frameDeny: "true"
+      traefik.http.middlewares.nexroll-headers.headers.contentTypeNosniff: "true"
+      traefik.http.middlewares.nexroll-headers.headers.referrerPolicy: "strict-origin-when-cross-origin"
+      traefik.http.middlewares.nexroll-headers.headers.customResponseHeaders.Server: ""
+
+networks:
+  proxy-dmz:
+    external: true

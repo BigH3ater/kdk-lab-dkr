@@ -35,6 +35,7 @@ Stack definitions live in `stacks/` in the repo; Komodo deploys them from git. O
 | [Tandoor](tandoor.md) | kdk-dkr-dmz-01 | https://recipes.kmkdp.com | tandoor |
 | [Seerr + Libreseerr](seerr.md) | kdk-dkr-dmz-01 | https://seerr.kmkdp.com, https://libreseerr.kmkdp.com | dmz-apps |
 | [Wizarr](wizarr.md) | kdk-dkr-dmz-01 | https://wizarr.kmkdp.com | wizarr |
+| [NeXroll](nexroll.md) | kdk-dkr-dmz-01 | https://nexroll.kmkdp.com (LAN + tailnet; pre-rolls for Jellyfin) | nexroll |
 | [Backups](backups.md) | both VMs | — | backup-* |
 | [Observability](observability.md) | kdk-mon-01 + kdk-log-01 | https://grafana.kmkdp.com (fallback http://10.1.20.30:3000) | monitoring, loki, observability-agent |
 | [advisory-watch](advisory-watch.md) | kdk-log-01 | — (weekly, Grafana → Security) | advisory-watch |
