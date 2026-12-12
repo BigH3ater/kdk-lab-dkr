@@ -65,6 +65,9 @@ services:
     # NET_ADMIN (upstream default) is left out: it only lets Silo tune BBR/send
     # buffers; svc-silo probes for it and starts without it. /dev/dri needs no
     # capability (device cgroup + the render group init-adduser adds).
+    # Set INFERRED from the init scripts, not from a run -- VALIDATE ON DEPLOY:
+    # `sudo docker logs silo 2>&1 | grep -i 'not permitted'` is empty and the
+    # healthcheck passes. Rollback: delete cap_drop/cap_add and redeploy.
     cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID, KILL]
     # Sizing (dmz-01: 23.5 GiB, no swap, ~6.9 GiB in use 2026-12-12; caps already
     # overcommitted: Jellyfin 10g, Satisfactory 10g, Immich 6g+4g+2g, tandoor 2g).

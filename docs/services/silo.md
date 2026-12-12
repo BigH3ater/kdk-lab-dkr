@@ -103,6 +103,21 @@ curl -kI https://silo.kmkdp.com                              # from a LAN host: 
 curl -ks https://silo-jf.kmkdp.com/System/Info/Public        # JSON with ServerName, Version
 ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -E "omnibus|silo uid|postgres:|redis:" | head'
 ssh kdkadmin@192.168.191.20 'sudo docker stats --no-stream silo'   # memory well under 4GiB after the first scan
+# The capability set is inferred from the init scripts: nothing may be refused.
+ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -i "not permitted"'   # no output
+```
+
+docker-event-watch holds back only exit codes 0, 137 and 143. Check the exit code
+of a controlled stop once: Komodo → `silo` → **Stop**, then
+`sudo docker inspect -f '{{.State.ExitCode}}' silo` on the host, then **Start**. If it
+is not 0, 137 or 143, add it to docker-event-watch's held-back list, or every redeploy
+pages Pushover (the satisfactory fix in #657).
+
+Backups: **Admin > Backups → Back up now**, then check that a folder with
+`manifest.json` appears:
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -name manifest.json'
 ```
 
 ## Troubleshooting
