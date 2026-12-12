@@ -165,7 +165,7 @@ services:
 
   nginx:
     <<: *hardened
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
     container_name: wger-nginx
     # master runs as root and drops workers to `nginx`; creates its temp dirs under
     # /var/cache/nginx owned by the worker user.
@@ -218,7 +218,7 @@ services:
 
   db:
     <<: *hardened
-    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f   # PG18->19 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
+    image: postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89   # PG18->19 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
     container_name: wger-db
     # The entrypoint chowns the data dir and drops to the postgres user.
     cap_add:
@@ -266,7 +266,7 @@ services:
 
   cache:
     <<: *hardened
-    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     container_name: wger-cache
     # image's redis user: the entrypoint skips its chown/su-exec step when not root
     user: "999:1000"

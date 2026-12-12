@@ -38,7 +38,7 @@ services:
     # Same pinned base as the other python one-shots (arr-list-guard, advisory-watch):
     # no local build. Komodo's deploy runs `compose pull` after `compose build`,
     # and a locally built kdk/* tag fails that pull (first run 2026-10-29 23:36).
-    image: python:3.12.16-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    image: python:3.12.16-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7
     container_name: cloudflare-watch${CFWATCH_SUFFIX:-}
     user: "1000:1000"
     entrypoint: ["python3", "-I", "/watch.py"]
