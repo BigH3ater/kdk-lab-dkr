@@ -132,7 +132,7 @@ uptime, `panic_on_oops/panic`, status. Exit 0 = all OK, 1 = a `PENDING` or
 
 | Status | Do |
 |---|---|
-| `PENDING` | put the reboot on the owner's list: a quiet window, one host at a time (dkr-01 last; it carries Komodo, Connect and the tailnet router). For a VM on kdk-nas-01, the planned-reboot steps (silence, container list outside `/tmp`, verify) are in [kdk-dkr-dmz-01 § History](../hosts/kdk-dkr-dmz-01.md#planned-reboot-or-resize-of-this-vm). After the reboot re-run the check: `OK` |
+| `PENDING` | put the reboot on the owner's list: a quiet window, one host at a time (dkr-01 last; it carries Komodo, Connect and the tailnet router). For a VM on kdk-nas-01, the planned-reboot steps (silence, container list outside `/tmp`, verify) are in [kdk-dkr-dmz-01 § Planned reboot or resize](../hosts/kdk-dkr-dmz-01.md#planned-reboot-or-resize). After the reboot re-run the check: `OK` |
 | `BASELINE` | install `92-kdk-panic.conf` ([Panic baseline](#panic-baseline)) |
 | `SSH-FAIL` | note it; never work around it with another credential |
 

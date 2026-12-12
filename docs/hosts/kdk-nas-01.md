@@ -33,7 +33,7 @@ datasets.
 | Address | `10.1.3.5` (VLAN 1); storage NIC `br0` alias at `172.16.30.2` (NFS net) |
 | NFS | server for `172.16.30.0/24` (jumbo MTU 9000); per-host backup datasets `tankz3/backup/dkr/<host>`; clients `172.16.30.50` (dkr-01), `.51` (dmz-01), `.52` (dkr-04: `media` + `backup` since 2026-10-30, `vmpool/linux-tools`, `3d-prints` read-only, and `appdata/immich` read-only with `mapall` nobody for [[photo-offsite]]) |
 | SMB | bound to `10.1.3.5` (not offered on the storage bridge) — e.g. `\\10.1.3.5\dee-exchange` for [[kdk-dee-01]], `\\10.1.3.5\3d-prints` for the laptop CAD library ([[cad-library]]) |
-| Guests | TrueNAS VMs (`vm.query` id / name): 1 `kdkpbs01` (`kdk-pbs-01`), 17 `kdkdns02` (`kdk-dns-02`), 23 `kdkdkrdmz01` ([[kdk-dkr-dmz-01]]), 24 `kdkdkr04` ([[kdk-dkr-04]]). All four RTC `UTC` (see [VM clock](#vm-clock-rtc)) |
+| Guests | TrueNAS VMs (`vm.query` id / name): 1 `kdkpbs01` (`kdk-pbs-01`), 17 `kdkdns02` (`kdk-dns-02`), 23 `kdkdkrdmz01` ([[kdk-dkr-dmz-01]]), 24 `kdkdkr04` ([[kdk-dkr-04]]). All four set to RTC `UTC` on 2026-12-12, effective from each VM's next start from TrueNAS (see [VM clock](#vm-clock-rtc)) |
 | Fan/BMC | R730xd BMC steered over IPMI by the `fanctl-nas` controller on [[kdk-mon-01]]; drive-temp watchdog `/root/kdk-temp-watch.sh` |
 | Blast radius | NFS/SMB offline lab-wide; backup targets unreachable |
 
@@ -61,7 +61,7 @@ ssh kdkadmin@10.1.3.5 'sudo midclt call vm.query' \
 ```
 
 Planned stop/start of a NAS VM (silence, save the container list outside `/tmp`,
-shutdown, `vm.update`, `vm.start`, verify): [[kdk-dkr-dmz-01]] § History.
+shutdown, `vm.update`, `vm.start`, verify): [[kdk-dkr-dmz-01]] § Planned reboot or resize.
 
 ## CAD library (`tankz3/3d-prints`)
 
