@@ -15,24 +15,32 @@
 #
 # Storage:
 #   /opt/kdk-lab/silo/config -> /config  LOCAL disk: postgres/ (live cluster, never on
-#       NFS), redis/, silo/ (settings, plugins, Jellyfin-compat state). Must be
-#       root:root 0755: the init refuses to let a service account own /config.
+#       NFS), redis/, silo/ (settings, plugins, Jellyfin-compat state). The init
+#       resets /config itself to root:root 0755 on every start (install -d) and
+#       creates the per-service dirs below it.
 #   /mnt/appdata/silo/artwork -> /config/silo/artwork  (appdata NFS) Silo's local
 #       blob store: artwork, trickplay, avatars AND its own nightly backups
 #       (backups/<server-id>/..., pg_dump + restore set, 04:00, 7 kept). Grows with
 #       the library, so it stays off the 59 GB root disk. Mounted AT the default
 #       root, so no storage setting changes (Silo records the root on first write;
 #       moving it later needs a managed storage transition).
-#   /mnt/appdata/silo/transcode -> /tmp/silo-transcode  (appdata NFS) transcode
-#       scratch. NOT a tmpfs: Silo keeps 600 s of segments behind the playhead
+#   /mnt/appdata/silo-scratch/{transcode,download-artifacts} -> /tmp/silo-transcode,
+#       /tmp/silo-download-artifacts. silo-scratch is its OWN dataset
+#       (tankz3/appdata/silo-scratch, own NFS share, excluded from the appdata
+#       snapshot tasks), so segments are never pinned by hourly/daily snapshots.
+#       NOT a tmpfs: Silo keeps 600 s of segments behind the playhead
 #       (segment_retention_seconds) plus up to 300 s buffered ahead, ~900 s of output
 #       per stream. A 4K remux at ~80 Mbit/s is ~9 GB per session; even a 1080p
 #       transcode is 1-2 GB. A tmpfs that size would be charged to this cgroup next
 #       to the bundled Postgres (OOM kills the DB), and the root disk has ~30 GB free.
-#   /mnt/appdata/silo/download-artifacts -> /tmp/silo-download-artifacts  prepared
-#       downloads (else they would land in the container layer on the root disk).
 #   /mnt/media/{movies,tv} read-only at the SAME paths as on the host.
-# The Komodo pre_deploy refuses to run unless /mnt/appdata is mounted, creates the
+# Every NFS bind uses create_host_path: false. docker.service is not ordered after the
+# NFS mounts, so after a reboot with a slow mount `restart: unless-stopped` would
+# otherwise start Silo on empty dirs Docker creates on the root disk (artwork and
+# transcodes filling vda1, empty libraries). Now the start fails instead and the
+# container stays down until it is started again once NFS is up (docs/services/silo.md,
+# "After a host reboot"). The Komodo pre_deploy (deploys only, not reboots) refuses
+# to run unless /mnt/appdata and the silo-scratch dataset are mounted, creates the
 # dirs and renders .env (SECRET_KEY).
 name: silo
 
@@ -79,12 +87,18 @@ services:
     # this cgroup (taking the bundled Postgres with it); native/Neptune clients do
     # not need it.
     mem_limit: 4g
-    cpus: 4                    # half of dmz-01's 8 vCPU; HW transcodes run on the A380
+    # CPU: dmz-01 has 8 vCPU and the caps already add up past it (Satisfactory 4,
+    # immich-server 3, immich-ml 2; Jellyfin uncapped). Upstream defaults to 8 scanner
+    # + 8 matcher workers, so the first scan would peg every core it is given for
+    # hours. 2 CPUs, half the default CPU weight (Jellyfin and the game win under
+    # contention) and 2+2 workers (SILO_SCANNER_WORKERS / SILO_MATCHER_WORKERS below).
+    # HW transcodes run on the A380, not these cores.
+    cpus: 2
+    cpu_shares: 512
     # Postgres backends + Go threads + ffmpeg/ffprobe workers during scans.
     pids_limit: 1024
-    # Postgres parallel query uses /dev/shm (Docker default 64m); charged to the
-    # cgroup only while used.
-    shm_size: 256m
+    # No shm_size: the omnibus postgresql.omnibus.conf sets
+    # dynamic_shared_memory_type = sysv, which /dev/shm does not cap.
     # Upstream: Silo drains, then Postgres does a fast shutdown. Docker's default
     # 10 s would SIGKILL the database mid-shutdown.
     stop_grace_period: 2m
@@ -107,24 +121,49 @@ services:
       SILO_JELLYFIN_ENABLED: "true"
       SILO_JELLYFIN_PUBLIC_URL: "https://silo-jf.kmkdp.com"
       SILO_AUDIOBOOKSHELF_ENABLED: "false"   # ABS stays the audiobook server
-      SILO_SIGNUP_ENABLED: "false"           # accounts by admin/invite only
+      # Public sign-up AND invite codes off (an invite-code sign-up needs this on).
+      # Household users: Admin creates the account, or sends a personal (link/email)
+      # invitation, which does not need sign-up; later LDAP/OIDC (follow-up PR).
+      SILO_SIGNUP_ENABLED: "false"
       # Only the DMZ Traefik (pinned 10.211.2.3 on proxy-dmz) may set X-Forwarded-For.
       # The default trusts every RFC 1918 range, i.e. any container on proxy-dmz.
       SILO_TRUSTED_PROXIES: "10.211.2.3/32"
       # No NET_ADMIN: keep the kernel defaults instead of logging what it cannot set.
       SILO_NET_TCP_CONGESTION: "off"
       SILO_NET_TCP_SEND_BUFFER: "off"
+      # Per-process scan/match parallelism (upstream default 8 each); see cpus above.
+      SILO_SCANNER_WORKERS: "2"
+      SILO_MATCHER_WORKERS: "2"
     devices:
       - /dev/dri:/dev/dri      # Arc A380, shared with Jellyfin and Immich; renderD128 is gid 991
     volumes:
       - /opt/kdk-lab/silo/config:/config
-      - /mnt/appdata/silo/artwork:/config/silo/artwork
-      - /mnt/appdata/silo/transcode:/tmp/silo-transcode
-      - /mnt/appdata/silo/download-artifacts:/tmp/silo-download-artifacts
+      # NFS sources: long syntax with create_host_path: false (see the header).
+      - type: bind
+        source: /mnt/appdata/silo/artwork
+        target: /config/silo/artwork
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/appdata/silo-scratch/transcode
+        target: /tmp/silo-transcode
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/appdata/silo-scratch/download-artifacts
+        target: /tmp/silo-download-artifacts
+        bind: { create_host_path: false }
       # MEDIA_CONTAINER_ROOT defaults to /mnt/media: init-adduser checks uid 1000
-      # can read it. Libraries: /mnt/media/movies, /mnt/media/tv.
-      - /mnt/media/movies:/mnt/media/movies:ro
-      - /mnt/media/tv:/mnt/media/tv:ro
+      # can read it. Libraries: /mnt/media/movies, /mnt/media/tv. An unmounted media
+      # share must fail the start, not hand Silo two empty folders to "clean up".
+      - type: bind
+        source: /mnt/media/movies
+        target: /mnt/media/movies
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/media/tv
+        target: /mnt/media/tv
+        read_only: true
+        bind: { create_host_path: false }
     healthcheck:
       # The image's own check. start_period covers upstream's 20-minute migration
       # budget (migrations run before the listener starts); the first pass ends it.
