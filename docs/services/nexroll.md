@@ -124,7 +124,7 @@ ssh kdkadmin@192.168.191.20 'sudo docker exec nexroll python3 -c "import sqlite3
 | `Invalid or expired API key` (401) | the key in the plugin was deleted in NeXroll | make a new read key (Secret Rotation) |
 | Pre-roll plays before episodes | plugin **Enable for Episodes** on | untick it in the plugin settings |
 | Two pre-rolls, or an old clip | Local Intros plugin still enabled with clips | Dashboard > Plugins: Local Intros disabled |
-| Deploy failed: `ensure-admin: FAIL ... not 127.0.0.1` or `admin-role accounts are [...]` | something on `proxy-dmz` registered before post_deploy and holds admin; treat NeXroll's data as untrusted | stop the stack, move `/opt/kdk-lab/nexroll/data/nexroll.db` aside (keep it to see who registered), deploy again: post_deploy registers `admin` on the empty DB |
+| Deploy failed: `ensure-admin: FAIL ... not 127.0.0.1` or `admin-role accounts are [...]` | a second account holds admin, or `admin` was (re)created outside post_deploy: by you in the UI (deleted and re-made from the browser, or another user given the admin role), or by something on `proxy-dmz` that registered before post_deploy | run the audit one-liner above first. Known account or your own change: set the other account back to role user (only `admin` may be admin). If `admin` was re-made in the browser, or the registrant is unknown, treat NeXroll's data as untrusted: stop the stack, move `/opt/kdk-lab/nexroll/data/nexroll.db` aside (keep it), deploy again (post_deploy registers `admin` on the empty DB; categories, schedules and the API key are set up again) |
 | Deploy failed: `ensure-admin: FAIL open registration is ON` or `login is OFF` | changed in NeXroll's settings | turn registration off / login on in NeXroll, then deploy again; the audit one-liner above shows any accounts made meanwhile |
 | Pre-roll silent on the Apple TV | audio track starts at a negative time | `make-preroll.sh --check <file>`; every stream must say `start_time=0.000000` |
 | Pre-roll transcodes (Jellyfin dashboard shows a transcode) | clip outside the target spec | re-render to the spec below |
@@ -165,7 +165,8 @@ from 127.0.0.1 if no account exists. On every deploy it then reads
 `nexroll.db` read-only and fails the deploy unless login is on, open
 registration is off, the admin-role accounts are exactly `admin`, and `admin`'s
 registration came from 127.0.0.1. Something that raced post_deploy to
-`/auth/register` fails that check. It never logs in to test the password
+`/auth/register` fails that check. So only `admin` may hold the admin role, and
+deleting and re-creating `admin` in the UI makes every later deploy fail. It never logs in to test the password
 (NeXroll locks an account after 5 failed logins). A failed deploy shows only in
 Komodo's Update: no alert fires (follow-up: a failed-deploy alert, as a Komodo
 alerter or a Loki rule on the Komodo logs).
