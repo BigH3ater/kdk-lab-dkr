@@ -14,8 +14,8 @@
 # Wall-tablet kiosk view: deferred until the tablets are deployed (standard §4).
 # Split with !include (paths relative to this file); pre_deploy copies the whole
 # config/dashboards/ tree, home/ included.
-# Needs Mushroom + Bubble Card (Settings -> Marketplace, installed for /dash-demo) and
-# xiaomi-vacuum-map-card (installed for /roborock-vac) for the vacuum map.
+# Needs Mushroom + Bubble Card and xiaomi-vacuum-map-card (the vacuum map) from
+# Settings -> Marketplace.
 title: Home
 views:
 - !include home/main.yaml

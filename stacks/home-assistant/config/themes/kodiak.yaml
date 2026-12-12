@@ -160,7 +160,8 @@ Kodiak:
       ha-tooltip-background-color: "#2b2825"
       ha-tooltip-text-color: "#ece2d0"
       sidebar-menu-button-text-color: "#8d8377"
-      # --- xiaomi-vacuum-map-card (Roborock Map tab, dashboards/roborock.yaml) ---
+      # --- xiaomi-vacuum-map-card: unused since step 7 (the vacuum map view uses Bernese,
+      # which carries palette-mapped copies); kept as the reference for the Bernese parity test ---
       # Each room's label is its segment number, drawn centred on the room's tap
       # bubble; the robot glyph in the bubble is hidden (size 0) so the number reads.
       # The bubble stays the tap target (labels ignore pointer events).

@@ -6,51 +6,35 @@
 # host configuration.yaml, the two merge silently and the host values win on any
 # duplicate key (check_config shows no error either way). Remove the host block
 # (PR hand step 2) so this file is the single source.
-# After that hand step this file is the ONLY registration for Home, Roborock,
-# Homelab and Bambu (printer-bambu) too: deleting or renaming it removes those dashboards at the next restart.
+# This file is the ONLY registration for Home (home-controls) and Bambu (printer-bambu):
+# deleting or renaming it removes those dashboards at the next restart.
+#
+# Retired in redesign step 7 (2026-12-08): the Roborock dashboard (replaced by Home's
+# Vacuums tab + vacuum-map subview), Homelab (Grafana replaces it) and the Dashboard
+# Demo (the standard and Home carry the examples). Do not re-add them:
+# tools/tests/test_ha_shipped_config.py fails on their url_paths.
 #
 # resource_mode: storage — dashboard resources (custom card JS) stay in .storage, which
 # is what the built-in Marketplace (2026.11, ex-HACS) writes to when it installs a
 # card; in YAML resource mode it logs "YAML mode detected, can not update resources".
 # This is the non-deprecated spelling of the old `mode: storage` (the `mode` key is
 # marked "Deprecated - Remove in 2026.8" in the source). The default dashboard and
-# the storage dashboards (Bambu, Map) are unaffected: storage dashboards always load.
+# storage-mode dashboards (made in the UI) are unaffected: storage dashboards always load.
 #
 # Adding/removing/changing an entry here needs an HA RESTART (dashboards register at
 # startup). Editing the dashboard FILES themselves applies on a browser refresh.
 lovelace:
   resource_mode: storage
   dashboards:
-    # --- copied unchanged from the host configuration.yaml (2026-11-30) ---
-    roborock-vac:
-      mode: yaml
-      title: Roborock
-      icon: mdi:robot-vacuum
-      show_in_sidebar: true
-      filename: dashboards/roborock.yaml
     home-controls:
       mode: yaml
       title: Home
       icon: mdi:home-assistant
       show_in_sidebar: true
       filename: dashboards/home.yaml
-    homelab-hw:              # retired later (redesign step 7), not in this PR
-      mode: yaml
-      title: Homelab
-      icon: mdi:server
-      show_in_sidebar: true
-      filename: dashboards/homelab.yaml
     printer-bambu:           # PR #614; its host-side registration step is replaced by this entry
       mode: yaml
       title: Bambu
       icon: mdi:printer-3d
       show_in_sidebar: true
       filename: dashboards/bambu.yaml
-    # --- redesign step 1: style demo (admin only) ---
-    dash-demo:
-      mode: yaml
-      title: Dashboard Demo
-      icon: mdi:view-dashboard-variant
-      show_in_sidebar: true
-      require_admin: true
-      filename: dashboards/dash-demo.yaml

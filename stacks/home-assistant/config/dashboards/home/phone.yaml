@@ -1,4 +1,4 @@
-# Phone page (docs/reference/ha-dashboards.md §4), style B from dash-demo/b_mushroom_bubble.yaml.
+# Phone page (docs/reference/ha-dashboards.md §4), style B (Mushroom + Bubble Card pop-ups).
 # A normal tab after Printer, icon only (mdi:cellphone), so the Companion app reaches it
 # in one tap from the tab bar (owner 2026-12-07; a subview had no way in from the app).
 # Top: chips (weather, inside temperature, alert chips only while on), then one Bubble

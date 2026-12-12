@@ -1,8 +1,7 @@
 # Vacuums tab (docs/reference/ha-dashboards.md §6, redesign step 6): the vacuum page,
-# moved here from /roborock-vac (owner 2026-12-07, Q59-Q66). Style B: Mushroom cards,
-# Bernese theme, no card-mod. The live map is the "vacuum-map" subview
-# (home/vacuum-map.yaml). /roborock-vac stays registered until step 7 retires it;
-# nothing on Home links to it.
+# moved here from the old Roborock dashboard (owner 2026-12-07, Q59-Q66; that dashboard
+# was retired in step 7). Style B: Mushroom cards, Bernese theme, no card-mod. The live
+# map is the "vacuum-map" subview (home/vacuum-map.yaml).
 #
 # Sections, in order: Robots (chips, Miss Slave, then a compact Mr Slave), Rooms,
 # Alerts, Maintenance.
@@ -72,7 +71,7 @@ sections:
     commands: [start_pause, stop, return_home, locate]
     grid_options: {columns: 12}
   # Run: what she is doing now, one line each (State, Battery, Room, Run, Dock, Last
-  # finished job: the old /roborock-vac status lines). Problems are in the Alerts
+  # finished job: the old Roborock dashboard's status lines). Problems are in the Alerts
   # section. The old Mode line is dropped: Node-RED sets vacuum before every job.
   - type: custom:mushroom-template-card
     entity: vacuum.miss_slave
@@ -110,7 +109,7 @@ sections:
     entity: sensor.miss_slave_battery
     name: Battery
     grid_options: {columns: 6}
-  # Progress while a job runs, the dock otherwise (same logic as /roborock-vac had).
+  # Progress while a job runs, the dock otherwise (same logic as the old Roborock dashboard).
   - type: custom:mushroom-entity-card
     entity: sensor.miss_slave_cleaning_progress
     name: Progress

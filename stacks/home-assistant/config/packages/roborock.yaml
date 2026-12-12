@@ -89,7 +89,7 @@ script:
             data:
               tag: "{{ tag | default('rr_generic') }}"
               group: roborock
-              url: /roborock-vac/0
+              url: /home-controls/vacuums
               actions: "{{ actions | default([]) }}"
               push:
                 interruption-level: >-
@@ -350,11 +350,11 @@ template:
              and is_state('binary_sensor.miss_slave_cleaning', 'on')
              and states('sensor.miss_slave_cleaning_progress') | float(0) > 0 }}
 
-  # Kodiak-coloured map for the Roborock dashboard's Map tab. The roborock-map
-  # sidecar (stacks/home-assistant/roborock-map, 127.0.0.1:8125, same host)
+  # Kodiak-coloured map for Home's vacuum-map subview (dashboards/home/vacuum-map.yaml).
+  # The roborock-map sidecar (stacks/home-assistant/roborock-map, 127.0.0.1:8125, same host)
   # recolours Miss Slave's image.miss_slave_map_0 and keeps the path visible.
   # unique_id rr_map_kodiak keeps the registered entity id
-  # image.mr_slave_map_kodiak (the dashboards use it); only the name changed.
+  # image.mr_slave_map_kodiak (the vacuum map uses it); only the name changed.
   # The ?v= changes whenever the source image updates, and a template image
   # re-fetches only when its URL changes -- so this follows the vacuum's map
   # updates without polling. Needs the Roborock integration option

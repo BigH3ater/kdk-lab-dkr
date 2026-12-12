@@ -10,10 +10,9 @@
 # Token coverage mirrors themes/kodiak.yaml (incl. the MD3 / 2026.x tokens). Colors +
 # shape only: HA cannot load web fonts from a theme, and we do not use card-mod.
 # map-card-* tokens: ported from kodiak.yaml in redesign step 6 for the Home vacuum map
-# (dashboards/home/vacuum-map.yaml); /roborock-vac's Map view keeps `theme: Kodiak`
-# until step 7 retires it.
+# (dashboards/home/vacuum-map.yaml).
 # NOT the backend default: Kodiak stays default (packages/home.yaml); dashboards opt
-# in per view with `theme: Bernese` (dashboards/dash-demo).
+# in per view with `theme: Bernese` (every Home view except Printer).
 # Dark-only MODES theme: a theme with modes.dark and no modes.light is always applied
 # in dark mode, so HA lays its own DARK defaults under every token we do not set.
 Bernese:

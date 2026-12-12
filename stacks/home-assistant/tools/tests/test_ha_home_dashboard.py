@@ -4,7 +4,8 @@ docs/reference/ha-dashboards.md: tab order, room order, no vacuum controls or Ap
 HomePod players in the room views (§3, §6), phone pop-ups and footer (§4), Systems
 sections that are label-driven AND render (§5: the 2026.11 entities section strategy shows
 only a "no criteria" note when entity_types is empty), and the Vacuums tab + vacuum map
-subview (§6: rooms in run order, every room tap asks first, nothing links /roborock-vac).
+subview (§6: rooms in run order, every room tap asks first, nothing links the retired
+Roborock dashboard).
 """
 
 import json
@@ -361,7 +362,8 @@ def test_vacuums_sections_and_alerts():
 
 
 def test_no_roborock_vac_links_from_home():
-    """/roborock-vac retires in step 7: nothing on Home may point at it."""
+    """The Roborock dashboard (/roborock-vac) was retired in step 7: nothing on Home may point at it.
+    test_ha_shipped_config.test_retired_dashboards_stay_gone also covers comments."""
     hits = [
         p.relative_to(DASH).as_posix()
         for p in [DASH / "home.yaml", *sorted((DASH / "home").glob("*.yaml"))]

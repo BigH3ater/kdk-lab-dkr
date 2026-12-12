@@ -1,6 +1,6 @@
 # Vacuum map (docs/reference/ha-dashboards.md §6): a subview of the Vacuums tab
-# (back arrow -> /home-controls/vacuums), moved from /roborock-vac/map in redesign
-# step 6 with the card config and room Key unchanged.
+# (back arrow -> /home-controls/vacuums), moved from the old Roborock dashboard's Map
+# view in redesign step 6 with the card config and room Key unchanged.
 # Calibration comes from the map parser's own calibration points for
 # image.miss_slave_map_0 (mm -> px, px = 1164 + (x - 25500) * 0.08,
 # py = 356 - (y - 25500) * 0.08). Map labels are the segment ids; the number -> name
