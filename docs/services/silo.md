@@ -72,11 +72,16 @@ appdata tree would be pinned by every snapshot (up to ~9 GB per 4K stream).
 
    ```bash
    sudo midclt call pool.snapshottask.query '[["dataset","=","tankz3/appdata"]]' | jq -c '.[] | {id,recursive,exclude,lifetime_value,lifetime_unit}'
-   sudo midclt call pool.dataset.create '{"name":"tankz3/appdata/silo-scratch","comments":"Silo transcode + prepared-download scratch, no snapshots (docs/services/silo.md)"}'
+   sudo midclt call pool.dataset.create '{"name":"tankz3/appdata/silo-scratch","quota":53687091200,"comments":"Silo transcode + prepared-download scratch, no snapshots, 50G quota (docs/services/silo.md)"}'
    sudo midclt call pool.snapshottask.update 9 '{"exclude":["tankz3/appdata/silo-scratch"]}'
    sudo midclt call pool.snapshottask.update 10 '{"exclude":["tankz3/appdata/silo-scratch"]}'
    sudo midclt call sharing.nfs.create '{"path":"/mnt/tankz3/appdata/silo-scratch","hosts":["172.16.30.51"],"ro":false,"maproot_user":"root","maproot_group":"root","comment":"Silo scratch, dmz-01 only (docs/services/silo.md)"}'
+   sudo zfs get -H -o value quota tankz3/appdata/silo-scratch   # 50G
+   sudo midclt call pool.snapshottask.query '[["dataset","=","tankz3/appdata"]]' | jq -c '.[] | {id,exclude}'   # both list silo-scratch
    ```
+
+   The 50 GiB quota fits about five concurrent 4K remux sessions (~9 GB each); prepared
+   downloads share it. A full quota fails new transcodes instead of filling the pool.
 
    The appdata export has no `crossmnt`, so the child dataset needs its own share. Over
    NFSv4 dmz-01 then crosses into it below its existing `/mnt/appdata` mount (a
@@ -185,12 +190,16 @@ use `create_host_path: false`) and Docker does not retry it. Nothing is written 
 root disk. Once NFS is up:
 
 ```bash
-ssh kdkadmin@192.168.191.20 'findmnt /mnt/appdata /mnt/media && ls /mnt/appdata/silo-scratch/ >/dev/null && sudo docker start silo'
+ssh kdkadmin@192.168.191.20 'findmnt -M /mnt/appdata >/dev/null && findmnt -M /mnt/media >/dev/null && ls /mnt/appdata/silo-scratch/ >/dev/null && findmnt -M /mnt/appdata/silo-scratch >/dev/null && sudo docker start silo'
 ```
 
 or **Deploy** the stack in Komodo (the `pre_deploy` checks the mounts first). A
 `docker.service` drop-in with `RequiresMountsFor=` for every NFS user on the host is a
 separate follow-up.
+
+A start that fails at boot raises **no alert**: there is no container `die` event for
+docker-event-watch and no blackbox probe for Silo. After any dmz-01 reboot, check
+`sudo docker ps -a --filter name=silo` by hand.
 
 ## Rollback
 
@@ -206,7 +215,9 @@ Jellyfin is untouched, so a rollback only removes Silo.
    ssh kdkadmin@192.168.191.20 'sudo rm -rf /opt/kdk-lab/silo /mnt/appdata/silo'
    ```
 
-4. On the NAS (`ssh kdkadmin@10.1.3.5`): delete the `silo-scratch` NFS share
+4. Unmount the scratch submount on dmz-01 first:
+   `ssh kdkadmin@192.168.191.20 'sudo umount /mnt/appdata/silo-scratch'`.
+   Then on the NAS (`ssh kdkadmin@10.1.3.5`): delete the `silo-scratch` NFS share
    (`sudo midclt call sharing.nfs.query '[["path","=","/mnt/tankz3/appdata/silo-scratch"]]'`
    for its id, then `sudo midclt call sharing.nfs.delete <id>`), set `exclude` back to
    `[]` on snapshot tasks 9 and 10, then `sudo midclt call pool.dataset.delete

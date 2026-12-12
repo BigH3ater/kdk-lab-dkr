@@ -27,7 +27,8 @@
 #   /mnt/appdata/silo-scratch/{transcode,download-artifacts} -> /tmp/silo-transcode,
 #       /tmp/silo-download-artifacts. silo-scratch is its OWN dataset
 #       (tankz3/appdata/silo-scratch, own NFS share, excluded from the appdata
-#       snapshot tasks), so segments are never pinned by hourly/daily snapshots.
+#       snapshot tasks, 50G ZFS quota), so segments are never pinned by hourly/daily
+#       snapshots and a runaway session cannot fill the pool.
 #       NOT a tmpfs: Silo keeps 600 s of segments behind the playhead
 #       (segment_retention_seconds) plus up to 300 s buffered ahead, ~900 s of output
 #       per stream. A 4K remux at ~80 Mbit/s is ~9 GB per session; even a 1080p
@@ -77,7 +78,7 @@ services:
     # `sudo docker logs silo 2>&1 | grep -i 'not permitted'` is empty and the
     # healthcheck passes. Rollback: delete cap_drop/cap_add and redeploy.
     cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID, KILL]
-    # Sizing (dmz-01: 23.5 GiB, no swap, ~6.9 GiB in use 2026-12-12; caps already
+    # Sizing (dmz-01: 32 GiB VM since 2026-12-12, ~31 GiB visible, no swap; caps already
     # overcommitted: Jellyfin 10g, Satisfactory 10g, Immich 6g+4g+2g, tandoor 2g).
     # Working set estimate: Silo ~0.5-1 GiB, Postgres ~0.5 GiB (auto-tune gives
     # shared_buffers 1/4 of a 25 % budget of THIS limit = 256 MiB), Redis small,
