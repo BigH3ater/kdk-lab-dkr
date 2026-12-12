@@ -961,7 +961,7 @@ console.log("P -- schedule pause (input_boolean.rr_schedules_paused)");
 
 // ===========================================================================
 // 2026-12-06 (feat/roborock-miss-slave-main-floor): the main floor moves from
-// Mr Slave (vacuum.mr_slave_2, now in the basement) to Miss Slave
+// Mr Slave (vacuum.mr_slave, now in the basement) to Miss Slave
 // (vacuum.miss_slave, Qrevo Edge 3 Pro). Vacuum only, new map, new room order.
 console.log("M1 -- Miss Slave drives the main floor; Mr Slave only keeps his Vikunja resets");
 {
@@ -977,7 +977,7 @@ console.log("M1 -- Miss Slave drives the main floor; Mr Slave only keeps his Vik
   for (const id of ["w_42", "w_48", "w_54", "w_R2", OFFICE.wait]) eq(byId[id].entityId, "sensor.miss_slave_status", `${id} waits on her status`);
   for (const id of [OFFICE.waitBat, "w_Abat"]) eq(byId[id].entityId, "sensor.miss_slave_battery", `${id} waits on her battery`);
   ok(/const ENT = 'vacuum\.miss_slave';/.test(byId["f_hcall"].func), "f_hcall only treats calls on vacuum.miss_slave as a hand stop (Mr Slave's calls never cancel her run)");
-  const E = { entity_id: "vacuum.mr_slave_2" };
+  const E = { entity_id: "vacuum.mr_slave" };
   const call = { payload: { event: { domain: "vacuum", service: "return_to_base", service_data: E }, context: { user_id: null } } };
   eq(run("f_hcall", call, mkFlow(Object.assign(LIVE(), { rr_nr_uid: NR }))), null, "a return_to_base on Mr Slave does not stop her run");
 }
@@ -1274,7 +1274,7 @@ console.log("M7 -- closet + baths stage and the tracker");
   let tr = run("f_track", { rr_evt: "start" }, ft);
   eq(tr[0][0].payload.phase, "Main floor sweep (6 rooms)", "start phase");
   tr = run("f_track", { rr_evt: "restdone" }, ft);
-  eq(tr[1][0].payload.stamp, ["laundry_room", "garage_entrance", "half_bath", "kitchen", "living_room", "hallway"].map((k) => "input_datetime.rr_last_clean_" + k),
+  eq(tr[1][0].payload.stamp, ["laundry_room", "garage", "half_bath", "kitchen", "living_room", "hallway"].map((k) => "input_datetime.rr_last_clean_" + k),
      "restdone stamps the 6 sweep rooms");
   tr = run("f_track", { rr_evt: "zoneA" }, ft);
   eq(tr[0][0].payload.phase, "Master bedroom — zone A", "zoneA phase");
@@ -1283,17 +1283,17 @@ console.log("M7 -- closet + baths stage and the tracker");
   tr = run("f_track", { rr_evt: "r2", rr_r2_part: "closet" }, ft);
   eq(tr[0][0].payload.phase, "Closet and baths — master closet (carpet)", "r2 phase (closet)");
   tr = run("f_track", { rr_evt: "r2done", rr_r2_part: "closet" }, ft);
-  eq(tr[1][0].payload.stamp, ["input_datetime.rr_last_clean_master_bedroom_closet"], "r2done (closet) stamps the closet only");
+  eq(tr[1][0].payload.stamp, ["input_datetime.rr_last_clean_master_closet"], "r2done (closet) stamps the closet only");
   eq(tr[0][0].payload.phase, "Dock — emptying before the master bath and full bath", "closet done phase");
   tr = run("f_track", { rr_evt: "r2", rr_r2_part: "baths" }, ft);
   eq(tr[0][0].payload.phase, "Closet and baths — master bath and full bath", "r2 phase (baths)");
   tr = run("f_track", { rr_evt: "r2done", rr_r2_part: "baths" }, ft);
-  eq(tr[1][0].payload.stamp, ["master_bathroom", "bathroom_1"].map((k) => "input_datetime.rr_last_clean_" + k),
+  eq(tr[1][0].payload.stamp, ["master_bathroom", "full_bath"].map((k) => "input_datetime.rr_last_clean_" + k),
      "r2done (baths) stamps master bath, full bath");
   // a recovered r2done (dock watcher / HA reconnect) carries no part: the tracker reads flow rr_r2_part
   ft.set("rr_r2_part", "closet");
   tr = run("f_track", { rr_evt: "r2done" }, ft);
-  eq(tr[1][0].payload.stamp, ["input_datetime.rr_last_clean_master_bedroom_closet"], "r2done without msg part -> flow part (closet)");
+  eq(tr[1][0].payload.stamp, ["input_datetime.rr_last_clean_master_closet"], "r2done without msg part -> flow part (closet)");
   const all = JSON.stringify(byId["f_track"].func);
   ok(!/bedroom_1'|front_door_entry/.test(all), "no Spare Bedroom 1 / Front Door Entry stamps");
   eq(run("f_ev_r2", {}).rr_evt, "r2", "f_ev_r2");
@@ -1304,8 +1304,8 @@ console.log("M7 -- closet + baths stage and the tracker");
 
 console.log("M8 -- room buttons: vacuum mode, then the room's segment on her map");
 {
-  const BTN = { laundry_room: 12, garage_entrance: 10, half_bath: 11, kitchen: 3, living_room: 7, hallway: 5,
-    master_bedroom: 4, master_bedroom_closet: 2, master_bathroom: 1, bathroom_1: 9, rachels_office: 8 };
+  const BTN = { laundry_room: 12, garage: 10, half_bath: 11, kitchen: 3, living_room: 7, hallway: 5,
+    master_bedroom: 4, master_closet: 2, master_bathroom: 1, full_bath: 9, rachels_office: 8 };
   const trig = flows.filter((n) => n.type === "server-state-changed" && /^input_button\.rr_clean_/.test(n.entities.entity[0]) && n.id !== "t_room");
   eq(trig.map((n) => n.entities.entity[0].replace("input_button.rr_clean_", "")).sort(), Object.keys(BTN).sort(), "one trigger per remaining room button");
   for (const t of trig) eq(t.wires, [["f_btn"], []], `${t.id} -> f_btn`);
@@ -1333,10 +1333,10 @@ console.log("M9 -- Vikunja chores: Mr Slave kept, Miss Slave added, 46/48 gone")
   eq(vk.outputs, 9, "9 outputs");
   const press = (ids) => ids.map((i) => JSON.parse(byId[i].data).entity_id);
   const W = vk.wires;
-  eq(press(W[0]), ["button.mr_slave_reset_side_brush_consumable_2", "button.mr_slave_reset_main_brush_consumable_2"], "42 -> Mr side + main brush");
+  eq(press(W[0]), ["button.mr_slave_reset_side_brush_consumable", "button.mr_slave_reset_main_brush_consumable"], "42 -> Mr side + main brush");
   eq(press(W[1]), ["button.mr_slave_dock_reset_strainer_consumable"], "43 -> Mr dock strainer");
-  eq(press(W[2]), ["button.mr_slave_reset_sensor_consumable_2"], "44 -> Mr sensors");
-  eq(press(W[3]), ["button.mr_slave_reset_air_filter_consumable_2"], "47 -> Mr filter");
+  eq(press(W[2]), ["button.mr_slave_reset_sensor_consumable"], "44 -> Mr sensors");
+  eq(press(W[3]), ["button.mr_slave_reset_air_filter_consumable"], "47 -> Mr filter");
   eq(press(W[4]), ["button.miss_slave_reset_sensor_consumable"], "92 -> Miss sensors");
   eq(press(W[5]), ["button.miss_slave_reset_air_filter_consumable"], "94 -> Miss filter");
   eq(press(W[6]), ["button.miss_slave_dock_reset_strainer_consumable"], "95 -> Miss dock strainer");
@@ -1446,9 +1446,9 @@ console.log("M10 -- carpet on Max + Deep+, hard floor on Balanced + Standard, wa
     ok(o[4] && o.filter(Boolean).length === 1, `HA reconnect during "${ph}" -> out4 (f_r2done)`);
   }
   // room buttons: carpet rooms max / deep_plus, the rest balanced / standard
-  const CARPET_ROOMS = ["master_bedroom", "master_bedroom_closet", "rachels_office"];
-  for (const k of ["laundry_room", "garage_entrance", "half_bath", "kitchen", "living_room", "hallway", "master_bedroom",
-                   "master_bedroom_closet", "master_bathroom", "bathroom_1", "rachels_office"]) {
+  const CARPET_ROOMS = ["master_bedroom", "master_closet", "rachels_office"];
+  for (const k of ["laundry_room", "garage", "half_bath", "kitchen", "living_room", "hallway", "master_bedroom",
+                   "master_closet", "master_bathroom", "full_bath", "rachels_office"]) {
     const b = run("f_btn", { topic: "input_button.rr_clean_" + k });
     const want = CARPET_ROOMS.includes(k) ? ["max", "deep_plus"] : ["balanced", "standard"];
     eq([b.rr_fan, b.rr_route], want, `button ${k}: ${want.join(" / ")}`);

@@ -127,7 +127,7 @@ helpers in `config/packages/roborock.yaml`. The old standalone Roborock dashboar
 was retired in step 7 (2026-12-08); the package's notifications open the Vacuums tab
 (`url: /home-controls/vacuums`).
 The main floor is **Miss Slave** (`vacuum.miss_slave`, Qrevo Edge 3 Pro) since
-2026-12-06, **vacuum only**. Mr Slave (`vacuum.mr_slave_2`, Qrevo Curv) is no
+2026-12-06, **vacuum only**. Mr Slave (`vacuum.mr_slave`, Qrevo Curv) is no
 longer driven by any schedule; only his stuck/error alert and his Vikunja
 consumable resets remain, plus a compact hand-run section (status, battery, error,
 Start with confirmation, Dock) on the Vacuums tab. See
@@ -195,7 +195,7 @@ markdown **Key** below.
 `stacks/home-assistant/roborock-map/` — a small Flask service in this stack
 that recolours HA's own map PNG into the Kodiak palette. No robot protocol, no
 python-roborock: it fetches `image.miss_slave_map_0` (Mr Slave's
-`image.mr_slave_main_floor_2` before 2026-12-06) through `/api/image_proxy`
+main-floor map before 2026-12-06) through `/api/image_proxy`
 and pixel-remaps it (the parser palette is fixed and not anti-aliased, so
 every pixel is an exact palette colour).
 
@@ -284,7 +284,7 @@ back at vacuum 2-4 min later. The LocalRock app, map-card room/zone cleans
 So the HA automation `rr_force_vacuum_only` (`config/packages/roborock.yaml`)
 sets `select.*_cleaning_mode` back to `vacuum` and `select.*_mop_intensity*`
 back to `off` on both robots. It runs when a select holds another value for
-5 s, 30 s after HA starts, and when `vacuum.miss_slave` / `vacuum.mr_slave_2`
+5 s, 30 s after HA starts, and when `vacuum.miss_slave` / `vacuum.mr_slave`
 come back from unavailable. **`unknown` counts as off-target** whenever the
 robot's vacuum entity is available; only `unavailable` is skipped. Writing
 `vacuum` sends fan Balanced, water off and mop route Standard, which clears a
@@ -334,19 +334,19 @@ motor command (asserted in `node-red/tests/flow-logic.test.js`, M2, M10, M11).
 | Seg | Room (HA area) | `input_button` / stamp key | Run order |
 |--:|---|---|--:|
 | 12 | Laundry Room (`laundry_room`), dock | `rr_clean_laundry_room` | 1 |
-| 10 | Garage Entry (area `garage`) | `rr_clean_garage_entrance` | 2 |
+| 10 | Garage Entry (area `garage`) | `rr_clean_garage` | 2 |
 | 11 | Half Bath (`half_bath`) | `rr_clean_half_bath` | 3 |
 | 3 | Kitchen (`kitchen`) | `rr_clean_kitchen` | 4 |
 | 7 | Living Room (`living_room`), includes the front door entry | `rr_clean_living_room` | 5 |
 | 5 | Hallway (`hallway`) | `rr_clean_hallway` | 6 |
 | 4 | Master Bedroom (`master_bedroom`), two zones | `rr_clean_master_bedroom` | 7 |
-| 2 | Master Closet (`master_closet`) | `rr_clean_master_bedroom_closet` | 8 |
+| 2 | Master Closet (`master_closet`) | `rr_clean_master_closet` | 8 |
 | 1 | Master Bathroom (`master_bathroom`) | `rr_clean_master_bathroom` | 9 |
-| 9 | Full Bath (`full_bath`) | `rr_clean_bathroom_1` | 10 |
+| 9 | Full Bath (`full_bath`) | `rr_clean_full_bath` | 10 |
 | 8 | Rachel's Office (`rachels_office`) | `rr_clean_rachels_office` | 11 |
 
-The helper ids keep their old keys (`bathroom_1` = Full Bath, …); only the
-friendly names changed. Spare Bedroom 1 is not on Miss Slave's map: its
+The helper keys are the HA area ids since the 2026-12-11 rename (see
+[Vacuum id rename](#vacuum-id-rename-2026-12-11)). Spare Bedroom 1 is not on Miss Slave's map: its
 button, stamp and tile are gone. The Front Door Entry button is gone too:
 segment 7 (Living Room) covers the entry. "Garage Entry" is the owner's
 name for segment 10; it maps to the HA area `garage` (#640), whose name is
@@ -489,10 +489,10 @@ booleans in HomeKit + a dashboard card) were removed 2026-09-21. Now:
 
   | Task | Chore | Presses |
   |--:|---|---|
-  | 42 | Mr Slave: brush | `button.mr_slave_reset_side_brush_consumable_2`, `…main_brush…_2` |
+  | 42 | Mr Slave: brush | `button.mr_slave_reset_side_brush_consumable`, `…main_brush…` |
   | 43 | Mr Slave: bag | `button.mr_slave_dock_reset_strainer_consumable` |
-  | 44 | Mr Slave: sensors | `button.mr_slave_reset_sensor_consumable_2` |
-  | 47 | Mr Slave: filter | `button.mr_slave_reset_air_filter_consumable_2` |
+  | 44 | Mr Slave: sensors | `button.mr_slave_reset_sensor_consumable` |
+  | 47 | Mr Slave: filter | `button.mr_slave_reset_air_filter_consumable` |
   | 92 | Miss Slave: Clean sensors | `button.miss_slave_reset_sensor_consumable` |
   | 94 | Miss Slave: Replace filter | `button.miss_slave_reset_air_filter_consumable` |
   | 95 | Miss Slave: Clean dock strainer | `button.miss_slave_dock_reset_strainer_consumable` |
@@ -910,13 +910,38 @@ name "<Room> <Thing>", no hex ids, no `_2` suffixes, no brand names ("TV", "Spea
   in HA's entity registry; z2m unique ids are IEEE based, so HA ids never follow a z2m
   rename on their own, and the registry rename keeps history.
 - **Tool**: `stacks/home-assistant/tools/ha_registry.py` + `registry_plan.json`
-  (`snapshot`, `plan` dry-run, `apply`, `rollback <snapshot>`, `verify`, `z2m`, `refs`).
+  (`snapshot`, `plan` dry-run, `apply`, `rollback <snapshot>`, `verify`, `z2m`, `refs`;
+  `helpers` for YAML helpers renamed in git, used by `vacuum_plan.json`).
   It needs an admin long-lived token (temporary 1Password item, revoked after the run).
   The HomeKit bridge filters by entity_id: `apply` rewrites its include list through
   the options flow so renamed entities stay bridged (accessory ids are unique-id based,
   so Home-app rooms survive).
-- Out of scope of the 2026-12 pass: Roborock/vacuum, P1S/Bambu ids, homelab REST/NUT
-  sensors, the two Aqara door contacts.
+- Out of scope of the 2026-12 pass: P1S/Bambu ids, homelab REST/NUT sensors, the two
+  Aqara door contacts. The vacuums followed on 2026-12-11 (below).
+
+### Vacuum id rename (2026-12-11)
+
+Owner decisions of 2026-12-11; plan in `stacks/home-assistant/tools/vacuum_plan.json`
+(`ha_registry.py --plan vacuum_plan.json …`).
+
+- **Mr Slave**: his 38 roborock entities lose HA's `_2` suffix (`vacuum.mr_slave`,
+  `sensor.mr_slave_battery`, `button.mr_slave_reset_*_consumable`, …), as registry
+  renames (`apply`), so history and statistics follow. The devices are "Mr Slave" and
+  "Mr Slave Dock" (`name_by_user`). Ids without the suffix (`select.mr_slave_cleaning_mode`,
+  `button.mr_slave_dock_*`, …) were already right. HA's `deleted_entities` still holds
+  the unsuffixed ids for an older pairing of the robot (same config entry); HA treats
+  those ids as free, so they do not block the rename, and that old pairing would only
+  get its ids back if they were free again.
+- **Room keys** = area ids: `garage`, `master_closet`, `full_bath` in
+  `input_button.rr_clean_<key>`, `input_datetime.rr_last_clean_<key>`,
+  `sensor.rr_room_<key>_cleaned`, the Node-RED segment / stage maps and the dashboards.
+  The `rr_` prefix stays.
+- These helpers are YAML, so their ids changed on deploy: HA created new, empty entities
+  and orphaned the old ones. `ha_registry.py helpers save` (before the deploy) /
+  `helpers restore` / `helpers cleanup` carry the three last-clean stamps over and remove
+  the orphaned registry entries. History of those 9 ids starts again at the rename (the
+  old rows stay under the old ids until the recorder purges them); the room sensors' value
+  comes from the carried-over stamp, so nothing on the page resets.
 
 ## Verify
 

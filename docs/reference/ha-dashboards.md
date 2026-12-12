@@ -337,13 +337,13 @@ the owner reworks that dashboard (no extra Bambu link card); do not restyle eith
 Never: hex/IEEE ids, HA's auto `_2` duplicate suffixes (numbered sets are fine), brand or model names (Bosch, Apple TV, HomePod,
 T9), the area twice (`theater_theater_…`).
 
-**Exception: vacuums.** The robots keep their names and the Roborock helpers their
-`rr_*` ids: `vacuum.miss_slave` + `sensor.miss_slave_*`, `vacuum.mr_slave_2` +
-`sensor.mr_slave_*_2` (HA's `_2` suffix), `input_button.rr_*`, `input_datetime.rr_*`,
-`sensor.rr_room_<key>_cleaned` with the old helper keys (`garage_entrance`,
-`master_bedroom_closet`, `bathroom_1`). Node-RED, the package and the alerts use these
-ids. Renaming them (`mr_slave_2` first) is a separate follow-up PR, not part of a
-dashboard PR.
+**Exception: vacuums.** Only two things: the robots keep their names
+(`vacuum.miss_slave`, `vacuum.mr_slave` and their `miss_slave_*` / `mr_slave_*`
+entities, devices "Miss Slave", "Mr Slave" and their docks), and the Roborock helpers
+keep the `rr_` prefix (`input_button.rr_clean_<area>`, `input_datetime.rr_last_clean_<area>`,
+`sensor.rr_room_<area>_cleaned`). Everything else follows the rules above: the room keys
+are area ids and there are no `_2` suffixes (renamed 2026-12-11,
+`stacks/home-assistant/tools/vacuum_plan.json`; a test keeps the old ids out).
 
 Floors `main` (level 0) and `basement` (level -1); the 18 areas in §2, each on its
 floor; area ids drop apostrophes (`rachels_office`, `jacobs_office`). Areas, not names,

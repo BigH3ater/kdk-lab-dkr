@@ -82,7 +82,10 @@ def _consumable_name(eid: str, s: dict) -> str:
 def summary(states: dict[str, dict], now: datetime.datetime, tz: ZoneInfo) -> dict:
     """{rooms_total, rooms_today, next_run: datetime|None, alerts: [str]}."""
     today = now.date()
-    rooms = [s for eid, s in states.items() if ROOM_RE.match(eid)]
+    # HA keeps a `restored: true` placeholder for a room sensor whose YAML is gone (an old
+    # id after a rename, until its registry entry is removed): not a room.
+    rooms = [s for eid, s in states.items()
+             if ROOM_RE.match(eid) and not (s.get("attributes") or {}).get("restored")]
     today_n = sum(1 for s in rooms if _cleaned_on(s, tz, today.year) == today)
     alerts = []
     err = states.get(ERROR)

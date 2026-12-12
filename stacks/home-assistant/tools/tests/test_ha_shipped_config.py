@@ -84,17 +84,17 @@ def test_main_floor_vacuum_is_miss_slave():
     """2026-12-06: Miss Slave cleans the main floor. Mr Slave may only appear in
     the two-robot stuck alert (his error + battery), the Vacuums tab's Alerts block
     and its compact hand-run Mr Slave section
-    (redesign step 6: status, start, dock; ids keep their _2 suffix until the rename
-    PR) and the vacuum-only guard in the package (his cleaning mode + mop intensity
-    selects and vacuum.mr_slave_2); image.mr_slave_map_kodiak is the template image's
+    (redesign step 6: status, start, dock; no _2 suffix since the 2026-12-11 rename)
+    and the vacuum-only guard in the package (his cleaning mode + mop intensity
+    selects and vacuum.mr_slave); image.mr_slave_map_kodiak is the template image's
     registered id (unique_id rr_map_kodiak). Per-file allowances are keyed by the
-    path relative to config/ (the Roborock dashboard is retired, so vacuum.mr_slave_2
+    path relative to config/ (the Roborock dashboard is retired, so vacuum.mr_slave
     on a dashboard is allowed only in home/vacuums.yaml)."""
-    allowed = {"sensor.mr_slave_vacuum_error_2", "sensor.mr_slave_battery_2", "image.mr_slave_map_kodiak"}
+    allowed = {"sensor.mr_slave_vacuum_error", "sensor.mr_slave_battery", "image.mr_slave_map_kodiak"}
     per_file = {
-        "dashboards/home/vacuums.yaml": {"vacuum.mr_slave_2"},
-        "packages/roborock.yaml": {"select.mr_slave_cleaning_mode", "select.mr_slave_mop_intensity_2",
-                                   "vacuum.mr_slave_2"},
+        "dashboards/home/vacuums.yaml": {"vacuum.mr_slave"},
+        "packages/roborock.yaml": {"select.mr_slave_cleaning_mode", "select.mr_slave_mop_intensity",
+                                   "vacuum.mr_slave"},
     }
     hits = set()
     for d in (DASH, PKG):
@@ -111,7 +111,7 @@ VAC_ONLY = {
     "select.miss_slave_cleaning_mode": "vacuum",
     "select.mr_slave_cleaning_mode": "vacuum",
     "select.miss_slave_mop_intensity": "off",
-    "select.mr_slave_mop_intensity_2": "off",
+    "select.mr_slave_mop_intensity": "off",
 }
 
 
@@ -144,11 +144,11 @@ def test_force_vacuum_only_covers_both_robots():
     assert {"vacuum", "off", "unavailable"} <= set(drift["not_to"])
     assert "unknown" not in drift["not_to"] and "unknown" not in drift.get("not_from", [])
     assert drift["for"] not in (None, "", "00:00:00")
-    assert set(trig["comeback"]["entity_id"]) == {"vacuum.miss_slave", "vacuum.mr_slave_2"}
+    assert set(trig["comeback"]["entity_id"]) == {"vacuum.miss_slave", "vacuum.mr_slave"}
     assert "unavailable" in trig["comeback"]["from"]
     items = next(n["for_each"] for n in _walk(auto["actions"]) if isinstance(n, dict) and "for_each" in n)
     assert {i["mode"]: "vacuum" for i in items} | {i["water"]: "off" for i in items} == VAC_ONLY
-    assert {i["vac"] for i in items} == {"vacuum.miss_slave", "vacuum.mr_slave_2"}
+    assert {i["vac"] for i in items} == {"vacuum.miss_slave", "vacuum.mr_slave"}
     steps = next(n["sequence"] for n in _walk(auto["actions"]) if isinstance(n, dict) and "for_each" in n)
     gates = [st["if"] for st in steps]
     assert len(gates) == 3
