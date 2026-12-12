@@ -914,4 +914,12 @@ access_control:
         - 'wizarr.kmkdp.com'
       subject:
         - ['group:wizarr-admin']
+    # NeXroll pre-roll manager (stacks/nexroll, DMZ Traefik `websecure` only, never
+    # the tunnel). Admin UI only: Jellyfin's plugin calls http://nexroll:9393 on
+    # proxy-dmz and never passes Traefik. NeXroll's own login is the second gate.
+    - policy: two_factor
+      domain:
+        - 'nexroll.kmkdp.com'
+      subject:
+        - ['group:internal-users']
 ...

@@ -147,6 +147,10 @@
       },
       "note": "stacks/home-assistant/tools/yt-dlp/Dockerfile (not built; exercise_videos.py runs it one-shot by hand); tag = the yt-dlp release"
     },
+    "ghcr.io/jflxcloud/nexroll": {
+      "github": "JFLXCLOUD/NeXroll",
+      "note": "stacks/nexroll; tag = the NeXroll release. The image also bundles yt-dlp, Deno and the bgutil PO-token server (NeX-Up, left off here); their CVEs come from trivy-scan"
+    },
     "ghcr.io/koenkk/zigbee2mqtt": {
       "github": "Koenkk/zigbee2mqtt",
       "osv": {
