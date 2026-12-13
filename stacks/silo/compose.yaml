@@ -42,8 +42,9 @@
 # container stays down until it is started again once NFS is up (docs/services/silo.md,
 # "After a host reboot"). The Komodo pre_deploy (deploys only, not reboots) refuses
 # to run unless /mnt/appdata and the silo-scratch dataset are mounted, creates the
-# dirs, renders .env (SECRET_KEY, SILO_SMTP_PASSWORD) and refreshes the Proton
-# Mail Bridge cert (smtp-ca-refresh.sh).
+# dirs, renders .env (SECRET_KEY, SILO_SMTP_PASSWORD) and installs the Proton Mail
+# Bridge cert if it matches the pin in smtp-ca.sha256 (smtp-ca-refresh.sh). The
+# post_deploy re-runs the DOCKER-USER policy for silo's new IPs.
 #
 # Email: Silo -> 127.0.0.1:2525 -> silo-smtp-relay (busybox tcpsvd + nc, raw TCP,
 # shares silo's network namespace) -> Proton Mail Bridge 10.1.20.20:25 on kdk-dkr-01.
@@ -112,9 +113,9 @@ services:
     # 10 s would SIGKILL the database mid-shutdown.
     stop_grace_period: 2m
     # SECRET_KEY + SILO_SMTP_PASSWORD (op-injected; losing SECRET_KEY loses every
-    # encrypted setting), plus SMTP_CA_SHA from smtp-ca-refresh.sh: a new bridge cert
-    # changes .env, so the deploy recreates silo. Go reads its CA pool once per
-    # process, so a running Silo never sees a refreshed cert without a recreate.
+    # encrypted setting), plus SMTP_CA_SHA from smtp-ca-refresh.sh: a new pinned
+    # bridge cert changes .env, so the deploy recreates silo. Go reads its CA pool
+    # once per process, so a running Silo never sees a new cert without a recreate.
     env_file: [.env]
     environment:
       TZ: America/Chicago
@@ -156,7 +157,10 @@ services:
       SILO_SMTP_USER: "kdk.lab@pm.me"       # the Proton account, not a secret (as in alertmanager.yml)
       SILO_SMTP_FROM_ADDRESS: "no-reply@kmkdp.com"
       SILO_SMTP_FROM_NAME: "Silo"
-      # Trust the bridge cert IN ADDITION to the public CAs (TMDB etc.). Go 1.27
+      # Trust the bridge cert IN ADDITION to the public CAs (TMDB etc.). It is
+      # CA:TRUE with no name constraints, so it becomes a trust root for ALL of
+      # Silo's Go TLS, not only mail: smtp-ca-refresh.sh therefore only installs a
+      # cert whose SHA-256 matches the pin in smtp-ca.sha256. Go 1.27
       # (crypto/x509/root.go) always loads /etc/ssl/certs/ca-certificates.crt unless
       # SSL_CERT_FILE is set, then every file in each SSL_CERT_DIR entry. Listing
       # /etc/ssl/certs first keeps the default dir for Go and for OpenSSL users in
@@ -244,10 +248,14 @@ services:
   # Lifecycle: a compose recreate of silo stops and recreates the relay (implicit
   # dependency of network_mode: service:). A plain restart of silo (crash, OOM,
   # `docker restart silo`) gives silo a new namespace and leaves the relay in the
-  # old one, which only has loopback; the loop below then sees no routes and exits 0
-  # (no docker-event-watch page), and `restart: unless-stopped` starts it again in
-  # silo's current namespace. After a host reboot it can only start once silo runs
-  # (docs/services/silo.md, "After a host reboot").
+  # old one, which only has loopback; the loop below then sees no routes and exits
+  # 143, and `restart: unless-stopped` starts it again in silo's current namespace.
+  # 143 because docker-event-watch defers a 130/137/143 die for its grace window and
+  # drops the page when a start follows: a rejoin is silent, but if Docker cannot
+  # start it (silo stopped or crash-looping: "cannot join network namespace of a
+  # non running container", which Docker does not retry) the relay stays Exited
+  # and that pages. Exit 0 would be ignored and leave mail silently down. After a
+  # host reboot it can only start once silo runs (docs/services/silo.md).
   silo-smtp-relay:
     <<: *hardened
     image: busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
@@ -262,17 +270,20 @@ services:
     mem_limit: 32m
     cpus: 0.25
     # tcpsvd: listen on loopback only, at most 4 connections, log each one (-v), no
-    # per-connection environment or DNS lookups (-E). nc -w 10 bounds the connect
-    # to the bridge (it is not an idle timeout).
+    # per-connection environment or DNS lookups (-E). busybox nc -w is a connect AND
+    # idle-read timeout: the bridge can take 20-30 s to answer the end of DATA
+    # (encrypt + upload to Proton), and Silo gives up after 30 s (sendTimeout), so
+    # 35 s keeps the relay from ever being stricter than Silo (a 25 s silent
+    # upstream is cut with -w 10 and passes with -w 35, tested).
     command:
       - sh
       - -c
       - |
-        tcpsvd -v -E -c 4 127.0.0.1 2525 nc -w 10 10.1.20.20 25 &
+        tcpsvd -v -E -c 4 127.0.0.1 2525 nc -w 35 10.1.20.20 25 &
         while sleep 30; do
           if [ "$$(wc -l < /proc/net/route)" -le 1 ]; then
             echo "silo-smtp-relay: silo's network namespace is gone (silo restarted); exiting so Docker starts me in the new one"
-            exit 0
+            exit 143
           fi
           kill -0 $$! 2>/dev/null || { echo "silo-smtp-relay: tcpsvd died"; exit 1; }
         done

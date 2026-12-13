@@ -184,7 +184,9 @@ Silo --STARTTLS--> 127.0.0.1:2525 = silo-smtp-relay (busybox tcpsvd + nc, raw TC
   Silo must dial `127.0.0.1` exactly (`localhost` fails the name check). The
   `silo-smtp-relay` container shares silo's network namespace, listens on
   `127.0.0.1:2525` and passes bytes on to the bridge. TLS runs end to end between
-  Silo and the bridge; the relay never sees plaintext.
+  Silo and the bridge; the relay never sees plaintext. `nc -w 35`: busybox `-w` is
+  also an idle timeout, and the bridge can take 20-30 s to answer the end of DATA;
+  35 s is longer than Silo's own 30 s send timeout.
 - **Settings** are in `environment:` (`SILO_SMTP_*`, locked in **Admin > Email**).
   User `kdk.lab@pm.me`, sender `no-reply@kmkdp.com` / `Silo`, password from
   `kdk-cluster/proton-bridge-smtp` via `.env`.
@@ -192,31 +194,53 @@ Silo --STARTTLS--> 127.0.0.1:2525 = silo-smtp-relay (busybox tcpsvd + nc, raw TC
   loads the system bundle `/etc/ssl/certs/ca-certificates.crt`, then every file in
   both directories, so public CAs (TMDB and the other metadata providers) still work.
   Do not use `SSL_CERT_FILE`: it replaces the bundle.
-- **Cert refresh.** `stacks/silo/smtp-ca-refresh.sh` (pre_deploy, after `op inject`)
-  reads the cert the bridge presents with `openssl s_client -starttls smtp` from the
-  host and writes `/opt/kdk-lab/silo/smtp-ca/proton-bridge.pem`. It trusts whatever
-  the bridge shows at deploy time (the same assurance as Authelia's `skip_verify`).
-  If the fetch fails it keeps the old file and warns; with no old file the deploy
-  fails. It also writes `SMTP_CA_SHA` into `.env`, so a new cert recreates silo: Go
-  reads its CA pool once per process.
-- **Bridge re-login.** A re-login regenerates both the cert and the SMTP password.
-  Update the 1Password item, then **Deploy** `identity` and `silo`.
+- **Pinned cert.** `stacks/silo/smtp-ca-refresh.sh` (pre_deploy, after `op inject`)
+  reads the cert the bridge presents (`openssl s_client -starttls smtp` from the
+  host). It installs it as `/opt/kdk-lab/silo/smtp-ca/proton-bridge.pem` only if its
+  SHA-256 matches the pin in `stacks/silo/smtp-ca.sha256`, it is self-signed with
+  `CN=127.0.0.1`, and its SAN is exactly `IP Address:127.0.0.1`.
+  - Log `smtp-ca: bridge cert unchanged (sha256 ...)` or `... CHANGED <old> -> <new>`.
+  - Fetch fails or the fingerprint differs, but the installed cert is the pinned one:
+    it keeps that one and logs `smtp-ca: WARNING: ...` (with both fingerprints), and
+    the deploy goes on.
+  - Same, but no pinned cert is installed: `smtp-ca: ERROR: ...`, the deploy fails.
+  - It writes `SMTP_CA_SHA` into `.env`, so a new pin recreates silo: Go reads its CA
+    pool once per process.
+- **Bridge re-login.** A re-login regenerates the SMTP password and **may** change the
+  cert. Update `kdk-cluster/proton-bridge-smtp`, then **Deploy** `identity` and `silo`.
+  If the silo deploy log shows `smtp-ca: WARNING: the bridge presents sha256 <new>`,
+  check the new cert from dmz-01 (the command is in `smtp-ca.sha256`), put `<new>` in
+  `stacks/silo/smtp-ca.sha256` by PR, and Deploy `silo` after the merge.
 - **Firewall.** `allow_ctr silo 10.1.20.20 tcp 25` in
   `hosts/kdk-dkr-dmz-01/kdk-docker-user.conf` (the relay leaves with silo's IPs) and
-  UniFi rule 3b in [[network]]. The DOCKER-USER rule follows silo's IPs on the
-  5-minute `kdk-docker-user.timer`, so a send in the first minutes after a recreate
-  can time out. Send it again after 5 minutes.
+  UniFi rule 3b in [[network]]. The silo `post_deploy` starts
+  `kdk-docker-user.service`, so the rule follows silo's new IPs right after a deploy
+  (a failure there fails the deploy). After a restart or recreate outside Komodo,
+  silo may get new IPs and the 5-minute `kdk-docker-user.timer` catches up: a send
+  in those minutes can time out.
 - **Relay lifecycle.** A compose recreate of silo recreates the relay. A plain
   restart of silo (crash, OOM, `docker restart silo`) leaves the relay in the old,
-  empty namespace. The relay notices within 30 s, exits 0 and Docker starts it again
-  in silo's new namespace.
+  empty namespace. The relay notices within 30 s and exits 143, and Docker starts it
+  again in silo's new namespace (docker-event-watch drops the page when the start
+  follows). If silo is not running at that moment (stopped, crash-looping), Docker
+  cannot start the relay and does not retry: it stays `Exited (143)` and pages after
+  the 90 s grace. Start it by hand once silo runs.
+- **Security notes.** The bridge cert is `CA:TRUE` with no name constraints, so in
+  Silo's trust store it is a root for **all** of Silo's Go TLS (metadata providers,
+  plugins, a later OIDC), not only mail. Whoever holds the bridge's private key
+  (in its data dir, `/opt/kdk-lab/apps/proton-bridge` on [[kdk-dkr-01]]) could impersonate any HTTPS
+  site to Silo. Accepted for a lab; the pin keeps it to that one key and makes a
+  changed key a reviewed PR. This is stronger than Authelia's `skip_verify`, which
+  accepts any cert. The relay shares silo's namespace, where the bundled Redis listens
+  on `127.0.0.1:6379` without a password; the relay only copies bytes between
+  `127.0.0.1:2525` and the bridge, so it adds nothing there.
 
 Test: **Admin > Email → Send test email** to your own address, then:
 
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -iE "x509|tls|smtp|mail" | tail'
 ssh kdkadmin@192.168.191.20 'sudo docker logs silo-smtp-relay 2>&1 | tail -5'   # tcpsvd: start/end per connection
-ssh kdkadmin@192.168.191.20 'sudo openssl x509 -noout -subject -enddate -in /opt/kdk-lab/silo/smtp-ca/proton-bridge.pem'
+ssh kdkadmin@192.168.191.20 'sudo openssl x509 -in /opt/kdk-lab/silo/smtp-ca/proton-bridge.pem -outform DER | sha256sum'   # = stacks/silo/smtp-ca.sha256
 ```
 
 ## Troubleshooting
@@ -232,14 +256,16 @@ ssh kdkadmin@192.168.191.20 'sudo openssl x509 -noout -subject -enddate -in /opt
 | Exit 137 | OOM at the 4g limit (scan + transcode, or the Jellyfin Web installer) | check host memory (`free -g`), then raise `mem_limit` |
 | Insights shows **SW** | no render device access | `sudo docker exec silo ls -ln /dev/dri`; log line about `dev991`; check `/dev/dri` is in the compose |
 | Jellyfin app cannot find the server | wrong address | use `https://silo-jf.kmkdp.com`, not `silo.kmkdp.com` |
-| Mail: `x509: certificate signed by unknown authority` | the bridge was logged in again (new cert) and silo was not redeployed | **Deploy** `silo` (refetches the cert and recreates silo) |
+| Mail: `x509: certificate signed by unknown authority` | the bridge cert changed (re-login); the deploy log has `smtp-ca: WARNING: the bridge presents sha256 <new>` | check the new cert, update `stacks/silo/smtp-ca.sha256` by PR, Deploy `silo` |
 | Mail: `x509: certificate is not valid for any names` / `... wanted to match localhost` | `SILO_SMTP_HOST` is not exactly `127.0.0.1` | fix it in the compose file |
 | Mail: `connection refused` on `127.0.0.1:2525` | `silo-smtp-relay` is not running | `sudo docker ps -a --filter name=silo-smtp-relay`; start it after silo (see [After a host reboot](#after-a-host-reboot)) |
-| Mail: timeout, `tcpsvd: start` in the relay log, no reply | DOCKER-USER has no rule for silo's current IPs yet (5-min timer after a recreate), or the bridge is down | wait 5 min; `sudo iptables -S DOCKER-USER \| grep 'dport 25'`; check proton-bridge ([[apps]]) |
+| Mail: timeout, `tcpsvd: start` in the relay log, no reply | DOCKER-USER has no rule for silo's current IPs (recreate outside a deploy, timer not yet run), or the bridge is down | `sudo systemctl start kdk-docker-user.service`; `sudo iptables -S DOCKER-USER \| grep 'dport 25'`; check proton-bridge ([[apps]]) |
+| Deploy fails in `post_deploy: kdk-docker-user.service failed` | the host firewall unit failed; silo itself is up | `sudo journalctl -u kdk-docker-user.service -n 30`; see [[host-firewall]] |
 | Mail: `535` / authentication failed | bridge password changed (re-login) | update `kdk-cluster/proton-bridge-smtp`, Deploy `silo` and `identity` |
 | Mail: `unknown authority`, `/opt/kdk-lab/silo/smtp-ca/` empty, no `smtp-ca:` line in the deploy log | the deploy ran with a `pre_deploy` from before `smtp-ca-refresh.sh` (the sync had not stored the new command yet) | check the stored `pre_deploy` ends in `sh smtp-ca-refresh.sh` (run the sync), then Deploy `silo` again |
-| Deploy fails at `smtp-ca: could not read the cert ... no previous one` | proton-bridge down at the first deploy | fix the bridge ([[apps]]), Deploy again |
-| `silo-smtp-relay` `Exited`/`Created`, `cannot join network of a non-running container` | silo was not running when Docker started the relay (host reboot) | start silo first, then the relay |
+| Deploy fails at `smtp-ca: ERROR: could not read the cert ...; no pinned cert is installed` | proton-bridge down at the first deploy | fix the bridge ([[apps]]), Deploy again |
+| Deploy fails at `smtp-ca: ERROR: the bridge presents sha256 ... no pinned cert is installed` | the pin does not match the bridge and no pinned cert is on the host | check the bridge cert, fix `smtp-ca.sha256` by PR |
+| `silo-smtp-relay` `Exited`/`Created`, `cannot join network ... of a non running container` | silo was not running when Docker started the relay (host reboot, or silo stopped or crash-looping when the relay left its old namespace) | once silo runs: `sudo docker start silo-smtp-relay` |
 | Large upload fails after 60 s | Traefik v3 default entrypoint `readTimeout` 60 s | only matters for big restore-set uploads; upload from the host instead |
 
 ## After a host reboot
@@ -309,7 +335,7 @@ Only after a `homelab-security-review` of Silo, and after the OIDC step:
 | Compose, limits, Traefik routers | `stacks/silo/compose.yaml` |
 | Server settings pinned by environment (read-only in the UI) | `environment:` in the compose file (`SILO_*`) |
 | Secret template | `stacks/silo/.env.tpl` |
-| Mail relay sidecar, bridge cert refresh | `silo-smtp-relay` in the compose file; `stacks/silo/smtp-ca-refresh.sh` |
+| Mail relay sidecar, bridge cert pin + install | `silo-smtp-relay` in the compose file; `stacks/silo/smtp-ca.sha256`, `stacks/silo/smtp-ca-refresh.sh` |
 | DOCKER-USER rule (silo → bridge :25) | `hosts/kdk-dkr-dmz-01/kdk-docker-user.conf` |
 | Komodo stack + `pre_deploy` | `komodo/resources.toml` (`name = "silo"`) |
 | Image updates | Renovate: each `build-N` is a "major", one PR behind a Dependency Dashboard tick (builds can migrate the DB one way; Silo takes a before-upgrade backup first) |
