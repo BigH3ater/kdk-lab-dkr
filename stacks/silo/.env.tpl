@@ -6,3 +6,8 @@
 # Never rotate it casually: a new key cannot read what the old one encrypted.
 # The bundled PostgreSQL and Redis need no password (Unix socket / loopback only).
 SECRET_KEY="{{ op://kdk-cluster/silo-secret-key/password }}"
+# Proton Mail Bridge SMTP password for Silo's mail (same 1Password item and field as
+# Authelia's notifier in stacks/identity; it changes when the bridge is logged in
+# again: update the item, then redeploy identity AND silo). Username, host and port
+# are in compose.yaml.
+SILO_SMTP_PASSWORD="{{ op://kdk-cluster/proton-bridge-smtp/password }}"

@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [kdk-dns-adguard-home-admin]
-updated: 2026-12-06
+updated: 2026-12-13
 tags: [homelab/stack, tier/internal, status/live]
 ---
 
@@ -102,7 +102,7 @@ rebuilt after each recreate). Upstreams: `time.cloudflare.com`, `0/1.pool.ntp.or
 on 2026-11-30: `10.1.1.100`, `10.1.1.102`, `10.1.20.5`, `10.1.20.30`, `10.1.30.21/.22/.163`
 and one Tailscale address; the lab VMs still use timesyncd's public pools (see the host pages).
 
-`proton-bridge` is an in-lab Proton SMTP relay on `10.1.20.20:25`. **Authelia's notifier sends through it** (`smtp://10.1.20.20:25`, STARTTLS with `skip_verify`, sender `no-reply@kmkdp.com`; `stacks/identity/authelia/configuration.yml`, 2026-10-29) — this replaced the old direct `submission://smtp.protonmail.ch:587`, and Authelia's `disable_startup_check` is now `false`, so it checks the relay at boot and fails loudly if it is down. Alertmanager still notifies through Pushover, not mail. The relay needs a Proton account logged in; if its session log shows `Loading users count=0`, log one in with `sudo docker exec -it proton-bridge protonmail-bridge --cli` → `login`. Its self-updates land on a `tmpfs` (PR #143): the image's own bridge binary runs at every start, and newer bridge builds come only through Renovate.
+`proton-bridge` is an in-lab Proton SMTP relay on `10.1.20.20:25`. **Authelia's notifier sends through it** (`smtp://10.1.20.20:25`, STARTTLS with `skip_verify`, sender `no-reply@kmkdp.com`; `stacks/identity/authelia/configuration.yml`, 2026-10-29) — this replaced the old direct `submission://smtp.protonmail.ch:587`, and Authelia's `disable_startup_check` is now `false`, so it checks the relay at boot and fails loudly if it is down. **Silo sends through it too** (2026-12-13): `127.0.0.1:2525` → the `silo-smtp-relay` sidecar → `10.1.20.20:25`, STARTTLS verified against the bridge cert, which Silo's deploy fetches ([[silo]], Email). After a bridge re-login (new cert and new SMTP password): update `kdk-cluster/proton-bridge-smtp`, then Deploy `identity` **and** `silo`. Alertmanager still notifies through Pushover, not mail. The relay needs a Proton account logged in; if its session log shows `Loading users count=0`, log one in with `sudo docker exec -it proton-bridge protonmail-bridge --cli` → `login`. Its self-updates land on a `tmpfs` (PR #143): the image's own bridge binary runs at every start, and newer bridge builds come only through Renovate.
 
 ## Configuration
 

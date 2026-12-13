@@ -42,7 +42,15 @@
 # container stays down until it is started again once NFS is up (docs/services/silo.md,
 # "After a host reboot"). The Komodo pre_deploy (deploys only, not reboots) refuses
 # to run unless /mnt/appdata and the silo-scratch dataset are mounted, creates the
-# dirs and renders .env (SECRET_KEY).
+# dirs, renders .env (SECRET_KEY, SILO_SMTP_PASSWORD) and refreshes the Proton
+# Mail Bridge cert (smtp-ca-refresh.sh).
+#
+# Email: Silo -> 127.0.0.1:2525 -> silo-smtp-relay (busybox tcpsvd + nc, raw TCP,
+# shares silo's network namespace) -> Proton Mail Bridge 10.1.20.20:25 on kdk-dkr-01.
+# STARTTLS stays end-to-end between Silo and the bridge. Silo's TLS check has no
+# skip-verify or custom-CA setting, and the bridge's self-signed cert names only
+# IP 127.0.0.1, so Silo must dial exactly 127.0.0.1 and trust that cert through
+# SSL_CERT_DIR. docs/services/silo.md, "Email".
 name: silo
 
 # Compose hardening baseline (docs/reference/compose-baseline.md). Modelled on the
@@ -103,7 +111,11 @@ services:
     # Upstream: Silo drains, then Postgres does a fast shutdown. Docker's default
     # 10 s would SIGKILL the database mid-shutdown.
     stop_grace_period: 2m
-    env_file: [.env]           # SECRET_KEY (op-injected; losing it loses every encrypted setting)
+    # SECRET_KEY + SILO_SMTP_PASSWORD (op-injected; losing SECRET_KEY loses every
+    # encrypted setting), plus SMTP_CA_SHA from smtp-ca-refresh.sh: a new bridge cert
+    # changes .env, so the deploy recreates silo. Go reads its CA pool once per
+    # process, so a running Silo never sees a refreshed cert without a recreate.
+    env_file: [.env]
     environment:
       TZ: America/Chicago
       # Container listeners (fixed upstream; only the host side is ever remapped).
@@ -135,10 +147,28 @@ services:
       # Per-process scan/match parallelism (upstream default 8 each); see cpus above.
       SILO_SCANNER_WORKERS: "2"
       SILO_MATCHER_WORKERS: "2"
+      # Email (header). EnvScopeStored: shown locked in Admin > Email. The host must be
+      # exactly 127.0.0.1: "localhost" fails the cert's IP-only SAN.
+      SILO_SMTP_ENABLED: "true"
+      SILO_SMTP_HOST: "127.0.0.1"
+      SILO_SMTP_PORT: "2525"
+      SILO_SMTP_SECURITY: "starttls"
+      SILO_SMTP_USER: "kdk.lab@pm.me"       # the Proton account, not a secret (as in alertmanager.yml)
+      SILO_SMTP_FROM_ADDRESS: "no-reply@kmkdp.com"
+      SILO_SMTP_FROM_NAME: "Silo"
+      # Trust the bridge cert IN ADDITION to the public CAs (TMDB etc.). Go 1.27
+      # (crypto/x509/root.go) always loads /etc/ssl/certs/ca-certificates.crt unless
+      # SSL_CERT_FILE is set, then every file in each SSL_CERT_DIR entry. Listing
+      # /etc/ssl/certs first keeps the default dir for Go and for OpenSSL users in
+      # the container (curl, ffmpeg), for which SSL_CERT_DIR replaces the default.
+      SSL_CERT_DIR: "/etc/ssl/certs:/etc/kdk/smtp-ca"
     devices:
       - /dev/dri:/dev/dri      # Arc A380, shared with Jellyfin and Immich; renderD128 is gid 991
     volumes:
       - /opt/kdk-lab/silo/config:/config
+      # The bridge cert, written by smtp-ca-refresh.sh. A directory, not a file: the
+      # script replaces the file with mv, which a single-file bind would not follow.
+      - /opt/kdk-lab/silo/smtp-ca:/etc/kdk/smtp-ca:ro
       # NFS sources: long syntax with create_host_path: false (see the header).
       - type: bind
         source: /mnt/appdata/silo/artwork
@@ -205,6 +235,56 @@ services:
       #   4. Loki alert rules (admin path / login failures from the tunnel);
       #   5. re-check SILO_TRUSTED_PROXIES (10.211.2.3/32: the tunnel entrypoint
       #      does not append, so Silo sees the visitor IP). Checklist: docs/services/silo.md.
+
+  # Plain TCP forwarder for Silo's mail: 127.0.0.1:2525 -> 10.1.20.20:25. It joins
+  # silo's network namespace, so Silo reaches it on loopback, it leaves with silo's
+  # IPs, and the DOCKER-USER rule `allow_ctr silo 10.1.20.20 tcp 25` covers it. It
+  # never terminates TLS. Silo does not depend on it: with the relay down, only
+  # mail sends fail.
+  # Lifecycle: a compose recreate of silo stops and recreates the relay (implicit
+  # dependency of network_mode: service:). A plain restart of silo (crash, OOM,
+  # `docker restart silo`) gives silo a new namespace and leaves the relay in the
+  # old one, which only has loopback; the loop below then sees no routes and exits 0
+  # (no docker-event-watch page), and `restart: unless-stopped` starts it again in
+  # silo's current namespace. After a host reboot it can only start once silo runs
+  # (docs/services/silo.md, "After a host reboot").
+  silo-smtp-relay:
+    <<: *hardened
+    image: busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+    container_name: silo-smtp-relay
+    network_mode: "service:silo"
+    depends_on:
+      silo: { condition: service_started, restart: true }
+    user: "65534:65534"            # nobody; 2525 is not a privileged port
+    read_only: true
+    init: true                     # docker-init forwards SIGTERM to the shell (exit 143, no 10 s wait)
+    pids_limit: 32                 # sh + tcpsvd + one nc per connection (-c 4)
+    mem_limit: 32m
+    cpus: 0.25
+    # tcpsvd: listen on loopback only, at most 4 connections, log each one (-v), no
+    # per-connection environment or DNS lookups (-E). nc -w 10 bounds the connect
+    # to the bridge (it is not an idle timeout).
+    command:
+      - sh
+      - -c
+      - |
+        tcpsvd -v -E -c 4 127.0.0.1 2525 nc -w 10 10.1.20.20 25 &
+        while sleep 30; do
+          if [ "$$(wc -l < /proc/net/route)" -le 1 ]; then
+            echo "silo-smtp-relay: silo's network namespace is gone (silo restarted); exiting so Docker starts me in the new one"
+            exit 0
+          fi
+          kill -0 $$! 2>/dev/null || { echo "silo-smtp-relay: tcpsvd died"; exit 1; }
+        done
+    healthcheck:
+      # Local only, so a bridge outage or the firewall timer lag does not page:
+      # a LISTEN socket on 127.0.0.1:2525 (0100007F:09DD, state 0A) and a routing
+      # table (the namespace still has silo's interfaces).
+      test: ["CMD-SHELL", "grep -q '0100007F:09DD 00000000:0000 0A' /proc/net/tcp && [ $$(wc -l < /proc/net/route) -gt 1 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 networks:
   proxy-dmz:

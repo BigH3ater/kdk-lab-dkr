@@ -5,8 +5,8 @@ stack: silo
 tier: dmz
 status: new
 storage: yes
-secrets: [silo-secret-key]
-updated: 2026-12-12
+secrets: [silo-secret-key, proton-bridge-smtp]
+updated: 2026-12-13
 tags: [homelab/service, tier/dmz, status/new, media]
 ---
 
@@ -18,7 +18,7 @@ Apple TV (Neptune, through the Jellyfin-compatible API) and for Silo's own apps?
 Jellyfin is not changed and keeps running beside it. Nothing is public. Authelia
 OIDC sign-in is a separate follow-up change.
 
-**Related:** [[kdk-dkr-dmz-01]] · [[jellyfin]] · [[dmz-proxy]] · [[identity]] · [[backups]]
+**Related:** [[kdk-dkr-dmz-01]] · [[jellyfin]] · [[dmz-proxy]] · [[identity]] · [[apps]] · [[backups]]
 
 ## At a glance
 
@@ -32,13 +32,15 @@ OIDC sign-in is a separate follow-up change.
 | Auth | Silo's own accounts; public sign-up and invite codes off (users by admin create or personal invitation). No Authelia ForwardAuth (it would break the native and Jellyfin apps) |
 | GPU | `/dev/dri` (Arc A380, shared with Jellyfin and Immich); the image adds the `silo` user to the render group (gid 991) itself |
 | Limits | `mem_limit: 4g`, `cpus: 2`, `cpu_shares: 512` (half weight), `pids_limit: 1024`, 2 scanner + 2 matcher workers (reasoning in the compose file) |
-| Secret | `kdk-cluster/silo-secret-key` (field `password`) → `SECRET_KEY` |
+| Secrets | `kdk-cluster/silo-secret-key` (field `password`) → `SECRET_KEY`; `kdk-cluster/proton-bridge-smtp` (field `password`) → `SILO_SMTP_PASSWORD` |
+| Email | via the Proton Mail Bridge on [[kdk-dkr-01]], through the `silo-smtp-relay` sidecar (see [Email](#email)) |
 | Blast radius | Silo and its bundled DB. Shared with the rest of dmz-01: CPU (capped at 2, low weight), the A380 (Jellyfin and Immich transcode on it too) and NFS read load on the media share during scans. Jellyfin is a separate stack |
 
 ### Data paths
 
 | Host path | In the container | Holds | Backup |
 |---|---|---|---|
+| `/opt/kdk-lab/silo/smtp-ca` (local disk, `root:root 0755`) | `/etc/kdk/smtp-ca` (`:ro`) | `proton-bridge.pem`, the bridge's self-signed cert, rewritten on every deploy | none (fetched again on deploy) |
 | `/opt/kdk-lab/silo/config` (local disk, `root:root 0755`, reset by the image's init on every start) | `/config` | `postgres/` (live cluster, uid 999), `redis/` (uid 998), `silo/` (settings, plugins, compat state, uid 1000) | `silo/` rides the `backup-dmz` rsync; `postgres/` and `redis/` are excluded (torn if copied live) |
 | `/mnt/appdata/silo/artwork` (NFS) | `/config/silo/artwork` | Silo's blob store: artwork, trickplay, avatars, and its **own nightly backups** (`backups/<server-id>/`, pg_dump + restore set, 04:00, 7 kept) | appdata snapshots |
 | `/mnt/appdata/silo-scratch/transcode` (own dataset `tankz3/appdata/silo-scratch`, own NFS share, no snapshots) | `/tmp/silo-transcode` | transcode segments (~900 s of output per stream: 600 s behind the playhead + 300 s ahead; ~9 GB for one 4K remux) | none (scratch) |
@@ -46,8 +48,8 @@ OIDC sign-in is a separate follow-up change.
 | `/mnt/media/movies`, `/mnt/media/tv` (NFS, read-only) | same paths, `:ro` | the media | tankz3 snapshots |
 
 On a **Komodo deploy**, the `pre_deploy` refuses to run unless `/mnt/appdata` and
-`/mnt/appdata/silo-scratch` are mounted, then creates these directories and renders
-`.env`. That guard does not run on a host reboot: there, every NFS bind in the
+`/mnt/appdata/silo-scratch` are mounted, then creates these directories, renders
+`.env` and refreshes the bridge cert (see [Email](#email)). That guard does not run on a host reboot: there, every NFS bind in the
 compose file has `create_host_path: false`, so a start before NFS is up fails
 instead of writing to the root disk (see [After a host reboot](#after-a-host-reboot)).
 
@@ -167,6 +169,56 @@ Backups: **Admin > Backups → Back up now**, then check that a folder with
 ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -name manifest.json'
 ```
 
+## Email
+
+Silo sends invitations, password resets and notifications through the in-lab Proton
+Mail Bridge ([[apps]], `10.1.20.20:25`), the relay Authelia uses.
+
+```text
+Silo --STARTTLS--> 127.0.0.1:2525 = silo-smtp-relay (busybox tcpsvd + nc, raw TCP)
+     --> 10.1.20.20:25 proton-bridge on kdk-dkr-01
+```
+
+- **Why a sidecar.** Silo checks the server cert and has no skip-verify or custom-CA
+  setting. The bridge cert is self-signed, and its only name is `IP:127.0.0.1`. So
+  Silo must dial `127.0.0.1` exactly (`localhost` fails the name check). The
+  `silo-smtp-relay` container shares silo's network namespace, listens on
+  `127.0.0.1:2525` and passes bytes on to the bridge. TLS runs end to end between
+  Silo and the bridge; the relay never sees plaintext.
+- **Settings** are in `environment:` (`SILO_SMTP_*`, locked in **Admin > Email**).
+  User `kdk.lab@pm.me`, sender `no-reply@kmkdp.com` / `Silo`, password from
+  `kdk-cluster/proton-bridge-smtp` via `.env`.
+- **Trusting the cert.** `SSL_CERT_DIR=/etc/ssl/certs:/etc/kdk/smtp-ca`. Go still
+  loads the system bundle `/etc/ssl/certs/ca-certificates.crt`, then every file in
+  both directories, so public CAs (TMDB and the other metadata providers) still work.
+  Do not use `SSL_CERT_FILE`: it replaces the bundle.
+- **Cert refresh.** `stacks/silo/smtp-ca-refresh.sh` (pre_deploy, after `op inject`)
+  reads the cert the bridge presents with `openssl s_client -starttls smtp` from the
+  host and writes `/opt/kdk-lab/silo/smtp-ca/proton-bridge.pem`. It trusts whatever
+  the bridge shows at deploy time (the same assurance as Authelia's `skip_verify`).
+  If the fetch fails it keeps the old file and warns; with no old file the deploy
+  fails. It also writes `SMTP_CA_SHA` into `.env`, so a new cert recreates silo: Go
+  reads its CA pool once per process.
+- **Bridge re-login.** A re-login regenerates both the cert and the SMTP password.
+  Update the 1Password item, then **Deploy** `identity` and `silo`.
+- **Firewall.** `allow_ctr silo 10.1.20.20 tcp 25` in
+  `hosts/kdk-dkr-dmz-01/kdk-docker-user.conf` (the relay leaves with silo's IPs) and
+  UniFi rule 3b in [[network]]. The DOCKER-USER rule follows silo's IPs on the
+  5-minute `kdk-docker-user.timer`, so a send in the first minutes after a recreate
+  can time out. Send it again after 5 minutes.
+- **Relay lifecycle.** A compose recreate of silo recreates the relay. A plain
+  restart of silo (crash, OOM, `docker restart silo`) leaves the relay in the old,
+  empty namespace. The relay notices within 30 s, exits 0 and Docker starts it again
+  in silo's new namespace.
+
+Test: **Admin > Email → Send test email** to your own address, then:
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -iE "x509|tls|smtp|mail" | tail'
+ssh kdkadmin@192.168.191.20 'sudo docker logs silo-smtp-relay 2>&1 | tail -5'   # tcpsvd: start/end per connection
+ssh kdkadmin@192.168.191.20 'sudo openssl x509 -noout -subject -enddate -in /opt/kdk-lab/silo/smtp-ca/proton-bridge.pem'
+```
+
 ## Troubleshooting
 
 | Problem | Cause | Fix |
@@ -180,6 +232,14 @@ ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -name m
 | Exit 137 | OOM at the 4g limit (scan + transcode, or the Jellyfin Web installer) | check host memory (`free -g`), then raise `mem_limit` |
 | Insights shows **SW** | no render device access | `sudo docker exec silo ls -ln /dev/dri`; log line about `dev991`; check `/dev/dri` is in the compose |
 | Jellyfin app cannot find the server | wrong address | use `https://silo-jf.kmkdp.com`, not `silo.kmkdp.com` |
+| Mail: `x509: certificate signed by unknown authority` | the bridge was logged in again (new cert) and silo was not redeployed | **Deploy** `silo` (refetches the cert and recreates silo) |
+| Mail: `x509: certificate is not valid for any names` / `... wanted to match localhost` | `SILO_SMTP_HOST` is not exactly `127.0.0.1` | fix it in the compose file |
+| Mail: `connection refused` on `127.0.0.1:2525` | `silo-smtp-relay` is not running | `sudo docker ps -a --filter name=silo-smtp-relay`; start it after silo (see [After a host reboot](#after-a-host-reboot)) |
+| Mail: timeout, `tcpsvd: start` in the relay log, no reply | DOCKER-USER has no rule for silo's current IPs yet (5-min timer after a recreate), or the bridge is down | wait 5 min; `sudo iptables -S DOCKER-USER \| grep 'dport 25'`; check proton-bridge ([[apps]]) |
+| Mail: `535` / authentication failed | bridge password changed (re-login) | update `kdk-cluster/proton-bridge-smtp`, Deploy `silo` and `identity` |
+| Mail: `unknown authority`, `/opt/kdk-lab/silo/smtp-ca/` empty, no `smtp-ca:` line in the deploy log | the deploy ran with a `pre_deploy` from before `smtp-ca-refresh.sh` (the sync had not stored the new command yet) | check the stored `pre_deploy` ends in `sh smtp-ca-refresh.sh` (run the sync), then Deploy `silo` again |
+| Deploy fails at `smtp-ca: could not read the cert ... no previous one` | proton-bridge down at the first deploy | fix the bridge ([[apps]]), Deploy again |
+| `silo-smtp-relay` `Exited`/`Created`, `cannot join network of a non-running container` | silo was not running when Docker started the relay (host reboot) | start silo first, then the relay |
 | Large upload fails after 60 s | Traefik v3 default entrypoint `readTimeout` 60 s | only matters for big restore-set uploads; upload from the host instead |
 
 ## After a host reboot
@@ -190,8 +250,11 @@ use `create_host_path: false`) and Docker does not retry it. Nothing is written 
 root disk. Once NFS is up:
 
 ```bash
-ssh kdkadmin@192.168.191.20 'findmnt -M /mnt/appdata >/dev/null && findmnt -M /mnt/media >/dev/null && ls /mnt/appdata/silo-scratch/ >/dev/null && findmnt -M /mnt/appdata/silo-scratch >/dev/null && sudo docker start silo'
+ssh kdkadmin@192.168.191.20 'findmnt -M /mnt/appdata >/dev/null && findmnt -M /mnt/media >/dev/null && ls /mnt/appdata/silo-scratch/ >/dev/null && findmnt -M /mnt/appdata/silo-scratch >/dev/null && sudo docker start silo && sudo docker start silo-smtp-relay'
 ```
+
+`silo-smtp-relay` joins silo's network namespace, so it can only start after silo; if
+silo failed at boot, the relay failed too.
 
 or **Deploy** the stack in Komodo (the `pre_deploy` checks the mounts first). A
 `docker.service` drop-in with `RequiresMountsFor=` for every NFS user on the host is a
@@ -199,7 +262,7 @@ separate follow-up.
 
 A start that fails at boot raises **no alert**: there is no container `die` event for
 docker-event-watch and no blackbox probe for Silo. After any dmz-01 reboot, check
-`sudo docker ps -a --filter name=silo` by hand.
+`sudo docker ps -a --filter name=silo` by hand (lists `silo` and `silo-smtp-relay`).
 
 ## Rollback
 
@@ -246,10 +309,16 @@ Only after a `homelab-security-review` of Silo, and after the OIDC step:
 | Compose, limits, Traefik routers | `stacks/silo/compose.yaml` |
 | Server settings pinned by environment (read-only in the UI) | `environment:` in the compose file (`SILO_*`) |
 | Secret template | `stacks/silo/.env.tpl` |
+| Mail relay sidecar, bridge cert refresh | `silo-smtp-relay` in the compose file; `stacks/silo/smtp-ca-refresh.sh` |
+| DOCKER-USER rule (silo → bridge :25) | `hosts/kdk-dkr-dmz-01/kdk-docker-user.conf` |
 | Komodo stack + `pre_deploy` | `komodo/resources.toml` (`name = "silo"`) |
 | Image updates | Renovate: each `build-N` is a "major", one PR behind a Dependency Dashboard tick (builds can migrate the DB one way; Silo takes a before-upgrade backup first) |
 
 ## Secret Rotation
+
+`SILO_SMTP_PASSWORD` is the bridge-generated `proton-bridge-smtp` password, shared with
+Authelia ([[identity]] has the rotation row). After a bridge re-login: update the
+item, then Deploy `identity` and `silo`.
 
 `SECRET_KEY` is not a routine rotation: Silo encrypts server-owned secrets with a key
 derived from it, and a new key cannot read them. Keep the 1Password item as the only
