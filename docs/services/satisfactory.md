@@ -31,6 +31,7 @@ forward so friends outside the house can join. Players add it in the in-game
 | WAN forward | UniFi: udp+tcp `7777`, tcp `8888` → `192.168.191.20` (network checklist row 7) |
 | Saves | `/opt/kdk-lab/satisfactory/saved/server/`: in the nightly `backup-dmz` copy, so saves go offsite |
 | Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~2 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk). The appdata snapshots keep the blocks each game patch replaces; if that grows, give it a child dataset with no snapshots |
+| Players and limits | up to 8 players (`MAXPLAYERS`, since 2026-12-16); container capped at 12 GiB and 4 CPUs. Measured 2026-12-16 with one player: 2.6 GiB, 1.5 cores average, tick rate 29.9 of 30 |
 | Passwords | `kdk-cluster/satisfactory-admin` (admin), `kdk-cluster/satisfactory-join` (players); rendered into `.env` so the image claims the server itself on first start |
 | Updates | every container start runs steamcmd, so a restart updates the game. With mods installed, check SML first (see [Mods](#mods)) |
 | Mods | SML 3.12.1 + InfiniteNudge 3.1.0 in `FactoryGame/Mods/` on the game-files share, installed by hand 2026-12-16. Players need SML to join, and InfiniteNudge to use it (Satisfactory Mod Manager) |

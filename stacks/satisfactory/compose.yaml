@@ -43,12 +43,16 @@ services:
     stop_grace_period: 60s       # let the game shut down before SIGKILL
     # UE5 server: threads count against pids; steamcmd adds a few more.
     pids_limit: 1024
-    # Official guidance is 8-16 GB. dmz-01 has 31 GiB (since 2026-12-12; was 23.5) shared
-    # with Jellyfin, Immich and identity (~6.3 GiB in use 2026-12-11); 10g keeps ~15 GiB
-    # headroom (caps add up to ~41 GiB, so still overcommitted). Raise it only
-    # after checking the host if a late-game save gets OOM-killed (exit 137).
-    mem_limit: 10g
-    cpus: 4                      # half of dmz-01's 8 vCPU; Jellyfin transcodes on the A380
+    # Official guidance is 8-16 GB. dmz-01 has 31 GiB shared with Jellyfin, Immich and
+    # identity (running caps add up to ~48 GiB with this one, so overcommitted).
+    # Measured 2026-12-16 (tier-8 save, 1 player, 1.5 h): working set 2.6 GiB, CPU 1.5
+    # cores average and 2.1 peak, 107 of 68,795 CFS periods throttled, tick rate 29.9/30.
+    # 12g (was 10g) leaves room for 8 players loading different parts of the map; raise
+    # it again only after checking the host if the save gets OOM-killed (exit 137).
+    mem_limit: 12g
+    # Half of dmz-01's 8 vCPU; Jellyfin transcodes on the A380. The game thread is
+    # single-threaded, so a higher cap would not raise the tick rate.
+    cpus: 4
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
@@ -58,7 +62,7 @@ services:
       SERVERNAME: "kdk-lab"
       PUID: "1000"
       PGID: "1000"
-      MAXPLAYERS: "4"
+      MAXPLAYERS: "8"            # 2026-12-16 (was 4); changing it needs a container recreate
       STEAMBETA: "false"         # "true" only if the restored save came from Experimental
     volumes:
       - /opt/kdk-lab/satisfactory:/config
