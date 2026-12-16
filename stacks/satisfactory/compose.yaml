@@ -44,9 +44,10 @@ services:
     # UE5 server: threads count against pids; steamcmd adds a few more.
     pids_limit: 1024
     # Official guidance is 8-16 GB. dmz-01 has 31 GiB shared with Jellyfin, Immich and
-    # identity (running caps add up to ~48 GiB with this one, so overcommitted).
-    # Measured 2026-12-16 (tier-8 save, 1 player, 1.5 h): working set 2.6 GiB, CPU 1.5
-    # cores average and 2.1 peak, 107 of 68,795 CFS periods throttled, tick rate 29.9/30.
+    # identity (running caps add up to at least ~48 GiB with this one; six containers
+    # have no cap), so overcommitted. Measured 2026-12-16 (tier-8 save, 1 player, 1.5 h):
+    # working set 2.6 GiB steady, 3.6 GiB peak while loading the save; CPU ~1.3 cores
+    # average, 2.1 peak; 107 of 68,795 CFS periods throttled; tick rate 29.9/30.
     # 12g (was 10g) leaves room for 8 players loading different parts of the map; raise
     # it again only after checking the host if the save gets OOM-killed (exit 137).
     mem_limit: 12g
