@@ -14,8 +14,9 @@ tags: [homelab/service, tier/dmz, status/new, games]
 
 A Satisfactory game server on the DMZ host, public through a UniFi WAN port
 forward so friends outside the house can join. Players add it in the in-game
-**Server Manager** by address. It has no web UI, no Traefik route and no
-`*.kmkdp.com` name. Game traffic is UDP, so the Cloudflare tunnel cannot carry it.
+**Server Manager** as `satisfactory.kmkdp.com`. It has no web UI and no Traefik
+route: the name points straight at the game ports. Game traffic is UDP, so the
+Cloudflare tunnel cannot carry it.
 
 **Related:** [[kdk-dkr-dmz-01]] · [[backups]] · [[network]]
 
@@ -23,8 +24,8 @@ forward so friends outside the house can join. Players add it in the in-game
 
 | Field | Value |
 |---|---|
-| Connect (LAN) | Server Manager → Add Server → `192.168.191.20`, port `7777` |
-| Connect (internet) | the home public address, port `7777` (never written in this repo) |
+| Connect | Server Manager → Add Server → `satisfactory.kmkdp.com`, port `7777` (LAN, tailnet and internet; `192.168.191.20` also works on the LAN) |
+| DNS | lab AdGuard: `satisfactory.kmkdp.com` → `192.168.191.20` (dns-reconcile `EXTRA`, beats the `*.kmkdp.com` wildcard). Public Cloudflare: an A record to the home public address, **DNS only (grey cloud)**, never proxied: the proxy cannot carry UDP. The record publishes the home address, which no other name does, and must follow it if the ISP changes it (value never written in this repo) |
 | Host | [[kdk-dkr-dmz-01]] |
 | Stack | `stacks/satisfactory`, image `robtme/satisfactory-server` (pinned, Renovate) |
 | Ports | `7777/udp` game, `7777/tcp` HTTPS API, `8888/tcp` messaging, on `192.168.191.20` only |

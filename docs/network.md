@@ -75,7 +75,7 @@ Clients join with `tailscale up --accept-routes` (DNS accepted by default). The 
 **not** masquerade (`--snat-subnet-routes=false`, 2026-10-26): lab hosts see the client's
 tailnet address (100.64.0.0/10) and reply via the UniFi static route `100.64.0.0/10 → 10.1.20.20`.
 That route is load-bearing — if it disappears, remote access dies while the router looks healthy. Only
-the Cloudflare tunnel hostname (`sso.kmkdp.com`) has a public DNS record (`jellyfin.kmkdp.com` was taken off the tunnel 2026-10-31; remote Jellyfin is Tailscale-only);
+the Cloudflare tunnel hostname (`sso.kmkdp.com`) has a public DNS record (`jellyfin.kmkdp.com` was taken off the tunnel 2026-10-31; remote Jellyfin is Tailscale-only); `satisfactory.kmkdp.com` (2026-12-16) is a DNS-only A record to the home address for the game's WAN port forward, not the tunnel;
 every other `*.kmkdp.com` name resolves only through lab DNS, i.e. only on the LAN or the tailnet.
 
 ### Public path (Cloudflare tunnel, since 2026-10-28)
@@ -153,6 +153,7 @@ auto-reconciliation.
 |---|---|---|
 | `*.kmkdp.com` | 10.1.20.20 | everything on internal Traefik (kdk-dkr-01) |
 | sso, seerr, jellyfin, immich, users, recipes, audiobookshelf, libreseerr .kmkdp.com | 192.168.191.20 | DMZ Traefik (kdk-dkr-dmz-01) |
+| satisfactory.kmkdp.com | 192.168.191.20 | Satisfactory game ports on kdk-dkr-dmz-01, not Traefik (dns-reconcile `EXTRA`) |
 | homeassistant, zigbee, nodered, scrypted .kmkdp.com | 10.1.30.21 | Pi Traefik (kdk-dkr-02; proxies scrypted across to dkr-03). homebridge.kmkdp.com retired 2026-10-28 — dns-reconcile deletes it (`RETIRED`), so it falls through to the wildcard |
 | ollama, kdk-tdarr-gpu-01 .kmkdp.com | 10.1.30.218 | GPU workstation |
 | reMarkable cloud domains (my/ping/tectonic/…, appspot hosts) + OTA/telemetry | 0.0.0.0 (blackhole) | keep the tablet cloud-free (rmfakecloud retired 2026-10-31) |

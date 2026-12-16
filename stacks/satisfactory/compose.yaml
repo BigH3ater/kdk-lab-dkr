@@ -1,8 +1,9 @@
 # satisfactory: Satisfactory dedicated game server (Steam app 1690800) on kdk-dkr-dmz-01.
 # Public by a UniFi WAN port forward (udp+tcp 7777, tcp 8888 -> 192.168.191.20; game
-# traffic is UDP, so Cloudflare's tunnel cannot carry it). LAN players add
-# 192.168.191.20 port 7777 in the in-game Server Manager. No Traefik, no *.kmkdp.com
-# name. The image claims the server itself on first start from SERVERADMINPASSWORD /
+# traffic is UDP, so Cloudflare's tunnel cannot carry it). Players add
+# satisfactory.kmkdp.com port 7777 in the in-game Server Manager: lab DNS answers
+# 192.168.191.20 (dns-reconcile EXTRA), public DNS is a DNS-only record. No Traefik.
+# The image claims the server itself on first start from SERVERADMINPASSWORD /
 # SERVERPASSWORD (.env, op-injected from kdk-cluster satisfactory-admin and
 # satisfactory-join), so a fresh install is never unclaimed behind the forward.
 # DMZ containment: DOCKER-USER (enforce) + the storage fence drop new connections this
