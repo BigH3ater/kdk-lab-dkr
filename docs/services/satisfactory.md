@@ -6,7 +6,7 @@ tier: dmz
 status: new
 storage: yes
 secrets: [satisfactory-admin, satisfactory-join]
-updated: 2026-12-12
+updated: 2026-12-16
 tags: [homelab/service, tier/dmz, status/new, games]
 ---
 
@@ -32,7 +32,8 @@ forward so friends outside the house can join. Players add it in the in-game
 | Saves | `/opt/kdk-lab/satisfactory/saved/server/`: in the nightly `backup-dmz` copy, so saves go offsite |
 | Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~2 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk). The appdata snapshots keep the blocks each game patch replaces; if that grows, give it a child dataset with no snapshots |
 | Passwords | `kdk-cluster/satisfactory-admin` (admin), `kdk-cluster/satisfactory-join` (players); rendered into `.env` so the image claims the server itself on first start |
-| Updates | every container start runs steamcmd, so a restart updates the game |
+| Updates | every container start runs steamcmd, so a restart updates the game. With mods installed, check SML first (see [Mods](#mods)) |
+| Mods | SML 3.12.1 + InfiniteNudge 3.1.0 in `FactoryGame/Mods/` on the game-files share, installed by hand 2026-12-16. Every player needs the same mods (Satisfactory Mod Manager) |
 | Containment | runs as uid 1000, no capabilities; DOCKER-USER and the storage fence drop new connections it opens toward private networks and the DMZ segment. It can still reach the internet and this host's own published ports (Traefik 443, LDAPS 6360) |
 | Blast radius | the game; it shares dmz-01's kernel with identity, Jellyfin and the tunnel, which is why it runs with no privileges |
 
@@ -103,8 +104,51 @@ it carries that server's admin password and claim, which would no longer match t
 1Password items.
 
 A save from the **Experimental** branch needs `STEAMBETA: "true"` in the compose
-file. A **modded** save needs the same mods on the server
-([modding docs](https://docs.ficsit.app/satisfactory-modding/latest/ForUsers/DedicatedServerSetup.html)).
+file. A **modded** save needs the same mods on the server (see [Mods](#mods)).
+
+## Mods
+
+Installed by hand on 2026-12-16, not by the deploy. They live with the game files on
+the appdata share, which is not in backup-dmz: if that folder is ever wiped, steamcmd
+re-downloads the game but not the mods, so reinstall them from this table.
+
+| Mod | Version | LinuxServer zip sha256 | Folder |
+|---|---|---|---|
+| [SML](https://ficsit.app/mod/SML) (mod loader) | 3.12.1 | `57dafd3997c969cb073f09f3b0248dfa9c392b09c1a65b09221680d1093e3cdc` | `FactoryGame/Mods/SML/` |
+| [InfiniteNudge](https://ficsit.app/mod/InfiniteNudge) | 3.1.0 | `e00d0a4e8a8753764582dd5cb70f3a82fb3dfbc2e2cfe09a168405a119bbcc41` | `FactoryGame/Mods/InfiniteNudge/` |
+
+The full path is `/mnt/appdata/satisfactory-gamefiles/FactoryGame/Mods/`. SML is
+marked "required on remote", so **every player needs SML and the same mods** in their
+own game (Satisfactory Mod Manager). steamcmd's `validate` on each start leaves
+`Mods/` alone (checked 2026-12-16).
+
+**Add or update a mod.** Make a save and have everyone leave first.
+
+1. On ficsit.app, find the version that supports the server's game build. Download
+   its **LinuxServer** zip and compare its sha256 with the one ficsit.app lists.
+2. The zip holds the mod's files without a top folder. Unzip it into a folder named
+   after the mod reference, copy that to `FactoryGame/Mods/`, and set the owner to
+   `1000:1000`.
+3. Run `sudo docker restart satisfactory`, then check the log:
+   `sudo docker logs --since 10m satisfactory 2>&1 | grep -a LogSatisfactoryModLoader`.
+   It shows `Version check passed successfully! Game Changelist: <build>`, then
+   `List of loaded mods:` with each mod and its version.
+4. Update this table in the same PR as anything else you change.
+
+**Before a game-patch restart.** Check on ficsit.app that SML supports the new game
+build. A restart pulls the patch whether or not the mods support it, and an old SML
+on a new game can stop the server starting. If SML is not ready, wait, or disable
+the mods for a while.
+
+**Disable or remove.** Rename the folder and restart:
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo mv /mnt/appdata/satisfactory-gamefiles/FactoryGame/Mods \
+  /mnt/appdata/satisfactory-gamefiles/FactoryGame/Mods.disabled && sudo docker restart satisfactory'
+```
+
+A world saved with a mod that adds buildings will not load without that mod.
+InfiniteNudge adds none: it only changes how pieces are placed.
 
 ## Verify
 
@@ -134,6 +178,8 @@ curl -k -s -X POST https://192.168.191.20:7777/api/v1 -H 'Content-Type: applicat
 | Save will not load, version error | save is from a newer or Experimental build | `STEAMBETA: "true"`, or wait for the stable update |
 | Bad save loaded | — | each start copies `saved/server` to `/opt/kdk-lab/satisfactory/backups/<date>/` (10 kept); the game keeps 5 rotating autosaves |
 | Server must go private again | — | delete the three UniFi forwards; the stack keeps running for the LAN |
-| Players get "version mismatch" after a game patch | the server updates only on container start | `sudo docker restart satisfactory` (steamcmd updates, then the game starts) |
+| Players get "version mismatch" after a game patch | the server updates only on container start | check SML supports the new build ([Mods](#mods)), then `sudo docker restart satisfactory` (steamcmd updates, then the game starts) |
+| A player without mods cannot join | SML on the server is required on both sides | the player installs Satisfactory Mod Manager with the mods in the [Mods](#mods) table |
+| Server will not start after a patch; log has `LogSatisfactoryModLoader` errors and no `Version check passed` | SML does not support the new game build | disable the mods ([Mods](#mods)), restart, and wait for an SML update |
 | Deploy fails at `pre_deploy: /mnt/appdata is not mounted` | appdata NFS down; the guard stops steamcmd filling the root disk | `findmnt /mnt/appdata`; see [[kdk-dkr-dmz-01]] storage map |
 | Pushover "kdk container down: kdk-dkr-dmz-01" / "satisfactory exited (code 130) on … and did not restart within 90s" | a clean SIGINT stop (exit 130) that stayed down; a recreate does not page | if the server should be up: `sudo docker logs --tail 50 satisfactory`, then start it. A page without "did not restart" is a crash |
