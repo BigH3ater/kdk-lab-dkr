@@ -118,6 +118,11 @@ EXTRA = {
     # the raw LB IP, but the name is published for humans / curl smoke tests.
     "kdk-dee-02.kmkdp.com": "10.1.1.131",
     "dee-lb.kmkdp.com":     "10.1.20.20",
+    # Satisfactory game server (kdk-dkr-dmz-01, ports published on 192.168.191.20).
+    # Not a Traefik route, so the Host() scan never sees it; without this the name
+    # rides the wildcard to 10.1.20.20 and LAN/tailnet players get no game. Off-LAN
+    # players use the public DNS-only record (the WAN port forward, not the tunnel).
+    "satisfactory.kmkdp.com": "192.168.191.20",
 }
 
 
