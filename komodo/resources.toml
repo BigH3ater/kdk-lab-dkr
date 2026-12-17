@@ -2425,5 +2425,10 @@ compose_cmd_wrapper_include = ["config"]
 server = "kdk-dkr-dmz-01"
 repo = "BigH3ater/kdk-lab-dkr"
 run_directory = "stacks/silo"
-pre_deploy.command = "sh -c 'ls /mnt/appdata/silo-scratch/ >/dev/null 2>&1; for m in /mnt/appdata /mnt/appdata/silo-scratch; do findmnt -rn -M $m >/dev/null || { echo \"pre_deploy: $m is not mounted; see docs/services/silo.md\" >&2; exit 1; }; done; install -d -o root -g root -m 755 /opt/kdk-lab/silo /opt/kdk-lab/silo/config && install -d -o 1000 -g 1000 -m 755 /mnt/appdata/silo /mnt/appdata/silo/artwork /mnt/appdata/silo-scratch/transcode /mnt/appdata/silo-scratch/download-artifacts && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
+pre_deploy.command = "sh -c 'ls /mnt/appdata/silo-scratch/ >/dev/null 2>&1; for m in /mnt/appdata /mnt/appdata/silo-scratch; do findmnt -rn -M $m >/dev/null || { echo \"pre_deploy: $m is not mounted; see docs/services/silo.md\" >&2; exit 1; }; done; install -d -o root -g root -m 755 /opt/kdk-lab/silo /opt/kdk-lab/silo/config && install -d -o 1000 -g 1000 -m 755 /mnt/appdata/silo /mnt/appdata/silo/artwork /mnt/appdata/silo-scratch/transcode /mnt/appdata/silo-scratch/download-artifacts && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env && sh smtp-ca-refresh.sh'"   # smtp-ca-refresh.sh AFTER op inject: it appends SMTP_CA_SHA to .env
+# post_deploy: re-run the DOCKER-USER policy now, so `allow_ctr silo 10.1.20.20 tcp 25` follows silo's new IPs
+# after a recreate instead of up to 5 min later (kdk-docker-user.timer stays the backstop). The containers
+# are already up, so a failure rolls nothing back; it fails the deploy on purpose so a broken host
+# firewall unit shows up red in Komodo instead of only as silent mail timeouts.
+post_deploy.command = "sh -c 'systemctl start kdk-docker-user.service || { echo \"post_deploy: kdk-docker-user.service failed; silo is up but may have no DOCKER-USER rule to 10.1.20.20:25 (journalctl -u kdk-docker-user.service)\" >&2; exit 1; }'"
 webhook_enabled = true

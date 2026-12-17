@@ -1,0 +1,8 @@
+# SHA-256 of the Proton Mail Bridge STARTTLS cert (DER), lowercase hex, not a secret.
+# smtp-ca-refresh.sh installs only a cert with exactly this fingerprint into Silo's
+# trust store (docs/services/silo.md, "Email"). If the bridge cert changes (it may,
+# after a bridge re-login), read the new value from dmz-01, change it here in a PR,
+# then Deploy silo:
+#   ssh kdkadmin@192.168.191.20 'timeout 15 openssl s_client -starttls smtp -connect 10.1.20.20:25 </dev/null 2>/dev/null | openssl x509 -outform DER | sha256sum'
+# Pinned 2026-12-13 (cert notBefore 2026-10-31, CN=127.0.0.1, O=Proton AG).
+78ae5dccea8d8c84f9aabbba62eeaf5365f1aa5d6426b0bc6de81766958fbd75
