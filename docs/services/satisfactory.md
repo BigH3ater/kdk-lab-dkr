@@ -185,7 +185,7 @@ curl -k -s -X POST https://satisfactory.kmkdp.com:7777/api/v1 -H 'Content-Type: 
 | Exit 137, world lost since last autosave | OOM at `mem_limit` (late-game save) | check host memory first (`free -g`; Jellyfin and Immich share it), then raise `mem_limit` |
 | Save will not load, version error | save is from a newer or Experimental build | `STEAMBETA: "true"`, or wait for the stable update |
 | Bad save loaded | — | each start copies `saved/server` to `/opt/kdk-lab/satisfactory/backups/<date>/` (10 kept); the game keeps 5 rotating autosaves |
-| Server must go private again | — | delete the two UniFi forwards and the Cloudflare `satisfactory` CNAME (never the dynamic-DNS name it points to: the VPN uses it); the stack keeps running for the LAN |
+| Server must go private again | — | delete the two UniFi forwards and the Cloudflare `satisfactory` CNAME (never the dynamic-DNS name it points to, which other remote access may use); the stack keeps running for the LAN |
 | Players get "version mismatch" after a game patch | the server updates only on container start | check SML supports the new build ([Mods](#mods)), then `sudo docker restart satisfactory` (steamcmd updates, then the game starts) |
 | A player without mods cannot join | SML on the server is required on both sides | the player installs Satisfactory Mod Manager with SML (and InfiniteNudge to use it) |
 | Server crashes or exits after the `LogSatisfactoryModLoader` lines following a patch | SML does not support the new game build (its version check only enforces a minimum) | disable the mods ([Mods](#mods)), restart, and wait for an SML update |
