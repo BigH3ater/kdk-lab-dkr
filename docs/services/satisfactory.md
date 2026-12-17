@@ -25,7 +25,7 @@ Cloudflare tunnel cannot carry it.
 | Field | Value |
 |---|---|
 | Connect | Server Manager → Add Server → `satisfactory.kmkdp.com`, port `7777` (LAN, tailnet and internet; `192.168.191.20` also works on the LAN) |
-| DNS | lab AdGuard: `satisfactory.kmkdp.com` → `192.168.191.20` (dns-reconcile `EXTRA`, beats the `*.kmkdp.com` wildcard). Public Cloudflare: an A record to the home public address, **DNS only (grey cloud)**, never proxied: the proxy cannot carry UDP. The record publishes the home address, which no other name does, and must follow it if the ISP changes it (value never written in this repo) |
+| DNS | lab AdGuard: `satisfactory.kmkdp.com` → `192.168.191.20` (dns-reconcile `EXTRA`, beats the `*.kmkdp.com` wildcard). Public Cloudflare: `satisfactory` is a **DNS-only (grey cloud)** CNAME to the home's dynamic-DNS name, which UniFi's Cloudflare DDNS keeps on the current WAN address; never proxied, because the proxy cannot carry UDP. Anyone can resolve it to the home address (the address is never written in this repo) |
 | Host | [[kdk-dkr-dmz-01]] |
 | Stack | `stacks/satisfactory`, image `robtme/satisfactory-server` (pinned, Renovate) |
 | Ports | `7777/udp` game, `7777/tcp` HTTPS API, `8888/tcp` messaging, on `192.168.191.20` only |
@@ -72,7 +72,7 @@ root on dmz-01 and Komodo admins can open.
    password` (a failed password set is only a warning upstream; set it in-game
    then): UniFi → Port Forwarding, forward WAN udp+tcp `7777` and tcp `8888` to
    `192.168.191.20`. Then mark row 7 of the [network checklist](../network.md)
-   done in a PR. Friends connect to the home public address, port `7777`, with
+   done in a PR. Friends connect to `satisfactory.kmkdp.com`, port `7777`, with
    the `satisfactory-join` password.
 
 A fresh install later (host rebuild, `saved/` lost) claims itself again the same
@@ -179,13 +179,13 @@ curl -k -s -X POST https://satisfactory.kmkdp.com:7777/api/v1 -H 'Content-Type: 
 | Problem | Cause | Fix |
 |---|---|---|
 | LAN PC: Server Manager times out, container healthy | gateway blocks the PC's network → DMZ | UniFi allow: that network → `192.168.191.20` udp+tcp 7777, tcp 8888; record it in [network](../network.md) |
-| Friends cannot connect, LAN works | WAN forward missing or wrong, or the public DNS record is stale (the home address changed) | check the two UniFi forwards and that the Cloudflare `satisfactory` record (DNS only) matches the current WAN address; the `curl` above from outside must answer |
+| Friends cannot connect, LAN works | WAN forward missing or wrong, or the public name no longer resolves | check the two UniFi forwards, that the Cloudflare `satisfactory` CNAME (DNS only) still exists, and that UniFi's DDNS entry is updating; the `curl` above from outside must answer |
 | `health: starting` for a long time | first start / update still downloading | `sudo docker logs -f satisfactory` |
 | Exits at start: "CPU model ... will cause Satisfactory to crash" | VM CPU shows as generic QEMU | dmz-01 reports `Intel Core Processor (Broadwell)`, which passes; check the VM's CPU mode was not changed |
 | Exit 137, world lost since last autosave | OOM at `mem_limit` (late-game save) | check host memory first (`free -g`; Jellyfin and Immich share it), then raise `mem_limit` |
 | Save will not load, version error | save is from a newer or Experimental build | `STEAMBETA: "true"`, or wait for the stable update |
 | Bad save loaded | — | each start copies `saved/server` to `/opt/kdk-lab/satisfactory/backups/<date>/` (10 kept); the game keeps 5 rotating autosaves |
-| Server must go private again | — | delete the two UniFi forwards (and the public DNS record); the stack keeps running for the LAN |
+| Server must go private again | — | delete the two UniFi forwards and the Cloudflare `satisfactory` CNAME (never the dynamic-DNS name it points to: the VPN uses it); the stack keeps running for the LAN |
 | Players get "version mismatch" after a game patch | the server updates only on container start | check SML supports the new build ([Mods](#mods)), then `sudo docker restart satisfactory` (steamcmd updates, then the game starts) |
 | A player without mods cannot join | SML on the server is required on both sides | the player installs Satisfactory Mod Manager with SML (and InfiniteNudge to use it) |
 | Server crashes or exits after the `LogSatisfactoryModLoader` lines following a patch | SML does not support the new game build (its version check only enforces a minimum) | disable the mods ([Mods](#mods)), restart, and wait for an SML update |

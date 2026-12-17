@@ -74,8 +74,8 @@ serves ad-blocking DNS on the router's tailnet IP (the tailnet's global nameserv
 Clients join with `tailscale up --accept-routes` (DNS accepted by default). The router does
 **not** masquerade (`--snat-subnet-routes=false`, 2026-10-26): lab hosts see the client's
 tailnet address (100.64.0.0/10) and reply via the UniFi static route `100.64.0.0/10 → 10.1.20.20`.
-That route is load-bearing — if it disappears, remote access dies while the router looks healthy. Only
-the Cloudflare tunnel hostname (`sso.kmkdp.com`) has a public DNS record (`jellyfin.kmkdp.com` was taken off the tunnel 2026-10-31; remote Jellyfin is Tailscale-only); `satisfactory.kmkdp.com` (2026-12-16) is a DNS-only A record to the home address for the game's WAN port forward, not the tunnel;
+That route is load-bearing — if it disappears, remote access dies while the router looks healthy. Apart from the
+dynamic-DNS name and the Satisfactory CNAME below, only the Cloudflare tunnel hostname (`sso.kmkdp.com`) has a public DNS record (`jellyfin.kmkdp.com` was taken off the tunnel 2026-10-31; remote Jellyfin is Tailscale-only); `satisfactory.kmkdp.com` (2026-12-16) is a DNS-only CNAME to the home's dynamic-DNS name (kept current by UniFi's Cloudflare DDNS, also used by the VPN) for the game's WAN port forward, not the tunnel;
 every other `*.kmkdp.com` name resolves only through lab DNS, i.e. only on the LAN or the tailnet.
 
 ### Public path (Cloudflare tunnel, since 2026-10-28)
