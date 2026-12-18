@@ -5,7 +5,9 @@ HomePod players in the room views (§3, §6), phone pop-ups and footer (§4), Sy
 sections that are label-driven AND render (§5: the 2026.11 entities section strategy shows
 only a "no criteria" note when entity_types is empty), and the Vacuums tab + vacuum map
 subview (§6: rooms in run order, every room tap asks first, nothing links the retired
-Roborock dashboard).
+Roborock dashboard), and the Printer tab + phone #printer pop-up (§6: the watchdog switch,
+heater plugs and trip latches are never toggled from Home; the watchdog changes only
+through the confirmed buttons; the pop-up is read only).
 """
 
 import json
@@ -22,7 +24,7 @@ PLAN = HA / "tools" / "registry_plan.json"
 # cannot reach a hidden subview); the kiosk view is deferred until the wall tablets.
 TABS = ["main", "basement", "systems", "vacuums", "printer", "phone"]
 # Hidden subviews (not tabs) -> their back_path. The vacuum map is a panel view (one
-# full-width map card), the only non-sections view besides Printer.
+# full-width map card), the only non-sections view.
 SUBVIEWS = {"vacuum-map": "/home-controls/vacuums"}
 # Vacuums tab Rooms: Miss Slave's daily run order (PR #649) -> helper key.
 VACUUM_RUN_ORDER = [
@@ -39,7 +41,7 @@ VACUUM_RUN_ORDER = [
     ("Rachel's Office", "rachels_office"),
 ]
 # Phone pop-ups that are not areas: hash -> name, footer entries after the rooms.
-EXTRA_POPUPS = {"#vacuum": "Vacuum"}
+EXTRA_POPUPS = {"#vacuum": "Vacuum", "#printer": "Printer"}
 ROOM_ORDER = {
     "main": [
         "Master Bedroom",
@@ -120,15 +122,14 @@ def test_view_order_and_tabs():
     subs = {v["path"]: v for v in views if v.get("subview")}
     assert {p: v.get("back_path") for p, v in subs.items()} == SUBVIEWS
     for v in tabs:
-        # HA shows a view with an icon as icon-only: the new tabs read as words, Phone is
-        # the one icon-only tab (Printer keeps whatever the printer session gave it).
+        # HA shows a view with an icon as icon-only: the tabs read as words, Phone is
+        # the one icon-only tab.
         if v["path"] == "phone":
             assert v["icon"] == "mdi:cellphone"
-        elif v["path"] != "printer":
+        else:
             assert "icon" not in v, v["path"]
-        if v["path"] != "printer":  # printer session owns that view, moved unchanged
-            assert v["type"] == "sections", v["path"]
-            assert v["theme"] == "Bernese", v["path"]
+        assert v["type"] == "sections", v["path"]
+        assert v["theme"] == "Bernese", v["path"]
     # vacuum map: panel layout, Bernese (map-card-* vars ported from Kodiak, step 6)
     assert subs["vacuum-map"]["type"] == "panel"
     assert subs["vacuum-map"]["theme"] == "Bernese"
@@ -370,3 +371,235 @@ def test_no_roborock_vac_links_from_home():
         if "/roborock-vac" in COMMENT_RE.sub("", p.read_text(encoding="utf-8"))
     ]
     assert hits == []
+
+
+# --- Printer tab + phone #printer pop-up (owner decisions 2026-12-11) ---------------
+
+# Never toggled from Home: one tap on any of these could leave a heater running with no
+# watchdog, or clear a latch without "Reset trips". more-info is out too (it has a toggle).
+PRINTER_LOCKED = {
+    "input_boolean.p1s_watchdog_enabled",
+    "switch.p1s_panda_plug",
+    "switch.p1s_eibos_plug",
+    "input_boolean.p1s_panda_tripped",
+    "input_boolean.p1s_eibos_tripped",
+}
+# The only actions on Home that may change the watchdog: perform_action -> (target, text).
+WATCHDOG_BUTTONS = {
+    "Enable watchdog": (
+        "input_boolean.turn_on",
+        "input_boolean.p1s_watchdog_enabled",
+        "Enable the watchdog? Only after every runbook test passed.",
+    ),
+    "Disable watchdog": (
+        "input_boolean.turn_off",
+        "input_boolean.p1s_watchdog_enabled",
+        "Disable the watchdog? R2-R6 stop acting and your phone gets a critical alert while a heater is on.",
+    ),
+    "Reset trips": (
+        "input_button.press",
+        "input_button.p1s_reset_trip",
+        "Reset the latched trips? Only after you found the cause. The plugs stay off until someone turns them on.",
+    ),
+}
+NONE = {"action": "none"}
+LOCKED_RE = re.compile("|".join(re.escape(e) + r"\b" for e in sorted(PRINTER_LOCKED)))
+# The only actions on Home that may name a locked id, compared as whole mappings.
+ALLOWED_LOCKED_ACTIONS = [
+    {
+        "action": "perform-action",
+        "perform_action": service,
+        "target": {"entity_id": target},
+        "confirmation": {"text": text},
+    }
+    for service, target, text in WATCHDOG_BUTTONS.values()
+    if target in PRINTER_LOCKED
+]
+CARD_ACTIONS = ("tap_action", "hold_action", "double_tap_action")
+ICON_ACTIONS = ("icon_tap_action", "icon_hold_action", "icon_double_tap_action")
+# Mushroom 5.3.0 template card and the native tile default icon_tap_action to toggle for
+# these domains (checked in the installed bundles 2026-12-18), press for buttons.
+ICON_TOGGLES = ("fan", "input_boolean", "light", "switch", "group", "automation",
+                "humidifier", "valve", "button", "input_button", "scene")
+PRINTING = ["prepare", "running", "pause"]
+
+
+def _printer_popup():
+    phone = _views()["phone"]
+    return next(
+        c for s in phone["sections"] for c in s["cards"] if c.get("hash") == "#printer"
+    )
+
+
+def _entity_cards(node):
+    """Cards, chips and badges with an entity (visibility / conditional conditions excluded)."""
+    for n in _walk(node):
+        if "entity" in n and "condition" not in n:
+            yield n
+
+
+def _targets(action):
+    ids = (action.get("target") or {}).get("entity_id") or []
+    return [ids] if isinstance(ids, str) else list(ids)
+
+
+def test_printer_tab_sections_in_order():
+    printer = _views()["printer"]
+    assert _headings(printer) == ["Now printing", "AMS", "Watchdog", "Maintenance"]
+    now = printer["sections"][0]["cards"]
+    # the latched-trip alert sits at the top, shown only while a latch is on
+    alert = next(c for c in now if c["type"] == "markdown")
+    assert now.index(alert) < [c["type"] for c in now].index("picture-entity")
+    shown_on = {
+        c["entity"] for c in alert["visibility"][0]["conditions"] if c["state"] == "on"
+    }
+    assert shown_on == {"input_boolean.p1s_panda_tripped", "input_boolean.p1s_eibos_tripped"}
+    # HMS errors only while on; the minimal status card (no print controls)
+    hms = next(c for c in now if c.get("entity", "").endswith("_hms_errors"))
+    assert hms["visibility"] == [
+        {"condition": "state", "entity": hms["entity"], "state": "on"}
+    ]
+    status = next(c for c in now if c["type"] == "custom:ha-bambulab-print_status-card")
+    assert status["style"] == "minimal"
+    for name in ("Time left", "Ends", "Layer", "Stage"):
+        card = next(c for c in now if c.get("name") == name)
+        assert card["visibility"][0]["state"] == PRINTING, name
+    # AMS: both units on the ams card, AMS 1 humidity stays off the page (EIBOS lid)
+    ams = printer["sections"][1]["cards"]
+    assert [c["type"] for c in ams].count("custom:ha-bambulab-ams-card") == 2
+    assert "ams_1_humidity" not in json.dumps(printer)
+
+
+# Keys whose string values are display text or templates (markdown, Mushroom templates):
+# a locked id there is read, never acted on.
+TEXT_KEYS = {"content", "primary", "secondary", "badge_text", "badge_icon", "badge_color",
+             "color", "icon", "icon_color", "picture", "name"}
+
+
+def _locked_hits(node, path, under_entities=False):
+    """Every place a locked id appears outside the allowed contexts: (a) `entity` of a
+    card/chip/badge whose tap, hold, double-tap and icon actions are all none (no tile,
+    no Bubble card, not an entities-card row), (b) visibility / conditional conditions,
+    (c) display text and templates (TEXT_KEYS), (d) a confirmed watchdog on/off action."""
+    hits = []
+    if isinstance(node, dict):
+        if node in ALLOWED_LOCKED_ACTIONS or "condition" in node:
+            return hits
+        if node.get("entity") in PRINTER_LOCKED:
+            where = f"{path}: {node.get('type')} {node['entity']}"
+            if under_entities:
+                hits.append(f"{where}: entities row (rows toggle)")
+            if node.get("type") in ("tile", "custom:bubble-card"):
+                hits.append(f"{where}: card type")
+            for k in CARD_ACTIONS + ICON_ACTIONS:
+                if (k in CARD_ACTIONS or k in node or node.get("type") ==
+                        "custom:mushroom-template-card") and node.get(k) != NONE:
+                    hits.append(f"{where}: {k}={node.get(k)}")
+        for k, v in node.items():
+            if k == "entity" and v in PRINTER_LOCKED:
+                continue  # checked above
+            if k in ("conditions", "visibility"):
+                continue  # (b), legacy chip conditions included
+            if k in TEXT_KEYS and isinstance(v, str):
+                continue  # (c)
+            hits += _locked_hits(v, f"{path}.{k}", under_entities=k == "entities")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            hits += _locked_hits(v, f"{path}[{i}]", under_entities)
+    elif isinstance(node, str) and LOCKED_RE.search(node):
+        hits.append(f"{path}: {node[:80]}")
+    return hits
+
+
+def test_printer_locked_entities_never_toggle():
+    """Watchdog switch, heater plugs and trip latches may appear on Home only as
+    state-only cards, in conditions, in display text, or in the confirmed watchdog
+    buttons. Anything else (an action in data / service_data / target, an entities-card
+    call-service row, a picture-elements service-button, a Bubble `N_entity`) fails."""
+    hits = []
+    for v in _home()["views"]:
+        hits += _locked_hits(v, v["path"])
+        if v["path"] == "printer":
+            hits += [f"printer{w}: one-tap toggle" for w, a in _actions(v)
+                     if a.get("action") == "toggle"]
+    assert hits == []
+
+
+def test_printer_watchdog_buttons_ask_first():
+    """Enable / Disable watchdog and Reset trips exist once each, with their exact
+    action, target and confirmation text, and nothing else on the card can act."""
+    cards = [c for s in _views()["printer"]["sections"] for c in s["cards"]]
+    # by action: each confirmed watchdog action exists exactly once on all of Home
+    for allowed in ALLOWED_LOCKED_ACTIONS + [{
+        "action": "perform-action",
+        "perform_action": WATCHDOG_BUTTONS["Reset trips"][0],
+        "target": {"entity_id": WATCHDOG_BUTTONS["Reset trips"][1]},
+        "confirmation": {"text": WATCHDOG_BUTTONS["Reset trips"][2]},
+    }]:
+        n = sum(a == allowed for v in _home()["views"] for _, a in _actions(v))
+        assert n == 1, (allowed["perform_action"], n)
+    for name, (service, target, text) in WATCHDOG_BUTTONS.items():
+        found = [c for c in cards if c.get("primary") == name or c.get("name") == name]
+        assert len(found) == 1, name
+        card = found[0]
+        assert "entity" not in card, name  # no icon action can fall back to a toggle
+        tap = card["tap_action"]
+        assert tap["action"] == "perform-action", name
+        assert tap["perform_action"] == service, name
+        assert _targets(tap) == [target], name
+        assert tap["confirmation"]["text"] == text, name
+        assert card["hold_action"] == NONE and card["double_tap_action"] == NONE, name
+    # Panda without telemetry: toggles only after a confirmation, the icon does nothing
+    tel = [c for c in cards if c.get("entity") == "input_boolean.p1s_panda_without_telemetry"]
+    assert len(tel) == 1
+    tap = tel[0]["tap_action"]
+    assert tap["perform_action"] == "input_boolean.toggle"
+    assert _targets(tap) == ["input_boolean.p1s_panda_without_telemetry"]
+    assert tap["confirmation"]["text"]
+    for k in ("hold_action", "double_tap_action") + ICON_ACTIONS:
+        assert tel[0][k] == NONE, k
+
+
+def test_printer_icon_taps_are_explicit():
+    """On the Printer tab and the #printer pop-up, a tile or Mushroom template card whose
+    entity's domain defaults the icon tap to toggle/press must set icon_tap_action."""
+    hits = []
+    for name, node in (("printer", _views()["printer"]), ("#printer", _printer_popup())):
+        for c in _walk(node):
+            if c.get("type") not in ("tile", "custom:mushroom-template-card"):
+                continue
+            domain = str(c.get("entity", "")).split(".")[0]
+            if domain in ICON_TOGGLES and "icon_tap_action" not in c:
+                hits.append(f"{name}: {c['entity']}")
+    assert hits == []
+
+
+def test_phone_printer_popup_is_read_only():
+    """#printer: no pop-up entity (Bubble's default switch header), every card's tap,
+    hold and double-tap is none, the only other action is the link to the Printer tab,
+    and it shows the trip and HMS alerts, camera, status, progress and time left."""
+    pop = _printer_popup()
+    assert pop["button_type"] == "name" and "entity" not in pop
+    actions = list(_actions(pop["cards"]))
+    assert actions
+    for where, action in actions:
+        if action.get("action") == "navigate":
+            assert action["navigation_path"] == "/home-controls/printer", where
+        else:
+            assert action == NONE, where
+    for c in _entity_cards(pop["cards"]):
+        if c.get("type") != "custom:bubble-card":
+            for k in CARD_ACTIONS:
+                assert c.get(k) == NONE, (c["entity"], k)
+    text = json.dumps(pop)
+    for eid in (
+        "input_boolean.p1s_panda_tripped",
+        "input_boolean.p1s_eibos_tripped",
+        "binary_sensor.p1s_01p09c470401525_hms_errors",
+        "camera.p1s_01p09c470401525_camera",
+        "sensor.p1s_01p09c470401525_print_status",
+        "sensor.p1s_01p09c470401525_print_progress",
+        "sensor.p1s_01p09c470401525_remaining_time",
+    ):
+        assert eid in text, eid
+    assert "perform_action" not in text and '"toggle"' not in text

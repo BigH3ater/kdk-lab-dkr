@@ -1,36 +1,233 @@
-# Printer tab (redesign step 5): the 3D Printer view moved here from home.yaml UNCHANGED.
-# Owned by the printer session (docs/reference/ha-dashboards.md §6): do not restyle.
-# Only change from the old file: de-indented from a list item to a mapping for !include.
-# 3D printer (P1S) — heater watchdog, run time, maintenance. Entities from
-# packages/printer.yaml. Owner page; not linked from the Home view.
-title: 3D Printer
+# Printer tab (docs/reference/ha-dashboards.md §6): the one P1S page, style B (Mushroom
+# + Bubble Card, Bernese, no card-mod). Owner decisions 2026-12-11: the live print view
+# of the old Bambu dashboard (camera, print status card, current job, both AMS units,
+# HT drying) moved here and that dashboard was retired; the watchdog and maintenance
+# parts are the old 3D Printer view, restyled, with the same safety behaviour.
+# Entities from packages/printer.yaml (p1s_* adapters, watchdog, maintenance) and
+# ha-bambulab (p1s_01p09c470401525_*; renamed in a later PR, not here).
+#
+# Sections, in order: Now printing, AMS, Watchdog, Maintenance.
+#
+# SAFETY (tools/tests/test_ha_home_dashboard.py checks these):
+# - The watchdog switch, both heater plugs and both trip latches are never toggled
+#   from this page: their cards and chips set tap, hold and double-tap to none (no
+#   more-info either, it has a toggle). Mushroom 5.3.0 and the native tile default the
+#   ICON tap to toggle for switch / input_boolean, so no tile is used for them and a
+#   template card with such an entity sets every icon_*_action too.
+# - Watchdog changes only through Enable / Disable watchdog and Reset trips, each with a
+#   confirmation; "Panda without telemetry" toggles only after a confirmation.
+# - The ha-bambulab status card uses the minimal style, which has no print controls (the
+#   firmware blocks them anyway without Developer LAN Mode). Do not switch it to simple.
+# - Card bundle 0.8.5 (checked live 2026-12-18) has no error card and no hide_controls /
+#   show_end_time / show_percentage options (newer docs list them); its ams-graphic
+#   card squeezes the AMS HT, so both AMS units use the ams card.
+# - AMS 1 humidity is not shown: the EIBOS lid makes it meaningless.
+# Print-only cards show only while print_status is prepare, running or pause.
+# Device ids (device registry, checked 2026-12-18): printer d7afaeb1…, AMS 1 800b7d9f…,
+# AMS HT 4581273e….
+title: Printer
 path: printer
-icon: mdi:printer-3d
 type: sections
+theme: Bernese
 max_columns: 3
-badges:
-- type: entity
-  entity: input_boolean.p1s_watchdog_enabled
-  name: Watchdog
-  # no more-info (it has a toggle): use the confirmed buttons on the page
-  tap_action: {action: none}
-  hold_action: {action: none}
-- type: entity
-  entity: switch.p1s_panda_plug
-  name: Panda
-- type: entity
-  entity: switch.p1s_eibos_plug
-  name: EIBOS
-- type: entity
-  entity: sensor.p1s_maintenance_due
-  name: Tasks due
+dense_section_placement: false
 sections:
 
+# --- 1. Now printing ---
 - type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: Now printing
+    icon: mdi:printer-3d
+    heading_style: title
+  # Chips replace the old view badges. Watchdog and plugs: state only, no action.
+  - type: custom:mushroom-chips-card
+    grid_options: {columns: 12}
+    chips:
+    - type: entity
+      entity: binary_sensor.p1s_online
+      content_info: state
+    - type: entity
+      entity: input_boolean.p1s_watchdog_enabled
+      icon: mdi:shield-check
+      content_info: state
+      tap_action: {action: none}
+      hold_action: {action: none}
+      double_tap_action: {action: none}
+    - type: entity
+      entity: switch.p1s_panda_plug
+      icon: mdi:heat-wave
+      content_info: state
+      tap_action: {action: none}
+      hold_action: {action: none}
+      double_tap_action: {action: none}
+    - type: entity
+      entity: switch.p1s_eibos_plug
+      icon: mdi:tumble-dryer
+      content_info: state
+      tap_action: {action: none}
+      hold_action: {action: none}
+      double_tap_action: {action: none}
+    - type: entity
+      entity: sensor.p1s_maintenance_due
+      icon: mdi:wrench-clock
+      content_info: state
+  # Latched trip, repeated from the Watchdog section so it is seen first.
+  - type: markdown
+    grid_options: {columns: 12}
+    visibility:
+    - condition: or
+      conditions:
+      - condition: state
+        entity: input_boolean.p1s_panda_tripped
+        state: "on"
+      - condition: state
+        entity: input_boolean.p1s_eibos_tripped
+        state: "on"
+    content: |-
+      <ha-alert alert-type="error">Trip latched ({{ ['Panda' if is_state('input_boolean.p1s_panda_tripped', 'on'), 'EIBOS' if is_state('input_boolean.p1s_eibos_tripped', 'on')] | select | join(' + ') }}): {{ states('input_text.p1s_latched_trip') }}. Find the cause, then Reset trips (Watchdog section). The plugs stay off until someone turns them on.</ha-alert>
+  - type: custom:mushroom-entity-card
+    entity: binary_sensor.p1s_01p09c470401525_hms_errors
+    name: HMS errors
+    icon: mdi:alert-circle-outline
+    icon_color: red
+    grid_options: {columns: 12}
+    visibility:
+    - condition: state
+      entity: binary_sensor.p1s_01p09c470401525_hms_errors
+      state: "on"
+  - type: picture-entity
+    entity: camera.p1s_01p09c470401525_camera
+    camera_view: live
+    show_name: false
+    show_state: false
+    grid_options: {columns: 12}
+  - type: custom:ha-bambulab-print_status-card
+    printer: d7afaeb1731a9a8b520fb82779f53a5d
+    style: minimal
+    show_cover: true
+    cover_position: left
+    cover_progress: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_task_name
+    name: Job
+    icon: mdi:file-cad
+    grid_options: {columns: 12}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_print_status
+    name: Status
+    icon: mdi:printer-3d
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_print_progress
+    name: Progress
+    icon: mdi:percent-circle
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_remaining_time
+    name: Time left
+    icon: mdi:timer-sand
+    grid_options: {columns: 6}
+    visibility: &printing
+    - condition: state
+      entity: sensor.p1s_01p09c470401525_print_status
+      state: [prepare, running, pause]
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_end_time
+    name: Ends
+    icon: mdi:clock-end
+    grid_options: {columns: 6}
+    visibility: *printing
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_current_layer
+    name: Layer
+    icon: mdi:layers-triple
+    grid_options: {columns: 6}
+    visibility: *printing
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_current_stage
+    name: Stage
+    icon: mdi:progress-wrench
+    grid_options: {columns: 6}
+    visibility: *printing
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_nozzle_temperature
+    name: Nozzle
+    icon: mdi:printer-3d-nozzle-heat
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_bed_temperature
+    name: Bed
+    icon: mdi:radiator
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_active_tray
+    name: Filament
+    icon: mdi:printer-3d-nozzle
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_print_weight
+    name: Weight
+    icon: mdi:weight-gram
+    grid_options: {columns: 6}
+
+# --- 2. AMS ---
+- type: grid
+  column_span: 1
+  cards:
+  - type: heading
+    heading: AMS
+    icon: mdi:tray-full
+    heading_style: title
+  - type: custom:ha-bambulab-ams-card
+    ams: 800b7d9f0952ab11a4c195d0b46fddb1
+    style: vector
+    subtitle: AMS 1 (EIBOS lid)
+    show_info_bar: false
+    show_type: true
+    grid_options: {columns: 12}
+  - type: custom:ha-bambulab-ams-card
+    ams: 4581273eb448b21f75f36d4f2a098c01
+    style: vector
+    subtitle: AMS HT
+    show_info_bar: false
+    show_type: true
+    grid_options: {columns: 12}
+  - type: custom:mushroom-entity-card
+    entity: binary_sensor.p1s_01p09c470401525_ams_128_drying
+    name: HT drying
+    icon: mdi:heat-wave
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_ams_128_remaining_drying_time
+    name: HT drying left
+    icon: mdi:timer-sand
+    grid_options: {columns: 6}
+    visibility:
+    - condition: state
+      entity: binary_sensor.p1s_01p09c470401525_ams_128_drying
+      state: "on"
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_ams_128_humidity
+    name: HT humidity
+    icon: mdi:water-percent
+    grid_options: {columns: 6}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_01p09c470401525_ams_128_temperature
+    name: HT temperature
+    icon: mdi:thermometer
+    grid_options: {columns: 6}
+
+# --- 3. Watchdog: alerts, latches, confirmed buttons, then what it watches ---
+- type: grid
+  column_span: 1
   cards:
   - type: heading
     heading: Watchdog
     icon: mdi:shield-check
+    heading_style: title
   - type: markdown
     grid_options: {columns: 12}
     content: |-
@@ -48,34 +245,43 @@ sections:
       <ha-alert alert-type="info">No data from {{ miss | count }}: {{ miss | map('replace', 'sensor.', '') | map('replace', 'binary_sensor.', '') | map('replace', 'switch.', '') | join(', ') }}.</ha-alert>
       {%- endif %}
       Last trip: **{{ states('input_text.p1s_last_trip') if states('input_text.p1s_last_trip') not in ['', 'unknown', '-'] else 'none' }}**
-  # State only: no toggle, and tap does nothing (more-info would show one).
-  # Changes go through the confirmed buttons below.
-  - type: tile
+  # State only: no toggle, no more-info (it would show one). Changes go through the
+  # confirmed buttons below.
+  - type: custom:mushroom-entity-card
     entity: input_boolean.p1s_watchdog_enabled
     name: Watchdog enabled
+    icon: mdi:shield-check
     grid_options: {columns: 6}
     tap_action: {action: none}
     hold_action: {action: none}
-  - type: tile
+    double_tap_action: {action: none}
+  - type: custom:mushroom-entity-card
     entity: sensor.p1s_unwired_count
     name: Sources without data
+    icon: mdi:lan-disconnect
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: input_boolean.p1s_panda_tripped
     name: Panda trip latched
+    icon: mdi:alert-octagon
     grid_options: {columns: 6}
     tap_action: {action: none}
     hold_action: {action: none}
-  - type: tile
+    double_tap_action: {action: none}
+  - type: custom:mushroom-entity-card
     entity: input_boolean.p1s_eibos_tripped
     name: EIBOS trip latched
+    icon: mdi:alert-octagon
     grid_options: {columns: 6}
     tap_action: {action: none}
     hold_action: {action: none}
-  - type: button
-    name: Enable watchdog
+    double_tap_action: {action: none}
+  # The only way to change the watchdog from the page: each asks first. No entity on
+  # these cards, so nothing else (icon tap, hold) can act.
+  - type: custom:mushroom-template-card
+    primary: Enable watchdog
     icon: mdi:shield-check
-    show_state: false
+    color: green
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -84,10 +290,12 @@ sections:
         entity_id: input_boolean.p1s_watchdog_enabled
       confirmation:
         text: "Enable the watchdog? Only after every runbook test passed."
-  - type: button
-    name: Disable watchdog
+    hold_action: {action: none}
+    double_tap_action: {action: none}
+  - type: custom:mushroom-template-card
+    primary: Disable watchdog
     icon: mdi:shield-off
-    show_state: false
+    color: amber
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -96,10 +304,12 @@ sections:
         entity_id: input_boolean.p1s_watchdog_enabled
       confirmation:
         text: "Disable the watchdog? R2-R6 stop acting and your phone gets a critical alert while a heater is on."
-  - type: button
-    name: Reset trips
+    hold_action: {action: none}
+    double_tap_action: {action: none}
+  - type: custom:mushroom-template-card
+    primary: Reset trips
     icon: mdi:restore-alert
-    show_state: false
+    color: red
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -108,9 +318,16 @@ sections:
         entity_id: input_button.p1s_reset_trip
       confirmation:
         text: "Reset the latched trips? Only after you found the cause. The plugs stay off until someone turns them on."
-  - type: tile
+    hold_action: {action: none}
+    double_tap_action: {action: none}
+  # Template card (state as text): the icon tap would default to toggle, so every
+  # icon action is set to none; only the confirmed tap changes it.
+  - type: custom:mushroom-template-card
     entity: input_boolean.p1s_panda_without_telemetry
-    name: Panda without telemetry (attended)
+    primary: Panda without telemetry (attended)
+    secondary: "{{ 'On: stay with the printer' if is_state('input_boolean.p1s_panda_without_telemetry', 'on') else 'Off' }}"
+    icon: mdi:account-eye
+    color: "{{ 'amber' if is_state('input_boolean.p1s_panda_without_telemetry', 'on') else 'disabled' }}"
     grid_options: {columns: 12}
     tap_action:
       action: perform-action
@@ -120,89 +337,79 @@ sections:
       confirmation:
         text: "Toggle running the Panda without chamber telemetry? Only while you stay with the printer."
     hold_action: {action: none}
-
-- type: grid
-  cards:
+    double_tap_action: {action: none}
+    icon_tap_action: {action: none}
+    icon_hold_action: {action: none}
+    icon_double_tap_action: {action: none}
   - type: heading
     heading: Heaters
+    heading_style: subtitle
     icon: mdi:heat-wave
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: switch.p1s_panda_plug
     name: Panda Breath plug
+    icon: mdi:heat-wave
     grid_options: {columns: 6}
-  - type: tile
+    tap_action: {action: none}
+    hold_action: {action: none}
+    double_tap_action: {action: none}
+  - type: custom:mushroom-entity-card
     entity: sensor.p1s_panda_plug_power
     name: Panda power
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: sensor.p1s_panda_chamber_temp
     name: Chamber
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: binary_sensor.p1s_panda_drying
     name: Panda drying
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: binary_sensor.p1s_panda_sensor_fault
     name: Panda sensors
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: binary_sensor.p1s_smoke
     name: Smoke alarm
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: switch.p1s_eibos_plug
     name: EIBOS dryer plug
+    icon: mdi:tumble-dryer
     grid_options: {columns: 6}
-  - type: tile
+    tap_action: {action: none}
+    hold_action: {action: none}
+    double_tap_action: {action: none}
+  - type: custom:mushroom-entity-card
     entity: sensor.p1s_eibos_plug_power
     name: EIBOS power
     grid_options: {columns: 6}
-
-- type: grid
-  cards:
   - type: heading
-    heading: Printer
+    heading: Printer, as the watchdog sees it
+    heading_style: subtitle
     icon: mdi:printer-3d
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: sensor.p1s_print_state
     name: Status
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: binary_sensor.p1s_online
     name: Online
     grid_options: {columns: 6}
-  - type: tile
+  - type: custom:mushroom-entity-card
     entity: binary_sensor.p1s_hms_serious
     name: Serious HMS error
     grid_options: {columns: 12}
-  - type: heading
-    heading: Run time
-    heading_style: subtitle
-    icon: mdi:timer-outline
-  - type: tile
-    entity: sensor.p1s_print_hours
-    name: Print hours
-    grid_options: {columns: 6}
-  - type: tile
-    entity: sensor.p1s_total_usage_hours
-    name: Printer's own estimate
-    grid_options: {columns: 6}
-  - type: tile
-    entity: sensor.p1s_panda_heater_hours
-    name: Panda heater hours
-    grid_options: {columns: 6}
-  - type: tile
-    entity: sensor.p1s_eibos_dryer_hours
-    name: EIBOS dryer hours
-    grid_options: {columns: 6}
 
+# --- 4. Maintenance: run time, then the tasks (tap = mark done, asks first) ---
 - type: grid
   column_span: 3
   cards:
   - type: heading
     heading: Maintenance
     icon: mdi:wrench-clock
+    heading_style: title
   - type: markdown
     grid_options: {columns: 12}
     content: |-
@@ -214,11 +421,37 @@ sections:
       {%- endif %}
 
       Tap a task when you have done it (it asks first): hours and date reset to now. Every task counts from the first deploy until it is first marked done.
-  - type: tile
+  - type: heading
+    heading: Run time
+    heading_style: subtitle
+    icon: mdi:timer-outline
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_print_hours
+    name: Print hours
+    grid_options: {columns: 3}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_total_usage_hours
+    name: Printer's own estimate
+    grid_options: {columns: 3}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_panda_heater_hours
+    name: Panda heater hours
+    grid_options: {columns: 3}
+  - type: custom:mushroom-entity-card
+    entity: sensor.p1s_eibos_dryer_hours
+    name: EIBOS dryer hours
+    grid_options: {columns: 3}
+  - type: heading
+    heading: Tasks
+    heading_style: subtitle
+    icon: mdi:clipboard-check-outline
+  # Secondary = due / OK and the `summary` attribute (hours and days since / limit).
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_carbon_filter_due
-    name: Bento Box carbon
+    primary: Bento Box carbon
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_carbon_filter_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_carbon_filter_due', 'summary') }}"
     icon: mdi:air-filter
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_carbon_filter_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -227,13 +460,13 @@ sections:
         entity_id: input_button.p1s_carbon_filter_done
       confirmation:
         text: "Mark done: you replaced the Bento Box carbon pellets?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_panda_filter_due
-    name: Panda Breath filter
+    primary: Panda Breath filter
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_panda_filter_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_panda_filter_due', 'summary') }}"
     icon: mdi:air-filter
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_panda_filter_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -242,13 +475,13 @@ sections:
         entity_id: input_button.p1s_panda_filter_done
       confirmation:
         text: "Mark done: you checked the Panda Breath filter?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_rods_due
-    name: Carbon rods
+    primary: Carbon rods
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_rods_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_rods_due', 'summary') }}"
     icon: mdi:ray-start-end
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_rods_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -257,13 +490,13 @@ sections:
         entity_id: input_button.p1s_rods_done
       confirmation:
         text: "Mark done: you wiped the carbon rods (dry or IPA, no oil)?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_belts_due
-    name: Belt tension
+    primary: Belt tension
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_belts_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_belts_due', 'summary') }}"
     icon: mdi:sync
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_belts_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -272,13 +505,13 @@ sections:
         entity_id: input_button.p1s_belts_done
       confirmation:
         text: "Mark done: you checked the belt tension?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_steinwipe_due
-    name: SteinWipe pad
+    primary: SteinWipe pad
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_steinwipe_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_steinwipe_due', 'summary') }}"
     icon: mdi:brush
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_steinwipe_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -287,13 +520,13 @@ sections:
         entity_id: input_button.p1s_steinwipe_done
       confirmation:
         text: "Mark done: you checked (or replaced) the SteinWipe pad?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_fans_due
-    name: Fans dusted
+    primary: Fans dusted
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_fans_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_fans_due', 'summary') }}"
     icon: mdi:fan
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_fans_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -302,13 +535,13 @@ sections:
         entity_id: input_button.p1s_fans_done
       confirmation:
         text: "Mark done: you dusted the hotend, part, aux and chamber fans?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_z_screws_due
-    name: Z lead screws
+    primary: Z lead screws
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_z_screws_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_z_screws_due', 'summary') }}"
     icon: mdi:screw-lag
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_z_screws_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -317,13 +550,13 @@ sections:
         entity_id: input_button.p1s_z_screws_done
       confirmation:
         text: "Mark done: you cleaned and greased the Z lead screws?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_nozzle_due
-    name: Hotend / nozzle
+    primary: Hotend / nozzle
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_nozzle_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_nozzle_due', 'summary') }}"
     icon: mdi:printer-3d-nozzle-alert
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_nozzle_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -332,13 +565,13 @@ sections:
         entity_id: input_button.p1s_nozzle_done
       confirmation:
         text: "Mark done: you inspected the hotend and hardened nozzle?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_ams_ptfe_due
-    name: AMS PTFE + feeders
+    primary: AMS PTFE + feeders
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_ams_ptfe_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_ams_ptfe_due', 'summary') }}"
     icon: mdi:pipe
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_ams_ptfe_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -347,13 +580,13 @@ sections:
         entity_id: input_button.p1s_ams_ptfe_done
       confirmation:
         text: "Mark done: you checked the AMS PTFE tubes and feeders?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_eibos_due
-    name: EIBOS dryer
+    primary: EIBOS dryer
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_eibos_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_eibos_due', 'summary') }}"
     icon: mdi:tumble-dryer
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_eibos_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -362,13 +595,13 @@ sections:
         entity_id: input_button.p1s_eibos_done
       confirmation:
         text: "Mark done: you checked the EIBOS dryer?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_firmware_due
-    name: Firmware + notes
+    primary: Firmware + notes
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_firmware_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_firmware_due', 'summary') }}"
     icon: mdi:update
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_firmware_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -377,13 +610,13 @@ sections:
         entity_id: input_button.p1s_firmware_done
       confirmation:
         text: "Mark done: you checked firmware and release notes (then the SteinWipe location check)?"
-    hold_action:
-      action: more-info
-  - type: tile
+    hold_action: {action: more-info}
+  - type: custom:mushroom-template-card
     entity: binary_sensor.p1s_ams_desiccant_due
-    name: AMS desiccant
+    primary: AMS desiccant
+    secondary: "{{ 'Due' if is_state('binary_sensor.p1s_ams_desiccant_due', 'on') else 'OK' }} · {{ state_attr('binary_sensor.p1s_ams_desiccant_due', 'summary') }}"
     icon: mdi:water-percent-alert
-    state_content: [state, summary]
+    color: "{{ 'red' if is_state('binary_sensor.p1s_ams_desiccant_due', 'on') else 'green' }}"
     grid_options: {columns: 4}
     tap_action:
       action: perform-action
@@ -392,5 +625,4 @@ sections:
         entity_id: input_button.p1s_ams_desiccant_done
       confirmation:
         text: "Mark done: you changed or dried the AMS desiccant?"
-    hold_action:
-      action: more-info
+    hold_action: {action: more-info}

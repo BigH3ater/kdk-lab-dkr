@@ -39,7 +39,7 @@ local-only `node-red` user (admin, required by the websocket nodes) instead of t
 | Images | `ghcr.io/home-assistant/home-assistant:2026.11.3`, `eclipse-mosquitto:2.0.23`, `ghcr.io/koenkk/zigbee2mqtt:2.14.4`, `nodered/node-red:5.0.10`, `traefik:v3.8.0`, `kdk/roborock-map:local` (built on the host); registry images digest-pinned in `stacks/home-assistant/compose.yaml`, Renovate proposes updates |
 | Login | **Authelia OIDC** (`hass-oidc-auth` custom component, client `homeassistant`, Authelia policy `ha_access` = LLDAP group **`ha-users`** with 2FA; `ha-admins` → HA admin role); local login kept as fallback (usernames `jmack`/`rach`) |
 | Theme | **Kodiak** (INK GROUND dark, `config/themes/kodiak.yaml`), a dark-only `modes:` theme set as backend default on start; carries the MD3 / `ha-color-*` tokens the 2026.4+ frontend uses (see [Theme tokens after 2026.4](#theme-tokens-after-20264)) |
-| Dashboards | **Home** (`/home-controls`: Main · Basement · Systems · Vacuums · Printer · Phone tabs, vacuum map subview) and **Bambu** (`/printer-bambu`) — YAML-mode, registered in `config/packages/lovelace.yaml` (the only registration; Roborock, Homelab and the Dashboard Demo were retired 2026-12-08, redesign step 7). Resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS); any storage-mode dashboard made in the UI also stays in `.storage` |
+| Dashboards | **Home** (`/home-controls`: Main · Basement · Systems · Vacuums · Printer · Phone tabs, vacuum map subview), the only dashboard — YAML-mode, registered in `config/packages/lovelace.yaml` (the only registration; Roborock, Homelab and the Dashboard Demo were retired 2026-12-08, redesign step 7; both Bambu dashboards in the 2026-12 printer rework). Resources stay in `.storage` (`resource_mode: storage`, so the Marketplace can register card JS); any storage-mode dashboard made in the UI also stays in `.storage` |
 | 3D printer | P1S heater watchdog (R1–R7) on the Panda Breath + EIBOS plugs, print/heater/dryer hour counters, maintenance due sensors (`config/packages/printer.yaml`); built 2026-11-29, printer wired 2026-11-30 (plugs, smoke alarm, Panda not yet) — see [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29) |
 | Home controls | per-room sections: shades (Zigbee covers), theater lights (+group), thermostat, ceiling fan, outlets, dishwasher, speakers/TVs; names, areas and floors follow [Areas, floors and naming](#areas-floors-and-naming-2026-12) |
 | Homelab telemetry | REST sensors pulling [[observability]] Prometheus (`10.1.20.30:9090`): iDRAC fans/temps/power + per-host CPU/mem/uptime, plus the [[nut]] UPS |
@@ -67,17 +67,27 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
   deferred until the tablets are deployed. Apple TV / HomePod players are off it until
   the voice pilot.
   The family reaches it same-tab from the home.kmkdp.com Kodiak sidebar.
-- **3D Printer** (`/home-controls/printer`, the Printer tab of the Home dashboard,
-  `dashboards/home/printer.yaml`) — watchdog on/latched/reset, heater plugs and
-  power, chamber temp, run-time counters, maintenance due tiles (tap = mark done).
-  See [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29).
-- **Bambu** (`/printer-bambu`, `config/dashboards/bambu.yaml`, since 2026-11-30)
-  — P1S status/camera, current print, AMS 1 + AMS HT, watchdog tiles (plug and
-  watchdog tiles open more-info, no one-tap toggles; status card in the minimal style, which has no print controls; do not switch it to `simple`) and a
-  link to the 3D Printer page. The ha-bambulab cards load from the storage-mode
-  resource `/bambu_lab/ha-bambulab-cards.js`; YAML dashboards use it too because
-  the main `lovelace` mode is `storage`. Registered in `config/packages/lovelace.yaml`
-  as `printer-bambu` (not `dashboard-bambu`: that was the old storage dashboard).
+- **Printer** (`/home-controls/printer`, the Printer tab of Home,
+  `dashboards/home/printer.yaml`, reworked to the standard 2026-12) — the one P1S
+  page: Now printing (camera, ha-bambulab print status card in the minimal style,
+  which has no print controls; do not switch it to `simple`; job, progress, time left,
+  temperatures, filament; a latched-trip alert on top), AMS (AMS 1 + AMS HT, HT drying),
+  Watchdog (alerts, latches, **Enable / Disable watchdog** and **Reset trips**, each
+  asking first; heaters and plugs as state only, never toggled from the dashboard) and
+  Maintenance (run time, due tasks: tap = mark done). The Phone tab has a read-only
+  `#printer` pop-up. Layout and safety rules:
+  [dashboard standard §6](../reference/ha-dashboards.md#6-vacuums-and-the-printer); see
+  [3D printer](#3d-printer-p1s-heater-watchdog-and-maintenance-2026-11-29). The
+  ha-bambulab cards load from the storage-mode resource
+  `/bambu_lab/ha-bambulab-cards.js` (bundle 0.8.5); YAML dashboards use it too
+  because `resource_mode` is `storage`.
+- **Bambu** — retired in the 2026-12 printer rework (owner decisions 2026-12-11): the
+  YAML dashboard `/printer-bambu` (`bambu.yaml`, since 2026-11-30) moved into the
+  Printer tab and was removed from `lovelace.yaml`; its UI-made storage duplicate
+  `/dashboard-bambu` is deleted by hand after that PR (heading, tile, one navigate
+  button to the Printer tab and ha-bambulab cards, all on `p1s_*` entities; its error
+  card and `hide_controls` / `show_end_time` / `show_percentage` options do not exist
+  in bundle 0.8.5).
 - **Retired 2026-12-08** (redesign step 7): the old **Roborock** dashboard (its
   vacuum page and map moved to Home's Vacuums tab in step 6; its notes live in
   [Vacuums tab](#vacuums-tab-roborock-2026-11-04-miss-slave-since-2026-12-06) and
@@ -122,7 +132,7 @@ ink-surface). Plain ash only reaches 3.94:1 there. Links use light-ember
 
 Since redesign step 6 (2026-12-07) the vacuum page is Home's **Vacuums tab**
 (`config/dashboards/home/vacuums.yaml`, layout in the
-[dashboard standard §6](../reference/ha-dashboards.md#6-vacuums-and-the-printer-owned-elsewhere));
+[dashboard standard §6](../reference/ha-dashboards.md#6-vacuums-and-the-printer));
 helpers in `config/packages/roborock.yaml`. The old standalone Roborock dashboard
 was retired in step 7 (2026-12-08); the package's notifications open the Vacuums tab
 (`url: /home-controls/vacuums`).
@@ -662,8 +672,8 @@ waiting for; after 21:00 one quiet notice says why it skipped.
 
 ## 3D printer (P1S) heater watchdog and maintenance (2026-11-29)
 
-`config/packages/printer.yaml`, page **3D Printer** (`/home-controls/printer`, a
-second view on the Home dashboard). Plan and hardware: vault `1. Projects/maker-tools/p1s-home-assistant.md`.
+`config/packages/printer.yaml`, page **Printer** (`/home-controls/printer`, the
+Printer tab of Home; the phone has a read-only `#printer` pop-up). Plan and hardware: vault `1. Projects/maker-tools/p1s-home-assistant.md`.
 Tests: [Test the printer heater watchdog](../runbooks/test-printer-heater-watchdog.md).
 
 The Bambu P1S runs with a **BIQU Panda Breath** chamber heater and an **EIBOS
@@ -741,7 +751,8 @@ Adapter notes:
   Without it a plug that stops answering keeps its last power reading, and R4/R6
   never see it go `unavailable`.
 - Nothing in HA switches the EIBOS on: it runs on its own dryer settings, and the
-  `switch.p1s_eibos_plug` wrapper is for the watchdog and the page only.
+  `switch.p1s_eibos_plug` wrapper is for the watchdog (the Printer tab only shows its
+  state; since the 2026-12 rework no dashboard card switches it).
 - `switch.p1s_panda_plug` refuses `turn_on`:
   - while the Panda trip is latched;
   - while the Panda has **no chamber temperature** (before PR 2, or when its MQTT is
@@ -784,7 +795,10 @@ first created and then restored across restarts (no `initial`).
   - It stays quiet before pairing, while `sensor.p1s_unwired_count`'s `missing_core`
     (everything except the Panda telemetry) is not empty.
 - The page has no toggle for it: **Enable / Disable watchdog** buttons, each with a
-  confirmation.
+  confirmation. The plugs and the trip latches have no toggle on the page either
+  (state only since the 2026-12 rework): turn a plug on at the plug itself, or, as an
+  HA admin, from its entity page (Settings → Entities is admin-only), where the wrapper
+  still refuses while a trip is latched. Non-admins use the button on the plug.
 
 Every trip runs `script.p1s_trip`. It takes the readings first, switches the plug(s)
 off, sets the latches, then in parallel (each step `continue_on_error`):

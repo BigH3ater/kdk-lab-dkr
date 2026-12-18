@@ -1,6 +1,6 @@
 ---
 title: Test the printer heater watchdog (P1S, Panda Breath, EIBOS)
-updated: 2026-11-30
+updated: 2026-12-18
 ---
 
 # Test the printer heater watchdog
@@ -27,7 +27,7 @@ All of these must be true:
 2. The adapter edit is deployed (every `# SET AFTER PAIRING:` line in
    `printer.yaml` points at a real entity), and HA was restarted once after the
    first deploy of the package.
-3. On the **3D Printer** page (`/home-controls/printer`), *Sources without data*
+3. On the **Printer** tab (`/home-controls/printer`, Watchdog section), *Sources without data*
    reads **0**. Before PR 2 it reads **3**: the Panda chamber temp, the sensor
    fault and drying have no data yet. Then skip the tests marked *(PR 2)*. With
    only the printer wired (no plugs or smoke alarm yet) it reads **8** (9 if Total Usage is still unavailable): do
@@ -65,7 +65,9 @@ first). R1 and R7 act even with the watchdog off.
    like a rising temperature does.
 3. Within about 1 min: a **critical** R1 alert, the Panda plug off, and *Panda trip
    latched* on. The **Trip latched** banner names the cause.
-4. **Latch, page:** tap *Panda Breath plug*. It stays off, and a note says the trip is latched.
+4. **Latch, HA:** the Printer tab has no plug toggle (since 2026-12), so open
+   `switch.p1s_panda_plug` in Settings → Entities (admin-only: run this test as an HA
+   admin) and turn it on. It stays off, and a note says the trip is latched.
 5. **Latch, other routes:** press the button on the plug, or toggle it in
    `zigbee.kmkdp.com`. It comes on, then goes off again within seconds, with a
    "switched off again" note.

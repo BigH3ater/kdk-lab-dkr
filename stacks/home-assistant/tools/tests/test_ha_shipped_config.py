@@ -7,7 +7,8 @@ integration (2026-11-08: tm_* helpers, sensor.treadmill_*, the Treadmill dashboa
 the P1S AMS humidity adapter and its desiccant-alert limits (2026-11-30: EIBOS heater lid),
 and the Roborock mop day (2026-12-06: Miss Slave took the main floor, vacuum only; the
 mop/tank helpers, the water-empty alert, Spare Bedroom 1 and Front Door Entry rooms),
-and the Roborock, Homelab and Dashboard Demo dashboards (2026-12-08, redesign step 7).
+and the Roborock, Homelab and Dashboard Demo dashboards (2026-12-08, redesign step 7),
+and both Bambu dashboards (2026-12, printer rework: Home's Printer tab replaces them).
 """
 import re
 from pathlib import Path
@@ -42,9 +43,11 @@ def test_no_retired_entities_anywhere():
 
 
 # Redesign step 7 (2026-12-08): /roborock-vac -> Home's Vacuums tab, /homelab-hw -> Grafana,
-# /dash-demo -> the standard + Home. Only home-controls and printer-bambu are registered.
-RETIRED_DASHBOARDS = re.compile(r"roborock-vac|dash-demo|homelab-hw")
-REGISTERED_DASHBOARDS = {"home-controls": "dashboards/home.yaml", "printer-bambu": "dashboards/bambu.yaml"}
+# /dash-demo -> the standard + Home. Printer rework (owner 2026-12-11): /printer-bambu (YAML)
+# and /dashboard-bambu (its UI-made storage duplicate) -> Home's Printer tab. Only
+# home-controls is registered.
+RETIRED_DASHBOARDS = re.compile(r"roborock-vac|dash-demo|homelab-hw|printer-bambu|dashboard-bambu")
+REGISTERED_DASHBOARDS = {"home-controls": "dashboards/home.yaml"}
 
 
 def test_retired_dashboards_stay_gone():
@@ -56,12 +59,12 @@ def test_retired_dashboards_stay_gone():
     hits = [f"{p.relative_to(HA.parent)}: {m}" for p in files
             for m in RETIRED_DASHBOARDS.findall(p.read_text(encoding="utf-8"))]
     assert hits == []
-    for gone in ("homelab.yaml", "roborock.yaml", "dash-demo.yaml", "dash-demo"):
+    for gone in ("homelab.yaml", "roborock.yaml", "dash-demo.yaml", "dash-demo", "bambu.yaml"):
         assert not (DASH / gone).exists(), gone
 
 
 def test_lovelace_registers_only_kept_dashboards():
-    """packages/lovelace.yaml registers exactly Home and Bambu, each pointing at a shipped file."""
+    """packages/lovelace.yaml registers exactly Home, pointing at a shipped file."""
     import yaml
 
     dashboards = yaml.safe_load((PKG / "lovelace.yaml").read_text(encoding="utf-8"))["lovelace"]["dashboards"]
@@ -202,8 +205,8 @@ STYLE_B = re.compile(r"mushroom-[a-z-]+|bubble-card")
 # Cards the standard does not cover, each owned by its own dashboard. button-card is
 # gone with the demo (step 7) and so is disallowed everywhere.
 CARD_OWNERS = {
-    "ha-bambulab-ams-card": "bambu.yaml",         # printer session owns Bambu
-    "ha-bambulab-print": "bambu.yaml",
+    "ha-bambulab-ams-card": "home/printer.yaml",  # the Printer tab only (print status + AMS)
+    "ha-bambulab-print": "home/printer.yaml",     # ha-bambulab-print_status-card ([a-z0-9-] stops at "_")
     "xiaomi-vacuum-map-card": "home/vacuum-map.yaml",  # the vacuum map subview only
 }
 
