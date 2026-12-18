@@ -1782,6 +1782,10 @@ console.log("M13 -- office by area + 19:30 office catch-up (2026-12-18)");
   ok(!r[0] && r[1] && /still shut/.test(r[2].notify.title) && /Skipped today/.test(r[2].notify.message)
      && !/19:30/.test(r[2].notify.message) && r[2].notify.tag === "rr_office_catchup" && r[2].notify.urgent === false,
      "catch-up 0.0 m² -> no stamp, one 'still shut, skipped today' notice");
+  // the headline evening: the morning already left 0.0, the catch-up reports 0.0 again (no state change, last_changed before t0)
+  r = done(m0(), fcu(), A("0.0", T0 - 9 * 3600e3), T0 + 176e3);
+  ok(!r[0] && r[1] && /still shut/.test(r[2].notify.title) && /\(0\.0 m² cleaned/.test(r[2].notify.message),
+     "catch-up 0.0 m² unchanged since the morning -> 'still shut' with the area, not 'no area reported'");
   r = done(m0(), fcu(), A("8.6", T0 + 15 * 60e3), T0 + 17 * 60e3);
   ok(r[0] && !r[1] && r[2] && r[2].notify.message === "clear_notification" && r[2].notify.tag === "rr_office_catchup",
      "catch-up cleaned -> stamped (out0) and the morning notice cleared");
