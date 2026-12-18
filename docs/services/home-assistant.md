@@ -84,9 +84,10 @@ Every dashboard PR follows the [dashboard standard](../reference/ha-dashboards.m
 - **Bambu** — retired in the 2026-12 printer rework (owner decisions 2026-12-11): the
   YAML dashboard `/printer-bambu` (`bambu.yaml`, since 2026-11-30) moved into the
   Printer tab and was removed from `lovelace.yaml`; its UI-made storage duplicate
-  `/dashboard-bambu` is deleted by hand after that PR (only ha-bambulab cards; its
-  error card and `hide_controls` / `show_end_time` / `show_percentage` options do not
-  exist in bundle 0.8.5).
+  `/dashboard-bambu` is deleted by hand after that PR (heading, tile, one navigate
+  button to the Printer tab and ha-bambulab cards, all on `p1s_*` entities; its error
+  card and `hide_controls` / `show_end_time` / `show_percentage` options do not exist
+  in bundle 0.8.5).
 - **Retired 2026-12-08** (redesign step 7): the old **Roborock** dashboard (its
   vacuum page and map moved to Home's Vacuums tab in step 6; its notes live in
   [Vacuums tab](#vacuums-tab-roborock-2026-11-04-miss-slave-since-2026-12-06) and
@@ -702,7 +703,8 @@ Adapter notes:
   Without it a plug that stops answering keeps its last power reading, and R4/R6
   never see it go `unavailable`.
 - Nothing in HA switches the EIBOS on: it runs on its own dryer settings, and the
-  `switch.p1s_eibos_plug` wrapper is for the watchdog and the page only.
+  `switch.p1s_eibos_plug` wrapper is for the watchdog (the Printer tab only shows its
+  state; since the 2026-12 rework no dashboard card switches it).
 - `switch.p1s_panda_plug` refuses `turn_on`:
   - while the Panda trip is latched;
   - while the Panda has **no chamber temperature** (before PR 2, or when its MQTT is
@@ -746,9 +748,9 @@ first created and then restored across restarts (no `initial`).
     (everything except the Panda telemetry) is not empty.
 - The page has no toggle for it: **Enable / Disable watchdog** buttons, each with a
   confirmation. The plugs and the trip latches have no toggle on the page either
-  (state only since the 2026-12 rework): turn a plug on at the plug, or from its
-  entity page (Settings → Entities), where the wrapper still refuses while a trip is
-  latched.
+  (state only since the 2026-12 rework): turn a plug on at the plug itself, or, as an
+  HA admin, from its entity page (Settings → Entities is admin-only), where the wrapper
+  still refuses while a trip is latched. Non-admins use the button on the plug.
 
 Every trip runs `script.p1s_trip`. It takes the readings first, switches the plug(s)
 off, sets the latches, then in parallel (each step `continue_on_error`):

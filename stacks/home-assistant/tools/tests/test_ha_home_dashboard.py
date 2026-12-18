@@ -403,6 +403,18 @@ WATCHDOG_BUTTONS = {
     ),
 }
 NONE = {"action": "none"}
+LOCKED_RE = re.compile("|".join(re.escape(e) + r"\b" for e in sorted(PRINTER_LOCKED)))
+# The only actions on Home that may name a locked id, compared as whole mappings.
+ALLOWED_LOCKED_ACTIONS = [
+    {
+        "action": "perform-action",
+        "perform_action": service,
+        "target": {"entity_id": target},
+        "confirmation": {"text": text},
+    }
+    for service, target, text in WATCHDOG_BUTTONS.values()
+    if target in PRINTER_LOCKED
+]
 CARD_ACTIONS = ("tap_action", "hold_action", "double_tap_action")
 ICON_ACTIONS = ("icon_tap_action", "icon_hold_action", "icon_double_tap_action")
 # Mushroom 5.3.0 template card and the native tile default icon_tap_action to toggle for
@@ -484,13 +496,11 @@ def test_printer_locked_entities_never_toggle():
         for where, action in _actions(v):
             if action.get("action") == "toggle" and v["path"] == "printer":
                 hits.append(f"printer{where}: one-tap toggle")
-            locked = set(_targets(action)) & PRINTER_LOCKED
-            if locked and (
-                locked != {"input_boolean.p1s_watchdog_enabled"}
-                or action.get("perform_action") not in ("input_boolean.turn_on", "input_boolean.turn_off")
-                or not (action.get("confirmation") or {}).get("text")
-            ):
-                hits.append(f"{v['path']}{where}: acts on {sorted(locked)}")
+            # any locked id anywhere in the action (target, data, service_data,
+            # entity_id, templates) fails, unless it is exactly a confirmed watchdog button
+            named = set(LOCKED_RE.findall(json.dumps(action)))
+            if named and action not in ALLOWED_LOCKED_ACTIONS:
+                hits.append(f"{v['path']}{where}: acts on {sorted(named)}")
     assert hits == []
 
 

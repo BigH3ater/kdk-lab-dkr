@@ -343,8 +343,9 @@ Safety rules (the tests check them):
   to `none` (no more-info either: it has a toggle). No `tile` for them: the 2026.11 tile
   and the Mushroom 5.3.0 template card default the **icon** tap to toggle for
   `switch` / `input_boolean` (press for buttons); a template card with such an entity
-  sets every `icon_*_action`. A plug is turned on at the plug or from its entity
-  page, not from the dashboard.
+  sets every `icon_*_action`. A plug is turned on at the plug itself or, by an
+  HA admin, from its entity page (Settings → Entities is admin-only), never from the
+  dashboard.
 - The watchdog changes only through Enable / Disable watchdog and Reset trips, with
   their confirmation texts unchanged; those cards carry no `entity`.
 - Custom cards beyond style B: `ha-bambulab-print_status-card` and

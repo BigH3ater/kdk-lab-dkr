@@ -66,8 +66,8 @@ first). R1 and R7 act even with the watchdog off.
 3. Within about 1 min: a **critical** R1 alert, the Panda plug off, and *Panda trip
    latched* on. The **Trip latched** banner names the cause.
 4. **Latch, HA:** the Printer tab has no plug toggle (since 2026-12), so open
-   `switch.p1s_panda_plug` in Settings → Entities and turn it on. It stays off, and a
-   note says the trip is latched.
+   `switch.p1s_panda_plug` in Settings → Entities (admin-only: run this test as an HA
+   admin) and turn it on. It stays off, and a note says the trip is latched.
 5. **Latch, other routes:** press the button on the plug, or toggle it in
    `zigbee.kmkdp.com`. It comes on, then goes off again within seconds, with a
    "switched off again" note.
