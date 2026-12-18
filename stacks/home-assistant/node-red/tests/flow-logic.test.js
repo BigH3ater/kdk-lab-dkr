@@ -46,6 +46,10 @@
  * closet, Rachel's office) on fan max + route deep_plus, the rest on balanced +
  * standard, water always off; the closet runs as its own job before the two
  * baths; battery gates 75 % / 45 %. Section M10.
+ *
+ * 2026-12-18 (feat/rr-office-catchup): office done? by cleaned AREA (< 1 m² =
+ * door shut, not stamped) instead of wall time, and the 19:30 office catch-up
+ * (f_cu, group 10). Section M13.
  */
 const fs = require("fs");
 const path = require("path");
@@ -422,7 +426,7 @@ console.log("E -- Rachel's office runs as its own last job (2026-11-05)");
   let r = withDate(T + 9 * 60e3, () => run(OFFICE.done, Object.assign({}, m), f));
   ok(r[0] && !r[1] && !r[2] && f.get("rr_pending") === "", "9-min office -> done (out0, stamps)");
   r = withDate(T + 60e3, () => run(OFFICE.done, Object.assign({}, m), mkFlow({ rr_waitgen: 5 })));
-  ok(!r[0] && r[1] && r[2] && r[2].notify.tag === "rr_short_zone", "1-min office -> no stamp, run moves on, notice");
+  ok(!r[0] && r[1] && r[2] && r[2].notify.tag === "rr_office_catchup", "1-min office (area unknown) -> no stamp, run moves on, notice");
   eq(run(OFFICE.done, { rr_wgen: 3 }, mkFlow({ rr_waitgen: 5 })), null, "stale office wait success dropped");
   eq(run(OFFICE.done, { rr_wgen: 5 }, mkFlow({ rr_waitgen: 5, rr_cancel: true })), null, "office done dropped when cancelled");
   ok(run(OFFICE.done, { rr_wgen: 5 }, mkFlow({ rr_waitgen: 5 }))[0], "no start time (reconnect recovery) -> done");
@@ -439,7 +443,7 @@ console.log("E -- Rachel's office runs as its own last job (2026-11-05)");
   eq(run(OFFICE.guardBat, { rr_wgen: 7 }, mkFlow({ rr_waitgen: 8 })), null, "stale battery success dropped");
   eq(run(OFFICE.guardBat, { rr_wgen: 8 }, mkFlow({ rr_waitgen: 8, rr_cancel: true })), null, "battery ok dropped when cancelled");
   const sk = run(OFFICE.batTimeout, { rr_wgen: 8 }, mkFlow({ rr_waitgen: 8 }));
-  ok(sk[0] && sk[1].rr_evt === "officeskip" && sk[2].notify.tag === "rr_office_skipped" && sk[2].notify.urgent === false,
+  ok(sk[0] && sk[1].rr_evt === "officeskip" && sk[2].notify.tag === "rr_office_catchup" && sk[2].notify.urgent === false,
      "battery timeout -> continue + officeskip + notice");
   ok(!("rr_stage" in sk[0]), "battery timeout is not a stall");
   eq(run(OFFICE.batTimeout, { rr_wgen: 7 }, mkFlow({ rr_waitgen: 8 })), null, "stale battery timeout dropped");
@@ -1627,6 +1631,228 @@ console.log("M12 -- second review: recharge watcher drop rule, run generation, f
   }
   // closet and baths count recharges separately
   ok(!("rr_rc_C" in run("f_r2part", { rr_rc_C: 2, rr_r2_next: "baths" }, mkFlow({}))), "f_r2part resets the closet/baths recharge counter");
+}
+
+// ===========================================================================
+// 2026-12-18 (feat/rr-office-catchup): the office door is shut on workdays.
+// 12-09/10/11/17 the office job cleaned 0.0 m² in ~1.4 min, went home, and the
+// 2-min wall-time check (home ~3 min after the start) stamped it cleaned.
+// office done? now goes by sensor.miss_slave_cleaning_area (< 1 m² = not
+// cleaned) and a 19:30 catch-up (f_cu, group 10) runs the office alone once.
+console.log("M13 -- office by area + 19:30 office catch-up (2026-12-18)");
+{
+  const CU = { due: "i_cu", tick: "i_cutick", fn: "f_cu", tr: "lo_tr_cu", n: "lo_n_cu", g: "g_cu" };
+  // ---- wiring
+  ok(byId[CU.due].type === "inject" && byId[CU.due].crontab === "30 19 * * *" && byId[CU.due].payload === "due"
+     && !("d" in byId[CU.due]), "i_cu: every day 19:30, payload due, enabled");
+  ok(byId[CU.tick].repeat === "60" && byId[CU.tick].once === true && byId[CU.tick].payload === "tick", "i_cutick: 60 s tick, also at startup");
+  eq(byId[CU.due].wires, [[CU.fn]], "i_cu -> f_cu");
+  eq(byId[CU.tick].wires, [[CU.fn]], "i_cutick -> f_cu");
+  ok(byId[CU.fn].outputs === 3, "f_cu has 3 outputs");
+  eq(byId[CU.fn].wires, [[CU.tr], [OFFICE.modeSet], [CU.n]], "f_cu -> tracker / office stage at mode: vacuum (O) / notify");
+  ok(byId["li_tr"].links.includes(CU.tr) && byId["li_notify"].links.includes(CU.n), "link-ins list the catch-up link-outs");
+  ok(byId[CU.tr].links[0] === "li_tr" && byId[CU.n].links[0] === "li_notify", "catch-up link-outs point at tracker / notify");
+  ok(Object.values(CU).filter((id) => id !== CU.g).every((id) => byId[CU.g].nodes.includes(id) && byId[id].g === CU.g),
+     "catch-up nodes in group 10");
+  ok(byId["cat_mid"].scope.includes(OFFICE.modeSet) && byId["cat_mid"].scope.includes(OFFICE.clean),
+     "a failed catch-up command is caught like the daily office stage (cat_mid)");
+  ok(!byId["i_31"].wires.flat().includes(CU.fn) && !byId["i_32"].wires.flat().includes(CU.fn), "daily schedule wiring unchanged");
+
+  // ---- f_cu decisions
+  const DAY = (h, m) => new Date(2026, 11, 18, h, m, 0).getTime();
+  const YDAY = Math.floor(new Date(2026, 11, 17, 10, 10).getTime() / 1000);
+  const TODAY = Math.floor(DAY(10, 30) / 1000);
+  const office = (ts) => ({ state: "x", attributes: { timestamp: ts } });
+  const S = (o) => mkGlobal(state(Object.assign({
+    "sensor.miss_slave_status": "charging", "vacuum.miss_slave": "docked", "sensor.miss_slave_battery": "100",
+    "binary_sensor.rr_job_active": "off", "binary_sensor.miss_slave_cleaning": "off",
+    "input_boolean.rr_schedules_paused": "off", "input_datetime.rr_last_clean_rachels_office": office(YDAY),
+  }, o || {})));
+  const cu = (payload, fl, g, t) => withDate(t || DAY(19, 30), () => run(CU.fn, { payload }, fl, g || S()));
+  const none = (r) => Array.isArray(r) && r.every((x) => x === null);
+
+  // ready at 19:30: start (a morning stall left rr_cancel set)
+  let fl = mkFlow({ rr_cancel: true, rr_startgen: 4, rr_pending: "x", rr_run: { active: false, phase: "Stalled — Rachel's office (last)", cancelled: true } });
+  let r = cu("due", fl);
+  ok(r[0] && r[0].rr_evt === "catchup" && r[1] && !r[2], "19:30, docked, 100 %, office not cleaned today -> start (tracker + office stage)");
+  ok(fl.get("rr_cancel") === false && fl.get("rr_startgen") === 5 && fl.get("rr_pending") === "", "start: fresh run generation, rr_cancel cleared");
+  ok(fl.get("rr_cu").state === "running" && fl.get("rr_cu").day === "2026-12-18", "rr_cu: running today");
+  ok(none(cu("tick", fl, S(), DAY(19, 31))), "one attempt per day: the tick does nothing after the start");
+  ok(none(cu("due", fl, S(), DAY(19, 30))), "a second 19:30 trigger the same day does nothing");
+  // the next day is a new day
+  fl.set("rr_run", { active: false, phase: "Complete" });
+  ok(cu("due", fl, S(), new Date(2026, 11, 19, 19, 30).getTime())[1], "next day: a new attempt");
+
+  // not needed / paused
+  fl = mkFlow({});
+  ok(none(cu("due", fl, S({ "input_datetime.rr_last_clean_rachels_office": office(TODAY) }))) && fl.get("rr_cu").state === "not needed",
+     "office stamped today -> no catch-up");
+  fl = mkFlow({});
+  ok(none(cu("due", fl, S({ "input_boolean.rr_schedules_paused": "on" }))) && fl.get("rr_cu").state === "paused", "schedules paused -> no catch-up");
+  ok(none(cu("tick", fl, S(), DAY(19, 40))), "paused at 19:30 stays off for the day, even if unpaused later");
+  fl = mkFlow({});
+  ok(none(cu("due", fl, S({ "sensor.miss_slave_battery": "30" }))) && fl.get("rr_cu").state === "wait", "battery 30 % -> wait");
+  ok(none(cu("tick", fl, S({ "input_boolean.rr_schedules_paused": "on" }), DAY(19, 45))) && fl.get("rr_cu").state === "paused",
+     "paused while waiting -> dropped");
+  fl = mkFlow({});
+  cu("due", fl, S({ "sensor.miss_slave_battery": "30" }));
+  ok(none(cu("tick", fl, S({ "input_datetime.rr_last_clean_rachels_office": office(Math.floor(DAY(19, 50) / 1000)) }), DAY(19, 51)))
+     && fl.get("rr_cu").state === "not needed", "room button pressed while waiting -> dropped");
+
+  // waiting: battery, not docked, busy, live run, HA not loaded
+  for (const [o, name, extra] of [
+    [{ "sensor.miss_slave_battery": "44" }, "battery 44 %", {}],
+    [{ "sensor.miss_slave_status": "charger_disconnected", "vacuum.miss_slave": "idle" }, "off the dock", {}],
+    [{ "binary_sensor.rr_job_active": "on" }, "job open (rr_job_active)", {}],
+    [{ "binary_sensor.miss_slave_cleaning": "on" }, "robot cleaning", {}],
+    [{}, "a Node-RED run is live", { rr_run: { active: true, cancelled: false, phase: "Main floor sweep (6 rooms)" } }],
+  ]) {
+    fl = mkFlow(extra);
+    ok(none(cu("due", fl, S(o))) && fl.get("rr_cu").state === "wait", `19:30 ${name} -> waits`);
+    ok(none(cu("tick", fl, S(o), DAY(20, 59))) && fl.get("rr_cu").state === "wait", `20:59 ${name} -> still waiting, no notice`);
+  }
+  fl = mkFlow({});
+  cu("due", fl, S({ "sensor.miss_slave_battery": "30" }));
+  r = cu("tick", fl, S({ "sensor.miss_slave_battery": "45" }), DAY(20, 10));
+  ok(r[0] && r[1], "charged to 45 % at 20:10 -> starts");
+  fl = mkFlow({});
+  cu("due", fl, S({ "sensor.miss_slave_status": "charger_disconnected", "vacuum.miss_slave": "idle", "sensor.miss_slave_battery": "20" }));
+  r = cu("tick", fl, S({ "sensor.miss_slave_status": "charger_disconnected", "vacuum.miss_slave": "idle", "sensor.miss_slave_battery": "20" }), DAY(21, 0));
+  ok(!r[0] && !r[1] && r[2] && r[2].notify.urgent === false && r[2].notify.tag === "rr_office_catchup"
+     && /not on the dock \(charger disconnected\)/.test(r[2].notify.message) && /21:00/.test(r[2].notify.message),
+     "21:00 still off the dock -> skipped, one quiet notice with the reason");
+  ok(fl.get("rr_cu").state === "skipped" && none(cu("tick", fl, S(), DAY(21, 1))), "after the skip: nothing more today");
+  fl = mkFlow({});
+  cu("due", fl, mkGlobal({}));
+  ok(fl.get("rr_cu").state === "wait" && none(cu("tick", fl, mkGlobal({}), DAY(19, 31))), "HA states not loaded -> keeps waiting");
+  ok(cu("tick", fl, S(), DAY(19, 32))[1], "...then starts once they are");
+  ok(none(cu("tick", mkFlow({}), S(), DAY(19, 32))), "a tick with nothing due does nothing");
+  ok(none(cu("tick", mkFlow({ rr_cu: { day: "2026-12-17", state: "wait" } }), S(), DAY(8, 0))), "yesterday's wait is not carried over");
+
+  // the started msg passes the office profile check (rr_cancel was reset)
+  fl = mkFlow({ rr_cancel: true });
+  r = cu("due", fl);
+  const prof = mkGlobal(state({ "select.miss_slave_cleaning_mode": "vacuum", "select.miss_slave_mop_mode": "deep_plus",
+    "vacuum.miss_slave": { state: "docked", attributes: { fan_speed: "max" } } }));
+  ok(run(OFFICE.modeCheck, r[1], fl, prof)[0], "catch-up msg -> max + deep_plus check -> clean segment 8");
+  eq(byId[OFFICE.clean].wires, [[OFFICE.arm, OFFICE.evt]], "same clean / arm / evt chain as the daily office stage");
+  ok(/"segments": \[8\]/.test(byId[OFFICE.clean].data), "segment 8 only");
+
+  // ---- office done? by area
+  const T0 = new Date(2026, 11, 9, 10, 4, 9).getTime();   // 12-09: office started 10:04:09
+  const A = (area, changedMs, o) => mkGlobal(state(Object.assign({
+    "sensor.miss_slave_battery": "37", "sensor.miss_slave_cleaning_progress": "0", "sensor.miss_slave_status": "charging",
+    "sensor.miss_slave_cleaning_area": { state: String(area), last_changed: new Date(changedMs).toISOString() },
+  }, o || {})));
+  const done = (msg, fl, g, t) => withDate(t, () => run(OFFICE.done, msg, fl, g));
+  const m0 = () => ({ rr_wgen: 5, rr_office_t0: T0 });
+  // 12-09 replay: 0.0 m² reported 10:04:46, home 10:07:05 = 2.9 min (the old check stamped it)
+  fl = mkFlow({ rr_waitgen: 5 });
+  r = done(m0(), fl, A("0.0", T0 + 37e3), T0 + 176e3);
+  ok(!r[0] && r[1] && r[2] && !r[3], "12-09 replay: 0.0 m² after 2.9 min -> not stamped, run moves on (d_55), notice");
+  ok(r[2].notify.urgent === false && r[2].notify.tag === "rr_office_catchup" && /0\.0 m²/.test(r[2].notify.message)
+     && /retried at 19:30/.test(r[2].notify.message) && /door looked shut/.test(r[2].notify.title),
+     "notice: quiet, says the door looked shut and the 19:30 retry");
+  r = done(m0(), mkFlow({ rr_waitgen: 5 }), A("8.5", T0 + 14 * 60e3), T0 + 16 * 60e3);
+  ok(r[0] && !r[1] && !r[2], "8.5 m² in 16 min -> stamped, no notice");
+  ok(done(m0(), mkFlow({ rr_waitgen: 5 }), A("0.9", T0 + 60e3), T0 + 5 * 60e3)[1], "0.9 m² -> not cleaned");
+  ok(done(m0(), mkFlow({ rr_waitgen: 5 }), A("1.0", T0 + 60e3), T0 + 5 * 60e3)[0], "1.0 m² -> cleaned");
+  ok(done(m0(), mkFlow({ rr_waitgen: 5 }), A("9.0", T0 - 60e3), T0 + 100e3)[1],
+     "area unchanged since before the job (the baths' 9.0) -> not cleaned");
+  ok(done(m0(), mkFlow({ rr_waitgen: 5 }), A("unknown", T0), T0 + 9 * 60e3)[0], "area unknown, 9 min -> done (old rule)");
+  ok(done(m0(), mkFlow({ rr_waitgen: 5 }), A("unavailable", T0), T0 + 60e3)[1], "area unknown, 1 min -> not cleaned (old rule)");
+  ok(done({ rr_wgen: 5 }, mkFlow({ rr_waitgen: 5 }), A("0.0", T0), T0 + 9 * 60e3)[1], "no start time (reconnect / dock watcher), 0.0 m² -> not cleaned");
+  ok(done({ rr_wgen: 5 }, mkFlow({ rr_waitgen: 5 }), A("8.6", T0), T0 + 9 * 60e3)[0], "no start time, 8.6 m² -> done");
+  ok(done({ rr_wgen: 5, rr_office_t0: T0, rr_resumed: true }, mkFlow({ rr_waitgen: 5 }), A("6.0", T0 - 60e3), T0 + 60e3)[0],
+     "resumed after a recharge: no t0, the job's area counts");
+  r = done(m0(), mkFlow({ rr_waitgen: 5 }), A("0.0", T0, { "sensor.miss_slave_battery": "15", "sensor.miss_slave_cleaning_progress": "50" }), T0 + 20 * 60e3);
+  ok(r[3] && !r[0] && !r[1], "mid-job recharge still goes to the recharge watcher first");
+  // retry wording on the daily run
+  const msgOf = (fl, g, t) => done(m0(), fl, g, t)[2].notify.message;
+  ok(/Schedules are paused, so there is no retry today/.test(msgOf(mkFlow({ rr_waitgen: 5 }), A("0.0", T0 + 37e3, { "input_boolean.rr_schedules_paused": "on" }), T0 + 176e3)),
+     "paused -> says no retry today");
+  const late = new Date(2026, 11, 9, 19, 40).getTime();
+  ok(/once Miss Slave is docked and charged/.test(msgOf(mkFlow({ rr_waitgen: 5, rr_cu: { day: "2026-12-09", state: "wait" } }), A("0.0", late - 60e3), late)),
+     "after 19:30 with the catch-up waiting -> says it runs when ready");
+  ok(/no retry left today/.test(msgOf(mkFlow({ rr_waitgen: 5, rr_cu: { day: "2026-12-09", state: "skipped" } }), A("0.0", late - 60e3), late)),
+     "catch-up used today -> no retry left");
+  // on the catch-up
+  const fcu = () => mkFlow({ rr_waitgen: 5, rr_run: { active: true, cancelled: false, phase: "Rachel's office (catch-up)", catchup: true } });
+  r = done(m0(), fcu(), A("0.0", T0 + 37e3), T0 + 176e3);
+  ok(!r[0] && r[1] && /still shut/.test(r[2].notify.title) && /Skipped today/.test(r[2].notify.message)
+     && !/19:30/.test(r[2].notify.message) && r[2].notify.tag === "rr_office_catchup" && r[2].notify.urgent === false,
+     "catch-up 0.0 m² -> no stamp, one 'still shut, skipped today' notice");
+  // the headline evening: the morning already left 0.0, the catch-up reports 0.0 again (no state change, last_changed before t0)
+  r = done(m0(), fcu(), A("0.0", T0 - 9 * 3600e3), T0 + 176e3);
+  ok(!r[0] && r[1] && /still shut/.test(r[2].notify.title) && /\(0\.0 m² cleaned/.test(r[2].notify.message),
+     "catch-up 0.0 m² unchanged since the morning -> 'still shut' with the area, not 'no area reported'");
+  r = done(m0(), fcu(), A("8.6", T0 + 15 * 60e3), T0 + 17 * 60e3);
+  ok(r[0] && !r[1] && r[2] && r[2].notify.message === "clear_notification" && r[2].notify.tag === "rr_office_catchup",
+     "catch-up cleaned -> stamped (out0) and the morning notice cleared");
+  ok(/"message": \$\$\.notify\.message/.test(byId["s_notify"].data), "s_notify passes the message through (clear_notification)");
+
+  // ---- tracker
+  const ft = mkFlow({ rr_run: { active: false, phase: "Complete", cancelled: false, near: "" }, rr_cancel: false });
+  let tr = run("f_track", { rr_evt: "catchup" }, ft);
+  ok(ft.get("rr_run").active && ft.get("rr_run").catchup && tr[0][0].payload.phase === "Rachel's office (catch-up)" && tr[1].length === 0,
+     "catchup: live run, phase, no stamp");
+  eq(run("f_track", { rr_evt: "job" }, ft), null, "the robot starting the catch-up job is not 'outside the daily run'");
+  tr = run("f_track", { rr_evt: "office" }, ft);
+  eq(tr[0][0].payload.phase, "Rachel's office (catch-up)", "office event keeps the catch-up phase");
+  ok(run("f_track", { rr_evt: "recharge", rr_rc_stage: "O" }, ft)[0][0].payload.phase.startsWith("Rachel's office (catch-up) — recharging"),
+     "recharge phase names the catch-up");
+  tr = run("f_track", { rr_evt: "officedone" }, ft);
+  ok(tr[1].length === 1 && tr[1][0].payload.stamp === "input_datetime.rr_last_clean_rachels_office", "catch-up officedone stamps the office");
+  eq(tr[0][0].payload.phase, "Rachel's office done (catch-up)", "catch-up done phase");
+  tr = run("f_track", { rr_evt: "done" }, ft);
+  ok(tr[0][0].payload.phase === "Complete" && !ft.get("rr_run").active, "final empty -> Complete, run over");
+  run("f_track", { rr_evt: "start" }, ft);
+  ok(!ft.get("rr_run").catchup, "the next daily start clears the catch-up flag");
+  const fd = mkFlow({ rr_run: { active: true, phase: "Rachel's office (last)", cancelled: false, near: "" } });
+  eq(run("f_track", { rr_evt: "office" }, fd)[0][0].payload.phase, "Rachel's office (last)", "daily office phase unchanged");
+  eq(run("f_track", { rr_evt: "officedone" }, fd)[0][0].payload.phase, "All rooms done", "daily officedone phase unchanged");
+
+  // ---- hand stop
+  const live = { active: true, cancelled: false, phase: "Rachel's office (catch-up)", catchup: true };
+  const ctxUser = { user_id: "person-1" };
+  const ev = { data: { old_state: { state: "cleaning" }, new_state: { state: "idle", context: ctxUser } } };
+  ok(run("f_ev_idle", ev, mkFlow({ rr_run: live, rr_nr_uid: "nr" })), "a person stopping the catch-up is a hand stop");
+  fl = mkFlow({ rr_run: Object.assign({}, live), rr_waitgen: 9, rr_cu: { day: "2026-12-18", state: "running" } });
+  r = run("f_hstop", { rr_src: "hand" }, fl, mkGlobal(state({ "vacuum.miss_slave": "cleaning", "sensor.miss_slave_status": "segment_cleaning" })));
+  ok(fl.get("rr_cancel") === true && fl.get("rr_waitgen") === 10 && r[0] && r[2] && /evening retry of Rachel's office is cancelled/.test(r[2].notify.message),
+     "hand stop of the catch-up: cancel, end the job, dock, catch-up wording");
+  ok(fl.get("rr_cu").state === "running", "a stopped catch-up is not retried");
+  r = run("f_hstop", { rr_src: "hand" }, mkFlow({ rr_run: { active: true, cancelled: false, phase: "Main floor sweep (6 rooms)" } }), mkGlobal({}));
+  ok(/Tap Daily clean to restart/.test(r[2].notify.message), "daily hand-stop wording unchanged");
+  fl = mkFlow({ rr_run: { active: false, phase: "Complete" }, rr_cu: { day: "2026-12-18", state: "wait" } });
+  r = run("f_hstop", { rr_src: "button" }, fl, mkGlobal(state({ "vacuum.miss_slave": "docked", "sensor.miss_slave_status": "charging" })));
+  ok(fl.get("rr_cu").state === "cancelled" && !r[2], "cancel button while the catch-up waits -> dropped for today, no note");
+  ok(none(cu("tick", fl, S(), DAY(19, 45))), "...and the tick does not start it");
+
+  // ---- HA reconnect + dock watcher during the catch-up
+  const gdock = mkGlobal(state({ "sensor.miss_slave_status": "charging", "vacuum.miss_slave": "docked" }));
+  fl = mkFlow({ rr_run: Object.assign({}, live), rr_pending: OFFICE.wait, rr_waitgen: 5 });
+  r = run("f_hareconn", { payload: { event: "states_loaded" } }, fl, gdock);
+  ok(!r[0] && !r[1] && !r[2] && r[3] && r[3].rr_wgen === 6 && !r[4], "reconnect during the catch-up office wait -> office done?");
+  fl = mkFlow({ rr_run: { active: true, cancelled: false, phase: "Rachel's office (catch-up) — recharging, resumes at 80%", catchup: true }, rr_pending: "", rr_waitgen: 5 });
+  eq(run("f_hareconn", { payload: { event: "states_loaded" } }, fl, gdock), [null, null, null, null, null], "reconnect while recharging -> nothing");
+  const NOWW = DAY(19, 50);
+  fl = mkFlow({ rr_run: Object.assign({}, live), rr_pending: OFFICE.wait, rr_waitgen: 7,
+    rr_dw: { state: "watch", wid: OFFICE.wait, gen: 7, retAt: NOWW - 7 * 60e3 } });
+  r = withDate(NOWW, () => run("f_dw", {}, fl, mkGlobal(state({ "sensor.miss_slave_status": "returning_home", "vacuum.miss_slave": "returning" }))));
+  ok(r[4] && r[6] && /Rachel's office/.test(r[6].rr_phase), "dock watcher covers the catch-up office wait");
+
+  // ---- stall / restart wording
+  r = run("f_stall", { rr_stage: "Rachel's office (last)", rr_mins: 75 }, mkFlow({ rr_run: Object.assign({}, live) }), mkGlobal({}));
+  ok(/office catch-up stopped/.test(r[0].notify.title) && /not marked cleaned/.test(r[0].notify.message), "stall on the catch-up: its own wording");
+  r = run("f_stall", { rr_stage: "Main floor sweep", rr_mins: 120 }, mkFlow({ rr_run: { active: true } }), mkGlobal({}));
+  ok(/daily clean stopped/.test(r[0].notify.title), "daily stall wording unchanged");
+  r = run("f_boot", {}, mkFlow({ rr_run: Object.assign({}, live) }), mkGlobal(state({ "sensor.miss_slave_status": "charging", "vacuum.miss_slave": "docked" })));
+  ok(r[0].rr_evt === "failed" && /Clean Rachel's Office/.test(r[1].notify.message), "restart during the catch-up: interrupted, office wording");
+
+  // ---- battery-gate skip names the evening retry
+  const sk = withDate(new Date(2026, 11, 18, 12, 0).getTime(), () => run(OFFICE.batTimeout, { rr_wgen: 3 }, mkFlow({ rr_waitgen: 3 }), mkGlobal({})));
+  ok(/retried at 19:30/.test(sk[2].notify.message) && sk[2].notify.tag === "rr_office_catchup", "battery skip: 19:30 retry named, shared tag");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
