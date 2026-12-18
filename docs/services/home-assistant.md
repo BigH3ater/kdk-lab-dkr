@@ -453,7 +453,11 @@ Between stages the dock empties the bin (8 s settle, best-effort
     **any hand stop or dashboard cancel-button press that day** (owner,
     2026-12-18): `f_hstop` sets today's `rr_cu` to `cancelled`, during the
     daily run, while the catch-up waits, or during the catch-up itself, and
-    the stop note says the 19:30 retry is cancelled.
+    the stop note says the 19:30 retry is cancelled. With no live run (the
+    cancel button) and a retry still pending (waiting today, or promised by
+    a morning notice, `rr_cu_promise`), one quiet `rr_office_catchup` notice
+    says "Office retry at 19:30 cancelled (hand stop)"; nothing pending =
+    no notice.
   - **Ready** = on the dock (`charging`), not in a live Node-RED run, no job
     open (`rr_job_active`, the cleaning sensor), battery **≥ 45 %**. Off the
     dock is reported before "busy", so a stalled job off the dock reads "not
@@ -471,7 +475,9 @@ Between stages the dock empties the bin (8 s settle, best-effort
     right after the start can lose `rr_cu` = `running`. `f_cu` does not start
     if `sensor.miss_slave_last_clean_begin` is after 19:30 today (a robot job
     already ran in the window; state `robot ran`). A manual job after 19:30
-    therefore also blocks that day's catch-up.
+    therefore also blocks that day's catch-up; if the retry was promised, one
+    quiet `rr_office_catchup` notice says "Office retry skipped today: Miss
+    Slave already ran a job after 19:30".
   - The start is a run of its own: `rr_startgen` bumped, `rr_cancel` cleared,
     tracker event `catchup` (phase "Rachel's office (catch-up)",
     `rr_run.catchup`). It enters the daily office stage at

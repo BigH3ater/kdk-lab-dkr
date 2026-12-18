@@ -1868,8 +1868,42 @@ console.log("M13 -- office by area + 19:30 office catch-up (2026-12-18)");
   ok(fl.get("rr_cu").state === "cancelled" && fl.get("rr_cu").by === "button" && !r[2], "dashboard cancel button (no run) -> today's retry cancelled, no note");
   fl = mkFlow({ rr_run: { active: false, phase: "Complete" }, rr_cu: { day: "2026-12-18", state: "wait" } });
   r = withDate(DAY(19, 35), () => run("f_hstop", { rr_src: "button" }, fl, mkGlobal(state({ "vacuum.miss_slave": "docked", "sensor.miss_slave_status": "charging" }))));
-  ok(fl.get("rr_cu").state === "cancelled" && !r[2], "cancel button while the catch-up waits -> dropped for today, no note");
+  ok(fl.get("rr_cu").state === "cancelled" && r[2] && r[2].notify.tag === "rr_office_catchup" && r[2].notify.urgent === false
+     && /Office retry at 19:30 cancelled \(hand stop\)/.test(r[2].notify.message),
+     "cancel button while the catch-up waits -> dropped for today, one quiet 'retry cancelled' notice");
   ok(none(cu("tick", fl, S(), DAY(19, 45))), "...and the tick does not start it");
+  // reviewer round 2: say so when a promised retry will not happen
+  const btn = (fl, t) => withDate(t, () => run("f_hstop", { rr_src: "button" }, fl, mkGlobal(state({ "vacuum.miss_slave": "docked", "sensor.miss_slave_status": "charging" }))));
+  fl = mkFlow({ rr_run: { active: false, phase: "Complete" }, rr_cu_promise: "2026-12-18" });
+  r = btn(fl, DAY(12, 0));
+  ok(r[2] && /Office retry at 19:30 cancelled/.test(r[2].notify.message) && fl.get("rr_cu").state === "cancelled",
+     "cancel button after a promised retry (no run) -> one quiet notice");
+  ok(!btn(fl, DAY(12, 5))[2], "a second press finds nothing pending -> no notice");
+  ok(!btn(mkFlow({ rr_run: { active: false }, rr_cu_promise: "2026-12-17" }), DAY(12, 0))[2], "yesterday's promise -> no notice");
+  ok(!btn(mkFlow({ rr_run: { active: false }, rr_cu: { day: "2026-12-18", state: "skipped" }, rr_cu_promise: "2026-12-18" }), DAY(21, 5))[2],
+     "retry already decided (skipped) -> no notice");
+  r = withDate(DAY(9, 0), () => run("f_hstop", { rr_src: "hand" }, mkFlow({ rr_run: { active: true, cancelled: false, phase: "x" }, rr_cu_promise: "2026-12-18" }), mkGlobal({})));
+  ok(r[2].notify.tag === "rr_hand_stop", "live run: only the hand-stop note (it names the cancelled retry)");
+  // the promise marker
+  const fp = mkFlow({ rr_waitgen: 5 });
+  done(m0(), fp, A("0.0", T0 + 37e3), T0 + 176e3);
+  ok(fp.get("rr_cu_promise") === "2026-12-01", "office not cleaned before 19:30 -> retry promised (marker)");
+  const fpp = mkFlow({ rr_waitgen: 5 });
+  done(m0(), fpp, A("0.0", T0 + 37e3, { "input_boolean.rr_schedules_paused": "on" }), T0 + 176e3);
+  ok(fpp.get("rr_cu_promise") === undefined, "paused -> no retry promised");
+  const fpc = mkFlow({ rr_waitgen: 5, rr_cu: { day: "2026-12-01", state: "cancelled" } });
+  done(m0(), fpc, A("0.0", late - 60e3), late);
+  ok(fpc.get("rr_cu_promise") === undefined, "retry cancelled -> no promise");
+  const fpb = mkFlow({ rr_waitgen: 3 });
+  withDate(DAY(12, 0), () => run(OFFICE.batTimeout, { rr_wgen: 3 }, fpb, mkGlobal({})));
+  ok(fpb.get("rr_cu_promise") === "2026-12-18", "battery skip -> retry promised (marker)");
+  // robot ran after 19:30 on a promised day -> one quiet notice
+  fl = mkFlow({ rr_cu: { day: "2026-12-18", state: "wait" }, rr_cu_promise: "2026-12-18" });
+  r = cu("tick", fl, S({ "sensor.miss_slave_last_clean_begin": new Date(DAY(19, 31)).toISOString() }), DAY(19, 58));
+  ok(r[2] && !r[0] && !r[1] && r[2].notify.tag === "rr_office_catchup" && r[2].notify.urgent === false
+     && /Office retry skipped today: Miss Slave already ran a job after 19:30/.test(r[2].notify.message) && fl.get("rr_cu").state === "robot ran",
+     "robot ran after 19:30, retry promised -> one quiet notice");
+  ok(none(cu("tick", fl, S({ "sensor.miss_slave_last_clean_begin": new Date(DAY(19, 31)).toISOString() }), DAY(19, 59))), "...only once");
 
   // ---- HA reconnect + dock watcher during the catch-up
   const gdock = mkGlobal(state({ "sensor.miss_slave_status": "charging", "vacuum.miss_slave": "docked" }));
