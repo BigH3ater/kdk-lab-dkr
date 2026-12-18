@@ -6,12 +6,14 @@
 # host configuration.yaml, the two merge silently and the host values win on any
 # duplicate key (check_config shows no error either way). Remove the host block
 # (PR hand step 2) so this file is the single source.
-# This file is the ONLY registration for Home (home-controls) and Bambu (printer-bambu):
-# deleting or renaming it removes those dashboards at the next restart.
+# This file is the ONLY registration for Home (home-controls): deleting or renaming it
+# removes that dashboard at the next restart.
 #
 # Retired in redesign step 7 (2026-12-08): the Roborock dashboard (replaced by Home's
 # Vacuums tab + vacuum-map subview), Homelab (Grafana replaces it) and the Dashboard
-# Demo (the standard and Home carry the examples). Do not re-add them:
+# Demo (the standard and Home carry the examples). Retired 2026-12 (printer rework):
+# the YAML Bambu dashboard (its print view moved to Home's Printer tab); the UI-made
+# storage duplicate is deleted by hand after that PR. Do not re-add them:
 # tools/tests/test_ha_shipped_config.py fails on their url_paths.
 #
 # resource_mode: storage — dashboard resources (custom card JS) stay in .storage, which
@@ -32,9 +34,3 @@ lovelace:
       icon: mdi:home-assistant
       show_in_sidebar: true
       filename: dashboards/home.yaml
-    printer-bambu:           # PR #614; its host-side registration step is replaced by this entry
-      mode: yaml
-      title: Bambu
-      icon: mdi:printer-3d
-      show_in_sidebar: true
-      filename: dashboards/bambu.yaml

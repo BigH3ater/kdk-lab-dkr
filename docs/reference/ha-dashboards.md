@@ -3,7 +3,7 @@ title: Home Assistant dashboard standard
 status: active
 tier: apps
 tags: [home-assistant, dashboards, lovelace, naming]
-updated: 2026-12-11
+updated: 2026-12-18
 ---
 
 # Home Assistant dashboard standard
@@ -13,7 +13,7 @@ The contract every Home Assistant dashboard PR follows (redesign step 4, owner-a
 retired in step 7); the working examples are now Home itself
 (`stacks/home-assistant/config/dashboards/home/*.yaml`): `main.yaml` / `basement.yaml`
 for room sections, `phone.yaml` for the style B phone page, `systems.yaml` for the
-label-driven sections, `vacuums.yaml` / `vacuum-map.yaml` for §6. The kiosk snippet in
+label-driven sections, `vacuums.yaml` / `vacuum-map.yaml` / `printer.yaml` for §6. The kiosk snippet in
 §4 is the only example not yet built.
 Names, areas, floors and labels are the ones applied on 2026-12-06
 ([Areas, floors and naming](../services/home-assistant.md#areas-floors-and-naming-2026-12),
@@ -22,8 +22,10 @@ disagree, the dashboard is wrong.
 
 Steps 5 to 7 built on this page: 5 rebuild Home, 6 move the vacuum UI into Home
 (both done 2026-12-07), 7 retire the old Roborock dashboard, the Homelab dashboard, the
-style demo and the empty storage Map dashboard (done 2026-12-08). Home
-(`home-controls`) and Bambu (`printer-bambu`) are the only registered dashboards.
+style demo and the empty storage Map dashboard (done 2026-12-08). The printer rework
+(owner decisions 2026-12-11) moved the Bambu dashboard's live print view into the Printer
+tab and retired both Bambu dashboards (`printer-bambu`, YAML, and its UI-made storage
+duplicate `dashboard-bambu`). Home (`home-controls`) is the only registered dashboard.
 
 ## 1. One dashboard, one tab order
 
@@ -37,7 +39,7 @@ keep the url path.
 | 2 | Basement | `basement` | per-floor sections view, Basement rooms |
 | 3 | Systems | `systems` | Water, Air, Energy sections, label-driven (§5) |
 | 4 | Vacuums | `vacuums` | the vacuum page: robots, rooms, alerts, maintenance (§6); the map is its subview `vacuum-map` |
-| 5 | Printer | `printer` | the existing 3D Printer view, as-is until the owner reworks that dashboard (§6) |
+| 5 | Printer | `printer` | the P1S page: now printing, AMS, watchdog, maintenance (§6) |
 | 6 | Phone (icon only, `mdi:cellphone`) | `phone` | the phone page (§4) |
 
 - **Phones**: tab 6, `path: phone`, a **normal visible tab** (owner, step 5: the
@@ -48,9 +50,9 @@ keep the url path.
 - **Wall tablets**: the kiosk view (§4) is **deferred** until the two tablets are
   deployed. Not built yet; the design notes in §4 stay for that PR.
 
-Tabs 1 to 4 have **no `icon:`**: the frontend shows a view with an icon as icon only
-(`hui-root.ts`), and these tabs should read as words. Every tab except Printer (owned
-by the printer session, §6) sets `type: sections` and `theme: Bernese`. The one hidden
+Tabs 1 to 5 have **no `icon:`**: the frontend shows a view with an icon as icon only
+(`hui-root.ts`), and these tabs should read as words. Every tab sets `type: sections`
+and `theme: Bernese`. The one hidden
 view is `vacuum-map` (`subview: true`, `back_path: /home-controls/vacuums`, `type:
 panel` for the full-width map card, `theme: Bernese`), listed after Vacuums
 (`config/themes/bernese.yaml`; Kodiak stays the backend default). Split the file with
@@ -175,7 +177,8 @@ Media: Apple TVs and HomePods stay off dashboards until the HA voice pilot (owne
 **Phone page** (`path: phone`). Top: a `mushroom-chips-card` for weather, inside
 temperature and alert chips (conditional, only while on). Then one Bubble button per
 room in §2 phone order, then one pop-up per room holding that room's §3 cards in the
-same order, then the Vacuum pop-up (`#vacuum`, §6; footer entry only). The
+same order, then the Vacuum pop-up (`#vacuum`, §6; footer entry only), then the
+read-only Printer pop-up (`#printer`, §6; footer entry only). The
 `horizontal-buttons-stack` must be the **last card of the view**. Room pop-up hash =
 area id with `-` for `_` (`#living-room`, `#master-bedroom`). Pop-ups do not show in the
 visual editor: edit them in YAML.
@@ -280,7 +283,7 @@ source (the target expands label → devices → their entities; config and diag
 entities show only when labelled directly); confirm on the live Systems tab before
 relying on device labels.
 
-## 6. Vacuums, and the printer (owned elsewhere)
+## 6. Vacuums and the printer
 
 **Vacuums** (built in step 6, owner decisions 2026-12-07). The vacuum UI lives on Home;
 the old Roborock dashboard was retired in step 7 (2026-12-08). Logic stays in `config/packages/roborock.yaml` and Node-RED; the dashboards only
@@ -320,10 +323,41 @@ confirmation. Every action that starts a robot (`vacuum.start`, `vacuum.start_pa
 or presses an `input_button` asks first; the tests check both. Footer entry after the rooms; no room
 button.
 
-**Printer**: Bambu (`/printer-bambu`, `dashboards/bambu.yaml`) and the 3D Printer view
-belong to the printer session. The Printer tab holds the existing view as-is until
-the owner reworks that dashboard (no extra Bambu link card); do not restyle either, and
-`p1s_*` ids keep their names.
+**Printer** (owner decisions 2026-12-11). The one P1S page is Home's Printer tab
+(`home/printer.yaml`); the Bambu dashboards are retired. Logic stays in
+`config/packages/printer.yaml` (the heater watchdog is safety-critical: the dashboard
+only reads it). Style B, Bernese, `max_columns: 3`, sections in order:
+
+| Section | Content |
+|---|---|
+| Now printing | chip row (online, watchdog, Panda and EIBOS plugs, tasks due; the old view badges); the latched-trip alert, only while `input_boolean.p1s_panda_tripped` / `p1s_eibos_tripped` is on; HMS errors, only while on; camera; the ha-bambulab print status card (`style: minimal`: no print controls; the firmware blocks them without Developer LAN Mode anyway); job, status, progress, nozzle, bed, filament, weight; time left, ends, layer and stage only while `print_status` is `prepare`, `running` or `pause` |
+| AMS | two ha-bambulab ams cards (AMS 1 under the EIBOS lid, AMS HT), HT drying (time left only while drying), HT humidity and temperature. AMS 1 humidity is not shown: the EIBOS lid makes it meaningless |
+| Watchdog | the alerts block (trip latched, watchdog off, Panda without telemetry, sources without data, last trip), state of the watchdog and both latches, **Enable watchdog**, **Disable watchdog**, **Reset trips** (each asks first), Panda without telemetry (asks first), the heaters (plugs, power, chamber, drying, sensor fault, smoke) and the printer as the watchdog sees it (`p1s_print_state`, online, serious HMS) |
+| Maintenance | the due banner, run-time counters, then one Mushroom template card per task: tap = mark done (asks first), hold = more-info |
+
+Safety rules (the tests check them):
+
+- `input_boolean.p1s_watchdog_enabled`, `switch.p1s_panda_plug`,
+  `switch.p1s_eibos_plug` and both trip latches are **never toggled from Home**: every
+  card, chip or badge for them sets `tap_action`, `hold_action` and `double_tap_action`
+  to `none` (no more-info either: it has a toggle). No `tile` for them: the 2026.11 tile
+  and the Mushroom 5.3.0 template card default the **icon** tap to toggle for
+  `switch` / `input_boolean` (press for buttons); a template card with such an entity
+  sets every `icon_*_action`. A plug is turned on at the plug or from its entity
+  page, not from the dashboard.
+- The watchdog changes only through Enable / Disable watchdog and Reset trips, with
+  their confirmation texts unchanged; those cards carry no `entity`.
+- Custom cards beyond style B: `ha-bambulab-print_status-card` and
+  `ha-bambulab-ams-card`, on this tab only. Card bundle 0.8.5 (ha-bambulab, checked
+  2026-12-18) has no error card and no `hide_controls` / `show_end_time` /
+  `show_percentage` options; its ams-graphic card squeezes the AMS HT.
+- ha-bambulab ids keep their serial-number names (`p1s_01p09c470401525_*`) until the
+  rename PR; `p1s_*` adapter ids keep theirs.
+
+Phone pop-up `#printer` (not an area): trip and HMS alerts (only while on), camera,
+status, progress and time left (only while printing), and a link to the Printer tab.
+**Read only**: no pop-up `entity` (`button_type: name`), every card's tap, hold and
+double-tap is `none`, no `perform_action`. Footer entry after Vacuum; no room button.
 
 ## 7. Naming
 
@@ -376,14 +410,15 @@ place a device on a floor.
 
 ## 9. Reviewer checklist
 
-- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer · Phone (icon-only, visible, no `subview`); tabs 1 to 4 without `icon:`; no kiosk view until the tablets; every tab except Printer (owned by the printer session) `type: sections`, `theme: Bernese`; the only subview is `vacuum-map` (panel, Bernese, back to Vacuums).
+- [ ] Tabs in order Main · Basement · Systems · Vacuums · Printer · Phone (icon-only, visible, no `subview`); tabs 1 to 5 without `icon:`; no kiosk view until the tablets; every tab `type: sections`, `theme: Bernese`; the only subview is `vacuum-map` (panel, Bernese, back to Vacuums).
 - [ ] Rooms in §2 order; Basement starts Theater, Main starts Master Bedroom then Living Room; no empty room sections.
 - [ ] One section per room, all `column_span: 1`; heading card with temperature/humidity and conditional alert badges.
 - [ ] Cards in order lights → shades → climate/fan → media (no vacuum cards); on/off half width, sliders/graphs full width; sensors as badges.
 - [ ] Control cards Mushroom, pop-ups/nav Bubble Card; no card-mod; no new custom card without an owner decision.
 - [ ] Every entity id follows §7 (no hex, `_2`, brand); card names drop the room and brands.
 - [ ] New devices have area and labels; Systems sections target labels, not entity lists.
-- [ ] Vacuum controls only on the Vacuums tab and the phone `#vacuum` pop-up, rooms in run order, every clean asks first, no link to a retired dashboard; the Bambu / 3D Printer views untouched (§6).
-- [ ] Phone page: room pop-up hashes match area ids (`#vacuum` is the one non-area pop-up, after the rooms), `horizontal-buttons-stack` is the last card.
+- [ ] Vacuum controls only on the Vacuums tab and the phone `#vacuum` pop-up, rooms in run order, every clean asks first, no link to a retired dashboard (§6).
+- [ ] Printer: sections Now printing · AMS · Watchdog · Maintenance; watchdog switch, plugs and trip latches never toggled from Home (tap/hold/double-tap `none`, no tile); watchdog changes only via the confirmed buttons; `#printer` pop-up read only (§6).
+- [ ] Phone page: room pop-up hashes match area ids (`#vacuum` and `#printer` are the non-area pop-ups, after the rooms), `horizontal-buttons-stack` is the last card.
 - [ ] Button entities (`button.*`, `input_button.*`) never show their state.
 - [ ] `stacks/home-assistant/tools/tests` green; `lovelace.yaml` changed only if a dashboard is added or removed (needs an HA restart).
