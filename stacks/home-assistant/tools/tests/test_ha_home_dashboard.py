@@ -470,37 +470,58 @@ def test_printer_tab_sections_in_order():
     assert "ams_1_humidity" not in json.dumps(printer)
 
 
+# Keys whose string values are display text or templates (markdown, Mushroom templates):
+# a locked id there is read, never acted on.
+TEXT_KEYS = {"content", "primary", "secondary", "badge_text", "badge_icon", "badge_color",
+             "color", "icon", "icon_color", "picture", "name"}
+
+
+def _locked_hits(node, path, under_entities=False):
+    """Every place a locked id appears outside the allowed contexts: (a) `entity` of a
+    card/chip/badge whose tap, hold, double-tap and icon actions are all none (no tile,
+    no Bubble card, not an entities-card row), (b) visibility / conditional conditions,
+    (c) display text and templates (TEXT_KEYS), (d) a confirmed watchdog on/off action."""
+    hits = []
+    if isinstance(node, dict):
+        if node in ALLOWED_LOCKED_ACTIONS or "condition" in node:
+            return hits
+        if node.get("entity") in PRINTER_LOCKED:
+            where = f"{path}: {node.get('type')} {node['entity']}"
+            if under_entities:
+                hits.append(f"{where}: entities row (rows toggle)")
+            if node.get("type") in ("tile", "custom:bubble-card"):
+                hits.append(f"{where}: card type")
+            for k in CARD_ACTIONS + ICON_ACTIONS:
+                if (k in CARD_ACTIONS or k in node or node.get("type") ==
+                        "custom:mushroom-template-card") and node.get(k) != NONE:
+                    hits.append(f"{where}: {k}={node.get(k)}")
+        for k, v in node.items():
+            if k == "entity" and v in PRINTER_LOCKED:
+                continue  # checked above
+            if k in ("conditions", "visibility"):
+                continue  # (b), legacy chip conditions included
+            if k in TEXT_KEYS and isinstance(v, str):
+                continue  # (c)
+            hits += _locked_hits(v, f"{path}.{k}", under_entities=k == "entities")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            hits += _locked_hits(v, f"{path}[{i}]", under_entities)
+    elif isinstance(node, str) and LOCKED_RE.search(node):
+        hits.append(f"{path}: {node[:80]}")
+    return hits
+
+
 def test_printer_locked_entities_never_toggle():
-    """Watchdog switch, heater plugs and trip latches: no card, chip or badge on Home
-    acts on tap, hold or double-tap (not even more-info), no tile (its icon toggles),
-    no Bubble card, and no action targets them except the confirmed watchdog buttons."""
+    """Watchdog switch, heater plugs and trip latches may appear on Home only as
+    state-only cards, in conditions, in display text, or in the confirmed watchdog
+    buttons. Anything else (an action in data / service_data / target, an entities-card
+    call-service row, a picture-elements service-button, a Bubble `N_entity`) fails."""
     hits = []
     for v in _home()["views"]:
-        for node in _entity_cards(v):
-            if node["entity"] in PRINTER_LOCKED:
-                where = f"{v['path']}: {node.get('type')} {node['entity']}"
-                if node.get("type") in ("tile", "custom:bubble-card"):
-                    hits.append(f"{where}: card type")
-                keys = CARD_ACTIONS + (
-                    ICON_ACTIONS if node.get("type") == "custom:mushroom-template-card" else ()
-                )
-                for k in keys:
-                    if node.get(k) != NONE:
-                        hits.append(f"{where}: {k}={node.get(k)}")
-        for node in _walk(v):  # entities cards: rows toggle by default
-            rows = node.get("entities")
-            if isinstance(rows, list) and PRINTER_LOCKED & {
-                r.get("entity") if isinstance(r, dict) else r for r in rows
-            }:
-                hits.append(f"{v['path']}: entities list")
-        for where, action in _actions(v):
-            if action.get("action") == "toggle" and v["path"] == "printer":
-                hits.append(f"printer{where}: one-tap toggle")
-            # any locked id anywhere in the action (target, data, service_data,
-            # entity_id, templates) fails, unless it is exactly a confirmed watchdog button
-            named = set(LOCKED_RE.findall(json.dumps(action)))
-            if named and action not in ALLOWED_LOCKED_ACTIONS:
-                hits.append(f"{v['path']}{where}: acts on {sorted(named)}")
+        hits += _locked_hits(v, v["path"])
+        if v["path"] == "printer":
+            hits += [f"printer{w}: one-tap toggle" for w, a in _actions(v)
+                     if a.get("action") == "toggle"]
     assert hits == []
 
 
@@ -508,6 +529,15 @@ def test_printer_watchdog_buttons_ask_first():
     """Enable / Disable watchdog and Reset trips exist once each, with their exact
     action, target and confirmation text, and nothing else on the card can act."""
     cards = [c for s in _views()["printer"]["sections"] for c in s["cards"]]
+    # by action: each confirmed watchdog action exists exactly once on all of Home
+    for allowed in ALLOWED_LOCKED_ACTIONS + [{
+        "action": "perform-action",
+        "perform_action": WATCHDOG_BUTTONS["Reset trips"][0],
+        "target": {"entity_id": WATCHDOG_BUTTONS["Reset trips"][1]},
+        "confirmation": {"text": WATCHDOG_BUTTONS["Reset trips"][2]},
+    }]:
+        n = sum(a == allowed for v in _home()["views"] for _, a in _actions(v))
+        assert n == 1, (allowed["perform_action"], n)
     for name, (service, target, text) in WATCHDOG_BUTTONS.items():
         found = [c for c in cards if c.get("primary") == name or c.get("name") == name]
         assert len(found) == 1, name
