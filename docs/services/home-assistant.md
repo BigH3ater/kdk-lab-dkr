@@ -372,7 +372,7 @@ just "Garage".
 | 3 | Master bedroom — zone B | bin emptied at the dock, vacuum mode, max + deep_plus, `app_zoned_clean` [13170, 18760, 15240, 23250] (east half) | 75 min | master bedroom |
 | 4a | Closet and baths — master closet (carpet) | vacuum mode, max + deep_plus, `app_segment_clean` [2] | 60 min | closet |
 | 4b | Closet and baths — master bath and full bath | bin emptied at the dock, vacuum mode, balanced + standard, `app_segment_clean` [1, 9], ordered | 60 min | master bath, full bath |
-| 5 | Rachel's office (last) | battery gate ≥ 45 % (120 min, skip on timeout), vacuum mode, max + deep_plus, `app_segment_clean` [8] | 75 min | Rachel's office, if ≥ 1 m² cleaned |
+| 5 | Rachel's office (last) | battery gate ≥ 45 % (120 min, skip on timeout), vacuum mode, max + deep_plus, `app_segment_clean` [8] | 75 min | Rachel's office, if ≥ 5 m² cleaned |
 
 Stage 1 (sweep) is balanced + standard. 4a and 4b are one Node-RED stage run
 twice (`f_r2part`, flow `rr_r2_part`): the same wait `w_R2`, dock watcher and
@@ -441,47 +441,72 @@ Between stages the dock empties the bin (8 s settle, best-effort
   zones cover 99.5 % of segment 4 and also take in about 1.3 m² of the master
   closet and about 1.5 m² of the master bathroom where those rooms meet the
   bedroom: harmless, both are vacuumed in the next job.
-- **Office cleaned = area, not time (2026-12-18).** Rachel's office door is
-  usually shut during the workday. On 12-09, 12-10, 12-11 and 12-17 the office
-  job reported `sensor.miss_slave_cleaning_area` 0.0 m² after ~1.4 min, went
-  home, and docked ~3 min after the start. That passed the old "home in under
-  2 min" check, so the office was stamped. Real office jobs ended at
-  8.5-9.0 m² (14-21 min) and passed 1 m² within ~2 min; part-cleans reached
-  2.1 m² (error) and 4.0 m² (hand stop). Office done? now needs **≥ 1.0 m²**
-  to stamp. The area sensor resets ~30 s into a job, so a value that has not
+- **Office cleaned = area, not time (2026-12-18).** The office door is often
+  closed; such a job reports `sensor.miss_slave_cleaning_area` 0.0 m² after
+  ~1.4 min, goes home and docks ~3 min after the start. That passed the old
+  "home in under 2 min" check, so the office was stamped. Full office jobs end
+  at 8.5-9.0 m² (14-21 min); part-cleans (a robot error, a hand stop) reached
+  2.1 and 4.0 m² and do not count. Office done? now needs **≥ 5.0 m²** to
+  stamp. The area sensor resets ~30 s into a job, so a value that has not
   changed since the job started is the previous job's and counts as not
   cleaned. If the area is unknown, the old 2-min rule applies. Not cleaned:
   no stamp, the run moves on to the final empty, and one quiet notice
-  (`rr_office_catchup`) says the door looked shut and when the retry runs.
-  The battery-gate skip notice uses the same tag and names the retry.
+  (`rr_office_catchup`, "Rachel's office not cleaned", plus "the door may
+  have been closed" under 1 m²) that says when the retry runs. The
+  battery-gate skip notice uses the same tag and names the retry.
 - **Office catch-up at 19:30 (2026-12-18, group 10).** `i_cu` (19:30 every
   day) and a 60 s tick `i_cutick` → `f_cu`. If
   `input_datetime.rr_last_clean_rachels_office` is from before midnight, the
-  office gets **one** more try. That covers the door, the battery skip, a
-  stall / trap / cancel or hand stop of the run, and a day with no run.
-  `input_boolean.rr_schedules_paused` on = no catch-up. It starts once Miss
-  Slave is on the dock (`charging`), no job is open (`rr_job_active`, the
-  cleaning sensor), no Node-RED run is live and the battery is **≥ 45 %**.
-  The office drains 12-17 % on Max + Deep+ (12-12..12-16); add the 20 %
-  self-recharge floor and a margin, the same as the daily office gate. On
-  every normal day she sits at 100 % by 19:30. Until **21:00** it waits and
-  re-checks every minute. Still not ready then = skipped, one quiet notice
-  with the reason. 21:00 leaves 60 min before do-not-disturb (22:00) for a
-  ~23-min job plus the empty. From 20 % she needs 73-115 min to reach 45 %
-  (2.9-4.6 min per 1 %), so after a morning stall that left her low it may
-  skip. The start is a run of its own: `rr_startgen` bumped, `rr_cancel`
-  cleared, tracker event `catchup` (phase "Rachel's office (catch-up)",
-  `rr_run.catchup`). It then enters the daily office stage at
-  `mode: vacuum (O)`: vacuum, max + deep_plus, the same check, segment 8, the
-  75-min dock wait, office done? (area rule), final empty and end-of-run mode
-  write. A hand stop, the dock watcher, HA-reconnect recovery, the recharge
-  watcher and a stall all work as in the daily run, with catch-up wording.
-  Cleaned → stamped and the morning notice cleared. Under 1 m² again → no
-  stamp, one quiet "still shut, skipped today" notice. The cancel button
-  while it waits drops it for the day. Its state is `rr_cu` in the file
-  context store (day, `wait` / `running` / `skipped` / `paused` /
-  `not needed` / `cancelled`), so a restart keeps a wait. A restart during
-  the job ends it as interrupted (`f_boot`). No HA helper was added.
+  office gets **one** more try. That covers a closed door, the battery skip,
+  a stall / trap, and a day with no run.
+  - **No catch-up** when `input_boolean.rr_schedules_paused` is on, or after
+    **any hand stop or dashboard cancel-button press that day** (owner,
+    2026-12-18): `f_hstop` sets today's `rr_cu` to `cancelled`, during the
+    daily run, while the catch-up waits, or during the catch-up itself, and
+    the stop note says the 19:30 retry is cancelled. With no live run (the
+    cancel button) and a retry still pending (waiting today, or promised by
+    a morning notice, `rr_cu_promise`), one quiet `rr_office_catchup` notice
+    says "Office retry at 19:30 cancelled (hand stop)"; nothing pending =
+    no notice.
+  - **Ready** = on the dock (`charging`), not in a live Node-RED run, no job
+    open (`rr_job_active`, the cleaning sensor), battery **≥ 45 %**. Off the
+    dock is reported before "busy", so a stalled job off the dock reads "not
+    on the dock". The office drains 12-17 % on Max + Deep+; add the 20 %
+    self-recharge floor and a margin, the same as the daily office gate. On a
+    normal evening she sits at 100 %.
+  - Until **21:00** it waits and re-checks every minute; still not ready then
+    = skipped, one quiet notice with the reason. 21:00 leaves 60 min before
+    do-not-disturb (22:00) for a ~23-min job plus the empty. From 20 % she
+    needs 73-115 min to reach 45 % (2.9-4.6 min per 1 %), so after a stall
+    that left her low it may skip.
+  - **Missed trigger.** If Node-RED was down at 19:30, the first tick between
+    19:30 and 21:00 with no `rr_cu` for today acts as the trigger.
+  - **Double-start guard.** The file store flushes every 30 s, so a hard crash
+    right after the start can lose `rr_cu` = `running`. `f_cu` does not start
+    if `sensor.miss_slave_last_clean_begin` is after 19:30 today (a robot job
+    already ran in the window; state `robot ran`). A manual job after 19:30
+    therefore also blocks that day's catch-up; if the retry was promised, one
+    quiet `rr_office_catchup` notice says "Office retry skipped today: Miss
+    Slave already ran a job after 19:30".
+  - The start is a run of its own: `rr_startgen` bumped, `rr_cancel` cleared,
+    tracker event `catchup` (phase "Rachel's office (catch-up)",
+    `rr_run.catchup`). It enters the daily office stage at
+    `mode: vacuum (O)`: vacuum, max + deep_plus, the same check, segment 8,
+    the 75-min dock wait, office done? (area rule), final empty and
+    end-of-run mode write. The hand stop, the dock watcher (its alerts name
+    the catch-up), HA-reconnect recovery, the recharge watcher, the stage cap
+    and a stall work as in the daily run, with catch-up wording.
+  - Cleaned → stamped and the morning notice cleared. Under 5 m² again → no
+    stamp, one quiet "Rachel's office still not cleaned … skipped today".
+  - State: `rr_cu` in the file context store (day, `wait` / `running` /
+    `skipped` / `paused` / `not needed` / `cancelled` / `robot ran`). A
+    restart keeps a wait; a restart during the job ends it as interrupted
+    (`f_boot`). No HA helper was added.
+  - **Known limit.** A catch-up job that drops to 20 % recharges mid-job, and
+    do-not-disturb from 22:00 stops it resuming, so the office stays
+    unstamped that night (`rr_dnd_unfinished_alert` at 21:55 covers it). Not
+    expected from ≥ 45 %. A stuck catch-up still sends the urgent
+    `rr_run_failed`, also inside DND, on purpose.
 
 **Room order inside a job.** Stage boundaries guarantee the coarse order
 (sweep → bedroom → closet → baths → office). Inside the two multi-room jobs
@@ -603,7 +628,9 @@ The daily-run flow is hardened against Home Assistant / Node-RED restarts:
   30 s later `return_to_base` unless it is already home or heading home,
   restores the vacuum mode once home, and sends **one** quiet note
   (`rr_hand_stop`, not urgent): *"Stopped by hand — the rest of today's run is
-  cancelled. Tap Daily clean to restart."*
+  cancelled, and so is the 19:30 retry of Rachel's office. Tap Daily clean to
+  restart."* Since 2026-12-18 every hand stop (and the cancel button, even
+  with no run) also cancels that day's office catch-up.
 - **Main sweep sanity.** `f_rc` does not stamp the 6 sweep rooms if the sweep
   came home in under 10 min with progress 0; the run moves on and an
   `rr_sweep_short` notice goes out. A mid-sweep recharge that fails to resume
@@ -612,7 +639,7 @@ The daily-run flow is hardened against Home Assistant / Node-RED restarts:
   detected by the recharge watcher (`d_rcpoll` → `f_rcpoll`) and the run moves
   on **without** stamping the unfinished rooms, with an `rr_no_resume` alert.
   A closet + baths job back in under 2 min is not stamped (`rr_short_zone`
-  notice, the run moves on). The office goes by cleaned area (under 1 m² = not
+  notice, the run moves on). The office goes by cleaned area (under 5 m² = not
   stamped, `rr_office_catchup` notice; see the office catch-up above).
 - **Stage dock watcher (2026-11-07).** `f_dw` (group 9, fed by every
   `sensor.miss_slave_status` change `t_dw` and a 30 s tick `i_dw`) watches the
@@ -668,7 +695,10 @@ On a day the office was not cleaned, check the 19:30 catch-up. The phase reads
 "Rachel's office (catch-up)", then "Rachel's office done (catch-up)" and
 complete, and `input_datetime.rr_last_clean_rachels_office` moves to the
 evening. If she was not ready, the `f_cu` node status shows what it is
-waiting for; after 21:00 one quiet notice says why it skipped.
+waiting for; after 21:00 one quiet notice says why it skipped. On a morning
+the office was not cleaned, the run shows "Rachel's office (last)", then
+"Complete" (no "All rooms done": no office stamp), and one quiet "Rachel's
+office not cleaned … retried at 19:30" notice.
 
 ## 3D printer (P1S) heater watchdog and maintenance (2026-11-29)
 
