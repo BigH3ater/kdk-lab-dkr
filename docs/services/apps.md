@@ -23,7 +23,7 @@ Small internal utilities on kdk-dkr-01: time, AdGuard replication, a Proton SMTP
 | Purpose | NTP, AdGuard sync, proton-bridge, roborock (rmfakecloud retired 2026-10-31) |
 | Status | 🟢 Live |
 | Host | [[kdk-dkr-01]] |
-| Images | `simonrupf/chronyd:0.9.3`, `ghcr.io/bakito/adguardhome-sync:v0.10.2`, `shenxn/protonmail-bridge:3.19.0-1`, `ghcr.io/python-roborock/local_roborock_server:1.2.1` (digest-pinned in `stacks/apps/compose.yaml`) |
+| Images | `simonrupf/chronyd:0.9.3`, `ghcr.io/bakito/adguardhome-sync:v0.10.3`, `shenxn/protonmail-bridge:3.19.0-1`, `ghcr.io/python-roborock/local_roborock_server:1.2.1` (digest-pinned in `stacks/apps/compose.yaml`) |
 | Endpoints | host-port services only (no Traefik routes since rmfakecloud was retired) |
 | Deploy | Komodo stack `apps` (git-linked, `op inject` pre_deploy) |
 | Storage | `/opt/kdk-lab/apps/<svc>` |

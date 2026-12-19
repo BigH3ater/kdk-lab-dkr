@@ -43,7 +43,7 @@ RUN set -eu; \
     ls /out/lefu/jni/arm64-v8a /out/lefu/native "/out/lefu/res/$J" >&2
 
 # ---- runtime: the bridge (Python) + the engine (JRE + jars + natives) ----
-FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12.16-slim@sha256:83a3d520b9b3bb2e3e81f8fec33f263e4f51c64f08673e16aba0830a2d4a5a4b
 # Talks to the host's bluetoothd over the D-Bus system bus (bind-mounted by compose);
 # needs no Bluetooth packages in the image. Dependencies via uv from the committed
 # uv.lock (owner 2026-11-01: use uv). Every dependency has an aarch64 wheel except
