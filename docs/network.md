@@ -152,7 +152,8 @@ reconciles service rewrites from the repo's Traefik `Host()` labels plus its
 **adopted Pi-tier names are excluded** from its prune. `scripts/dns-sync.py`
 is the older manual operator tool (dry-run by default; creds op://kdk-cluster/
 kdk-dns-adguard-home-admin); its static map does not carry every `EXTRA`
-record, so never run it with `--prune`.
+record, nor any of the `STATIC`/`BLOCK` blackholes, so never run it with
+`--prune`: it would delete them.
 
 | Resolver | Role |
 |---|---|
