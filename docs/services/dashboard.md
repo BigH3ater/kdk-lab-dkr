@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [vikunja-app, vikunja-api-rw, dashboard-tandoor-rw, homepage-ha-token, proton-calendar-ics, dashboard-kitchen-device-key]
-updated: 2026-12-11
+updated: 2026-12-21
 tags: [homelab/stack, tier/internal, status/live]
 ---
 
@@ -33,10 +33,10 @@ paired-device cookie (see [Kitchen host and device pairing](#kitchen-host-and-de
 | Purpose | One home screen for watch/listen/read/request/cook/tasks/calendar |
 | Status | 🟢 Live; Homepage retired 2026-11-10 (the sidecar serves every page) |
 | Host | [[kdk-dkr-01]] |
-| Endpoints | `home.kmkdp.com` (`/` → 302 to `/meal/home`; + `/guides`, `/meal`, kitchen board `/meal/kitchen`, pantry check `/meal/kitchen/pantry`, household page `/meal/home`, device admin `/meal/kitchen/devices`), `kitchen.kmkdp.com` (paired kitchen screen, no Authelia), `admin.kmkdp.com` (lab admin page, jmack only), `tasks.kmkdp.com` |
+| Endpoints | `home.kmkdp.com` (`/` → 302 to `/meal/home`; + `/guides`, Satisfactory planner `/guides/satisfactory/`, `/meal`, kitchen board `/meal/kitchen`, pantry check `/meal/kitchen/pantry`, household page `/meal/home`, device admin `/meal/kitchen/devices`), `kitchen.kmkdp.com` (paired kitchen screen, no Authelia), `admin.kmkdp.com` (lab admin page, jmack only), `tasks.kmkdp.com` |
 | Images | `nginx:1.31.10-alpine`, `vikunja/vikunja:2.8.0`, `kdk/dashboard-mealplan` (built; Python pins in `mealplan/requirements.txt`, Renovate group `dashboard-mealplan python deps`) |
 | Deploy | Komodo stack `dashboard` (git-linked, `op inject` pre_deploy) |
-| Storage | All uid 1000, chowned by the Komodo `pre_deploy` on every deploy: `/opt/kdk-lab/dashboard/vikunja` (`db/` SQLite + `files/`), `/opt/kdk-lab/dashboard/kitchen-state` (mode 700; kitchen device registry `devices.json`, add-box `manual-forced.json`), `/opt/kdk-lab/dashboard/pantry` (freezer inventory `freezer.json` + `.bak`, shared with grocery-planner; see the grocery-planner runbook), named volume `dashboard_mealplan-data` (`/data/thaw.json`, Thaw ticks) |
+| Storage | All uid 1000, chowned by the Komodo `pre_deploy` on every deploy: `/opt/kdk-lab/dashboard/vikunja` (`db/` SQLite + `files/`), `/opt/kdk-lab/dashboard/kitchen-state` (mode 700; kitchen device registry `devices.json`, add-box `manual-forced.json`), `/opt/kdk-lab/dashboard/pantry` (freezer inventory `freezer.json` + `.bak`, shared with grocery-planner; see the grocery-planner runbook), named volume `dashboard_mealplan-data` (`/data/thaw.json`, Thaw ticks), `/opt/kdk-lab/dashboard/satisfactory` (mode 755, uid 1000 on the top dir only, no -R; the host-managed planner page, see [Satisfactory planner](#satisfactory-planner-host-managed)) |
 | Hardening | Compose baseline on all three services (2026-11-11): `read_only` rootfs, `cap_drop: [ALL]`, `no-new-privileges`, mem/pids limits, healthchecks. mealplan and vikunja run as `1000:1000`; guides (nginx) keeps `CHOWN`/`SETUID`/`SETGID` for its master→worker drop, tmpfs `/var/cache/nginx` + `/run`. Healthchecks: mealplan `/healthz`, guides `/index.html`, vikunja `vikunja healthcheck` (DB ping; scratch image has no HTTP client). CSP on the household, groceries and kitchen pages (below) |
 | Blast radius | The family home page and kitchen screen; the underlying services are unaffected |
 
@@ -98,6 +98,7 @@ truth. See the [approval-tasks runbook](../runbooks/approval-tasks.md).
 | Path / setting | What it is |
 |---|---|
 | `stacks/dashboard/guides/*.html` | Family how-to pages (served under `/guides`; each sets `<base href="/guides/">` so relative links survive the StripPrefix) |
+| `stacks/dashboard/guides/satisfactory/.gitkeep` | Mountpoint for the host-managed Satisfactory planner (`./guides` is mounted read-only, so Docker cannot create it). Everything else in that folder is git-ignored |
 | `stacks/dashboard/guides/shared-nav.{css,js}` | The one Kodiak sidebar shared by the guides and the `/meal` pages (week grid, tasks, weather): same links/order/labels, active-link state, mobile top-bar overlay. **Home** and the brand link go to `/meal/home`. The household, kitchen and groceries pages have their own header (shared `home.css`) and do not load it |
 | `stacks/dashboard/mealplan/{kitchen,homecal,vacuum}.py`, `mealplan/static/` | Kitchen board + household page: rendering, ICS calendar expansion, the HA vacuum line, and the shared stylesheet/script/fonts/icons (see below) |
 | `stacks/dashboard/mealplan/app.py` | Tandoor session read + rating write-back; groceries snapshot cache (env `GROCERY_TTL_S`, `GROCERY_REFRESH_S`, `RECIPE_TTL_S`); the meal page repeats each planner prep lunch as "Lunch prep" on the days it feeds: servings / `lunches.people` days after its prep day, skipping days with a planner leftover lunch, inside its plan week (owner 2026-11-11: Sunday batch → Mon + Tue, Thursday batch → Fri + Sat; Tandoor filters meal plans on `to_date` only, so a multi-day entry would drop out of some windows); planner `never_buy` recipe lines are hidden on the groceries page and struck through ("skip") on the kitchen ingredient + step views (list read from the mounted planner config); leftover lunches add no Thaw/Pantry lines |
@@ -587,6 +588,35 @@ before the redirect, so the page never shows a ticked item again. **updated … 
 Each render logs `groceries render ms=… source=cache|stale|sync age_s=…` and each refresh
 logs `grocery refresh reason=… ms=… upstream_calls=… upstream_ms=…`. Query them in Loki with
 `{host="kdk-dkr-01",container="dashboard-mealplan"} |= "groceries render"`.
+
+## Satisfactory planner (host-managed)
+
+The owner's Satisfactory station planner (one self-contained HTML file, game data only;
+its one outside request is Google Fonts) is served at
+`https://home.kmkdp.com/guides/satisfactory/`, behind the same guides router auth
+(two_factor, group `dashboard-users`; LAN / Tailscale only). Added 2026-12-21 for the
+[[satisfactory]] server. The page is **not in git**: it lives on kdk-dkr-01 at
+`/opt/kdk-lab/dashboard/satisfactory/index.html`, bind-mounted read-only into
+`dashboard-guides` at `/usr/share/nginx/html/satisfactory`. The pre_deploy creates the
+dir (uid 1000, mode 755) so kdkadmin can copy into it. `guides.nginx.conf` sends the
+no-slash `/guides/satisfactory` to `/guides/satisfactory/` with a relative `Location`
+(nginx's own directory redirect would drop the `/guides` prefix). Backups:
+`/opt/kdk-lab` on kdk-dkr-01 is in `backup-dkr-01`.
+
+**Update the page** (after each planner change; no restart, the bind dir is live and the
+HTML is no-cache):
+
+```bash
+ssh kdkadmin@10.1.20.20 'stat -c "%u %a" /opt/kdk-lab/dashboard/satisfactory'   # 1000 755 (0 = run DeployStack dashboard again)
+scp index.html kdkadmin@10.1.20.20:/opt/kdk-lab/dashboard/satisfactory/index.html
+ssh kdkadmin@10.1.20.20 'chmod 644 /opt/kdk-lab/dashboard/satisfactory/index.html'   # scp keeps the source mode
+ssh kdkadmin@10.1.20.20 "sudo docker exec dashboard-guides wget -qO- http://127.0.0.1/satisfactory/ | head -c 200"
+```
+
+The file must be world-readable (644): nginx workers read it as `nginx`. Before the first
+copy, `/guides/satisfactory/` answers 403 (empty dir, no autoindex). If the dir is
+root-owned (a deploy that ran before the new pre_deploy was synced lets Docker create it),
+the next DeployStack fixes it: `install -d -o 1000` resets the owner of an existing dir.
 
 ## Retired: Workout guide and /workout/ Today page
 

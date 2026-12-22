@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [satisfactory-admin, satisfactory-join]
-updated: 2026-12-16
+updated: 2026-12-21
 tags: [homelab/service, tier/dmz, status/live, games]
 ---
 
@@ -18,7 +18,10 @@ forward so friends outside the house can join. Players add it in the in-game
 route: the name points straight at the game ports. Game traffic is UDP, so the
 Cloudflare tunnel cannot carry it.
 
-**Related:** [[kdk-dkr-dmz-01]] · [[backups]] · [[network]]
+The base planner page is at `https://home.kmkdp.com/guides/satisfactory/` (host-managed
+file, not in git; see [[dashboard]]).
+
+**Related:** [[kdk-dkr-dmz-01]] · [[backups]] · [[network]] · [[dashboard]]
 
 ## At a glance
 
