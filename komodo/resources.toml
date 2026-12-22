@@ -2058,6 +2058,36 @@ run_build = true
 pre_deploy.command = "sh -c '. /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
 webhook_enabled = true
 
+# research: home-only internal app (private repo BigH3ater/stock-research), a
+# private stock research and paper-trading app. Served at research.kmkdp.com on
+# the internal Traefik behind admin-sources@file + forwardauth@file (Authelia
+# two_factor, user:jmack). Clones with the same `BigH3ater` git account; the
+# PAT's repo list must include this repo. Builds both images (web, orders) on
+# kdk-dkr-01 from compose.komodo.yaml (on the repo's main); same
+# deploy/auto_pull/webhook settings as study-quest above. pre_deploy renders
+# orders.env (the paper-account key, item kdk-cluster/alpaca-api-paper) from
+# 1Password Connect; only the orders service reads it. Keep both
+# compose_cmd_wrapper lines: without them the key lands in the deploy log.
+# Data: /opt/kdk-lab/stock-research/data (uid 1000, made by hand, never
+# auto-created), picked up by the backup-dkr-01 rsync of /opt/kdk-lab.
+[[stack]]
+tags = ["kdk-lab"]
+name = "stock-research"
+deploy = true
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-01"
+repo = "BigH3ater/stock-research"
+git_account = "BigH3ater"
+branch = "main"
+run_directory = "."
+file_paths = ["compose.komodo.yaml"]
+auto_pull = false
+run_build = true
+pre_deploy.command = "sh -c '. /etc/komodo/op.env && op inject -f -i orders.env.tpl -o orders.env'"
+webhook_enabled = true
+
 # ---- security detection: weekly advisory-watch + trivy-scan (security plan B4) ----
 # advisory-watch: upstream advisories (GitHub/OSV/NVD/RSS) vs every pinned image
 # tag in stacks/, one logfmt line per advisory -> Loki job="advisory-watch" on the
