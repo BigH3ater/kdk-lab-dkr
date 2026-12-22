@@ -7,6 +7,7 @@ services that carry their own login (most now Authelia OIDC, incl. Home Assistan
 | Service | URL | What it is |
 |---|---|---|
 | `guides` (nginx) | `https://home.kmkdp.com/guides/` | Plain-language family how-to pages |
+| `guides` (nginx) | `https://home.kmkdp.com/guides/satisfactory/` | Satisfactory station planner: host-managed file `/opt/kdk-lab/dashboard/satisfactory/index.html` on kdk-dkr-01, **not in git**; update by `scp` (docs/services/dashboard.md) |
 | `vikunja` | `https://tasks.kmkdp.com` | Checkable household tasks (own auth, SQLite) |
 | `mealplan` (root) | `https://home.kmkdp.com/` | Traefik 302 to the household page `/meal/home` (Homepage retired 2026-11-10) |
 | `mealplan` (P2) | `https://home.kmkdp.com/meal/` | Tandoor weekly plan + star-rating write-back |
@@ -14,9 +15,10 @@ services that carry their own login (most now Authelia OIDC, incl. Home Assistan
 | `mealplan` (kitchen host) | `https://kitchen.kmkdp.com/` | The same kitchen views for the paired kitchen screen: no Authelia, a signed 1-year device cookie instead; pair and revoke at `home.kmkdp.com/meal/kitchen/devices` (jmack) |
 | `mealplan` (admin host) | `https://admin.kmkdp.com/` | Lab admin page, jmack only (Authelia `user:jmack` + `ADMIN_USERS`): live status strip, firing alerts, sign-ins, syslog search, sparklines, admin service tiles; read-only (`mealplan/admin.py`, docs/services/dashboard.md) |
 
-## Config (all git-tracked)
+## Config (all git-tracked, except the planner page)
 - `guides/` — static HTML guides. Served under `/guides` via Traefik StripPrefix; each page sets `<base href="/guides/">` so relative links/assets resolve under the prefix even without a trailing slash.
 - `guides/shared-nav.css` + `guides/shared-nav.js` — the **one** Kodiak sidebar, shared by the guides and the `/meal` pages (week grid, groceries, tasks, weather): same link set/order/labels, active-link state, and a <960px top-bar + hamburger overlay. `shared-nav.js` injects the markup, marks the current surface with `aria-current="page"`, and skips drawing inside an iframe. **Home** and the brand link go to `/meal/home`. The household and kitchen pages have their own header. Served same-origin from `/guides`, behind Authelia — no CDN.
+- `guides/satisfactory/.gitkeep` — mountpoint for the host-managed planner bind (`./guides` is read-only, so Docker cannot create it); the rest of that folder is git-ignored.
 - `guides.nginx.conf` — mounted read-only over the container's `default.conf`; sends `Cache-Control: no-cache` for HTML and a short `max-age` + `must-revalidate` for css/js so guide edits show up without a hard refresh. Single-file bind mount → conf edits need a container recreate to apply.
 - `mealplan/` — the sidecar (`Dockerfile` + `app.py`, Python pins in `requirements.txt`; runs as uid 1000 on a read-only rootfs); `kitchen.py`, `homecal.py`, `vacuum.py` and `static/` (css, js, self-hosted fonts with their OFL licences, bear icons) make the kitchen board and the household page; `devices.py` is the kitchen.kmkdp.com device pairing (signed cookie, registry on `/opt/kdk-lab/dashboard/kitchen-state`). Tests: `mealplan/tests/` (run command in docs/services/dashboard.md).
 - `.env.tpl` — op refs, injected at deploy (`pre_deploy`).

@@ -20,6 +20,10 @@ stacks/dashboard/guides/workout.html
 stacks/dashboard/guides/exercise/
 stacks/home-assistant/tools/workout.html
 stacks/home-assistant/tools/exercise/
+# Satisfactory planner page: host-managed (/opt/kdk-lab/dashboard/satisfactory on
+# kdk-dkr-01, owner decision 2026-12-21), never committed; only the mountpoint is.
+stacks/dashboard/guides/satisfactory/*
+!stacks/dashboard/guides/satisfactory/.gitkeep
 # trivy-scan: 1000:1000 copy of /etc/kdk/pushover.env (pre_deploy; host clone only)
 stacks/trivy-scan/pushover.env
 # immich-albums: the same 1000:1000 pushover.env copy (pre_deploy; host clone only)

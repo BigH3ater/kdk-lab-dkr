@@ -51,6 +51,11 @@ services:
       start_period: 10s
     volumes:
       - ./guides:/usr/share/nginx/html:ro
+      # Host-managed Satisfactory planner (one self-contained HTML file, copied
+      # here by hand; NOT in git), served at /guides/satisfactory/. The tracked
+      # guides/satisfactory/.gitkeep is the mountpoint: ./guides is read-only, so
+      # Docker cannot create it. Dir created uid 1000 by the Komodo pre_deploy.
+      - /opt/kdk-lab/dashboard/satisfactory:/usr/share/nginx/html/satisfactory:ro
       # Cache policy so family guide edits show up without a hard refresh
       # (no-cache on HTML, short must-revalidate on css/js). Single-file bind
       # mount: nginx reads this only at start and git swaps the file's inode on
