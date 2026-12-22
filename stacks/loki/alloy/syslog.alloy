@@ -3,11 +3,27 @@
 // (`*.* @@syslog.kmkdp.com:514` on the Pis, hosts/_common/rsyslog.d/
 // 90-kdk-loki.conf on the VMs) land here. Docker publishes host :514 (tcp+udp)
 // to 1514 in this container, which runs as a non-root user. Parsed as RFC3164
-// and pushed to the Loki next to it.
+// and pushed to the Loki next to it, through loki.process "redact" below.
 
 loki.write "default" {
   endpoint {
     url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// Secret masking before anything is stored. The UniFi gateway's mcad logs its
+// device key in clear text whenever config is provisioned, e.g.
+//   mcad[3827]: ace_reporter.reporter_save_config(): authkey: <32 hex>
+// Only the value after an `authkey` key is replaced (`authkey: v`,
+// `authkey=v`, `x_authkey`, JSON-style `"authkey":"v"`, any case); the rest of
+// the line, every label and every other line pass through unchanged. Keep it
+// keyed on the field name: no blanket hex masking.
+loki.process "redact" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.replace {
+    expression = "(?i)authkey[\"']?\\s*[:=]\\s*[\"']?([^\\s\"',;}\\]]+)"
+    replace    = "[redacted]"
   }
 }
 
@@ -41,5 +57,5 @@ loki.source.syslog "in" {
     labels        = { job = "syslog" }
   }
   relabel_rules = loki.relabel.syslog.rules
-  forward_to    = [loki.write.default.receiver]
+  forward_to    = [loki.process.redact.receiver]
 }
