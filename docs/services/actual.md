@@ -14,7 +14,7 @@ DNS resolves `budget.kmkdp.com`). Auth is **Authelia OIDC** (`client_id: actual`
 
 | Field | Value |
 |---|---|
-| Image | `docker.io/actualbudget/actual-server:26.11.0` (digest-pinned; Renovate proposes updates, see Upgrades) |
+| Image | `docker.io/actualbudget/actual-server:26.12.0` (digest-pinned; Renovate proposes updates, see Upgrades) |
 | Stack | `stacks/actual/compose.yaml`, Komodo stack `actual` (`deploy = true`, `pre_deploy` `op inject` of `.env.tpl`) |
 | Data | `/opt/kdk-lab/actual/data` (SQLite `server-files/account.sqlite` + the encrypted sync file under `user-files/`) |
 | Backup | swept by the nightly `/opt/kdk-lab` rsync (`stacks/backup-dkr-01`) and shipped offsite (`stacks/backup-offsite`). The sync file is encrypted with the E2E key, so **a restore is only useful with that key** (1Password, `kdk-ops/actual-e2e`) |
