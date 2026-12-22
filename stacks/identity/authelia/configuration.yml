@@ -833,6 +833,14 @@ access_control:
         - 'quest.kmkdp.com'
       subject:
         - ['user:jmack']
+    # research: home-only internal app (private repo BigH3ater/stock-research,
+    # Komodo stack `stock-research`, internal Traefik). The router also carries
+    # admin-sources@file, so only admin source addresses reach this rule.
+    - policy: two_factor
+      domain:
+        - 'research.kmkdp.com'
+      subject:
+        - ['user:jmack']
     - policy: two_factor
       domain:
         - 'home.kmkdp.com'
