@@ -31,12 +31,13 @@ PR as any change that adds or moves an address.
 > The same trap catches **well-known single-label names**. DHCP hands out the
 > `kmkdp.com` search domain, so a device asking for a bare `unifi`, `wpad`,
 > `printer` and so on asks for `<name>.kmkdp.com`, gets 10.1.20.20 from the
-> wildcard and talks to kdk-dkr-01 instead of failing. Found 2026-12-22: UniFi
-> devices that lost their controller fell back to the default inform URL
-> `http://unifi:8080/inform`, which landed on 1Password Connect
-> (10.1.20.20:8080, 404), so they never re-adopted. `unifi.kmkdp.com` now has
-> its own `EXTRA` record to the controller (10.1.3.1). Any other single-label
-> default a device relies on needs its own record the same way.
+> wildcard and talks to kdk-dkr-01 instead of failing. Found 2026-12-22: five
+> UniFi devices cut off from the controller were captured talking to
+> 10.1.20.20:8080 (1Password Connect, 404). The likely cause is the default
+> inform URL `http://unifi:8080/inform` plus the search domain (inferred from
+> DNS, not captured). `unifi.kmkdp.com` now has its own `EXTRA` record to the
+> controller (10.1.3.1). Any other single-label default a device relies on
+> needs its own record the same way.
 
 VLAN 20 is a `/27`: gateway `.1`, kdk-dkr-01 `.20`, kdk-log-01 `.21`, kdk-dkr-04 `.22`, kdk-mon-01 `.30`.
 
