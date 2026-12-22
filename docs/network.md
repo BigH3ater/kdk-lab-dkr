@@ -27,6 +27,17 @@ PR as any change that adds or moves an address.
 > (`EXTRA` map) from this table; unknown names fall through the `*.kmkdp.com`
 > wildcard to the internal Traefik (10.1.20.20), so a host without a record
 > silently "resolves" to the wrong box. Add new hosts here AND in `EXTRA`.
+>
+> The same trap catches **well-known single-label names**. DHCP hands out the
+> `kmkdp.com` search domain, so a device asking for a bare `unifi`, `wpad`,
+> `printer` and so on asks for `<name>.kmkdp.com`, gets 10.1.20.20 from the
+> wildcard and talks to kdk-dkr-01 instead of failing. Found 2026-12-22: five
+> UniFi devices cut off from the controller were captured talking to
+> 10.1.20.20:8080 (1Password Connect, 404). The likely cause is the default
+> inform URL `http://unifi:8080/inform` plus the search domain (inferred from
+> DNS, not captured). `unifi.kmkdp.com` now has its own `EXTRA` record to the
+> controller (10.1.3.1). Any other single-label default a device relies on
+> needs its own record the same way.
 
 VLAN 20 is a `/27`: gateway `.1`, kdk-dkr-01 `.20`, kdk-log-01 `.21`, kdk-dkr-04 `.22`, kdk-mon-01 `.30`.
 
@@ -135,11 +146,14 @@ changing its status in a PR, with the date.
 
 Three AdGuard Home instances behind a VRRP VIP; rewrites are edited on the
 **origin** `kdk-dns-01` (10.1.1.120) and replicated to dns-02/03 by
-adguardhome-sync. `scripts/dns-sync.py` reconciles service rewrites from live
-Traefik `Host()` labels plus a static map (creds op://kdk-cluster/
-kdk-dns-adguard-home-admin); the dns-reconcile stack runs it on the
-gitops-sync cadence, but **adopted Pi-tier names are excluded** from
-auto-reconciliation.
+adguardhome-sync. The dns-reconcile stack (`stacks/dns-reconcile/reconcile.py`)
+reconciles service rewrites from the repo's Traefik `Host()` labels plus its
+`STATIC`/`BLOCK`/`EXTRA` maps on the gitops-sync cadence (every 15 min), but
+**adopted Pi-tier names are excluded** from its prune. `scripts/dns-sync.py`
+is the older manual operator tool (dry-run by default; creds op://kdk-cluster/
+kdk-dns-adguard-home-admin); its static map does not carry every `EXTRA`
+record, nor any of the `STATIC`/`BLOCK` blackholes, so never run it with
+`--prune`: it would delete them.
 
 | Resolver | Role |
 |---|---|
@@ -154,6 +168,7 @@ auto-reconciliation.
 | `*.kmkdp.com` | 10.1.20.20 | everything on internal Traefik (kdk-dkr-01) |
 | sso, seerr, jellyfin, immich, users, recipes, audiobookshelf, libreseerr .kmkdp.com | 192.168.191.20 | DMZ Traefik (kdk-dkr-dmz-01) |
 | satisfactory.kmkdp.com | 192.168.191.20 | Satisfactory game ports on kdk-dkr-dmz-01, not Traefik (dns-reconcile `EXTRA`) |
+| unifi.kmkdp.com | 10.1.3.1 | UniFi controller (kdk-gw-01): the default inform name `unifi` plus the search domain; without it, devices that lose their controller ride the wildcard to 10.1.20.20:8080 (dns-reconcile `EXTRA`, 2026-12-22) |
 | homeassistant, zigbee, nodered, scrypted .kmkdp.com | 10.1.30.21 | Pi Traefik (kdk-dkr-02; proxies scrypted across to dkr-03). homebridge.kmkdp.com retired 2026-10-28 — dns-reconcile deletes it (`RETIRED`), so it falls through to the wildcard |
 | ollama, kdk-tdarr-gpu-01 .kmkdp.com | 10.1.30.218 | GPU workstation |
 | reMarkable cloud domains (my/ping/tectonic/…, appspot hosts) + OTA/telemetry | 0.0.0.0 (blackhole) | keep the tablet cloud-free (rmfakecloud retired 2026-10-31) |
