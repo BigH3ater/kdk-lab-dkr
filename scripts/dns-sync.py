@@ -38,6 +38,7 @@ STATIC = {
     "grafana-embed.kmkdp.com":  "10.1.20.30",
     # host FQDNs
     "kdk-gw-01.kmkdp.com":      "10.1.3.1",
+    "unifi.kmkdp.com":          "10.1.3.1",     # UniFi default inform name (see stacks/dns-reconcile EXTRA)
     "kdk-dkr-01.kmkdp.com":     "10.1.20.20",
     "kdk-dkr-02.kmkdp.com":     "10.1.30.21",
     "kdk-dkr-03.kmkdp.com":     "10.1.30.22",

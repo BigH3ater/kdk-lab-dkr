@@ -123,6 +123,14 @@ EXTRA = {
     # rides the wildcard to 10.1.20.20 and LAN/tailnet players get no game. Off-LAN
     # players use the public DNS-only record (the WAN port forward, not the tunnel).
     "satisfactory.kmkdp.com": "192.168.191.20",
+    # UniFi controller (kdk-gw-01, VLAN 1 address). Adopted UniFi devices that
+    # lose their controller fall back to the default inform URL
+    # http://unifi:8080/inform; DHCP's kmkdp.com search domain turns that into
+    # unifi.kmkdp.com, which without this record rides the wildcard to
+    # 10.1.20.20:8080 (1Password Connect, 404) and the device never re-adopts.
+    # 10.1.3.1 is not in PRUNE_IPS: dropping this line does not delete the
+    # rewrite; move the name to RETIRED (or delete it on the origin) to remove it.
+    "unifi.kmkdp.com": "10.1.3.1",
 }
 
 
