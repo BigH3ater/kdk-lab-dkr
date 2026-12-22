@@ -57,9 +57,9 @@ tests:
               site_name: "Default (default)"
               type: usw
             exp_annotations: &csw_ann
-              summary: "unifi: kdk-csw-01 not reporting to the controller (usw)"
+              summary: "unifi: kdk-csw-01 lost the controller (usw)"
               runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
-              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+              description: "Frozen 25m+; UI says not adopted. kdk-gw-01 too = controller stall."
       # 34m: kdk-asw-01 has one pre-gap sample left (changes = 0, pending);
       # kdk-agg-01 not yet true. Only kdk-csw-01 fires.
       - eval_time: 34m
@@ -88,9 +88,9 @@ tests:
               site_name: "Default (default)"
               type: usw
             exp_annotations:
-              summary: "unifi: kdk-agg-01 not reporting to the controller (usw)"
+              summary: "unifi: kdk-agg-01 lost the controller (usw)"
               runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
-              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+              description: "Frozen 25m+; UI says not adopted. kdk-gw-01 too = controller stall."
       # 75m: still exactly the two frozen devices; the gap, reboot, upgrade,
       # normal and excluded series never fired.
       - eval_time: 75m
@@ -108,9 +108,9 @@ tests:
               site_name: "Default (default)"
               type: usw
             exp_annotations:
-              summary: "unifi: kdk-agg-01 not reporting to the controller (usw)"
+              summary: "unifi: kdk-agg-01 lost the controller (usw)"
               runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
-              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+              description: "Frozen 25m+; UI says not adopted. kdk-gw-01 too = controller stall."
 
   # A frozen device whose series goes away with an exporter gap: the alert
   # resolves while there are no samples, and fires again 10m after unpoller is
@@ -133,9 +133,9 @@ tests:
               site_name: "Default (default)"
               type: uap
             exp_annotations:
-              summary: "unifi: kdk-ap-02 not reporting to the controller (uap)"
+              summary: "unifi: kdk-ap-02 lost the controller (uap)"
               runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
-              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+              description: "Frozen 25m+; UI says not adopted. kdk-gw-01 too = controller stall."
       - eval_time: 48m
         alertname: UnifiDeviceDisconnected
         exp_alerts: []
@@ -155,9 +155,9 @@ tests:
               site_name: "Default (default)"
               type: uap
             exp_annotations:
-              summary: "unifi: kdk-ap-02 not reporting to the controller (uap)"
+              summary: "unifi: kdk-ap-02 lost the controller (uap)"
               runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
-              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+              description: "Frozen 25m+; UI says not adopted. kdk-gw-01 too = controller stall."
 
   # UnifiGatewayMemoryHigh, 5-minute samples. kdk-gw-01 sits at 0.70 for 6h,
   # then jumps to 0.88: the 6h average passes 0.80 once 41 of its 72 samples

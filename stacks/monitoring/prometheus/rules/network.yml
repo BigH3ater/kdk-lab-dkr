@@ -60,8 +60,9 @@ groups:
         for: 10m
         labels: {severity: warning, source: external-monitor, scope: network}
         annotations:
-          summary: "unifi: {{ $labels.name }} not reporting to the controller ({{ $labels.type }})"
+          summary: "unifi: {{ $labels.name }} lost the controller ({{ $labels.type }})"
           runbook: docs/runbooks/pushover-alerts.md#unifi-network
           # Kept short: Pushover cuts a message at 1024 characters and the
-          # default route groups every device into one message.
-          description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+          # default route groups every device into one message; at ~112
+          # characters per device all 9 fit (1004), so kdk-gw-01 is never cut.
+          description: "Frozen 25m+; UI says not adopted. kdk-gw-01 too = controller stall."
