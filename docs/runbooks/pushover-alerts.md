@@ -150,7 +150,7 @@ service availability from kdk-mon-01's external vantage point.
 | `InstanceDown` (critical) | `node_exporter` on the host is unscrapable 5m. Is the host up (ping / console)? If up, is the exporter running? |
 | `EndpointDown` (critical) | A `*.kmkdp.com` HTTPS probe failed 5m (a ForwardAuth 302 counts as up, so this is a real outage). Confirm it is an outage, not a deploy blip; check the stack on its host |
 | `CadvisorDown` | cAdvisor on the host is unscrapable 5m; container metrics are blind. Restart the `cadvisor` service |
-| `NetExporterDown` | A network exporter on kdk-dkr-01 (unpoller / adguard / snmp) is down 10m; the Network dashboards are blind. Check the `net-exporters` stack |
+| `NetExporterDown` | A network exporter on kdk-dkr-01 (unpoller / adguard / snmp) is down 10m; the Network dashboards are blind, and with unpoller down so are `UnifiDeviceDisconnected` and `UnifiGatewayMemoryHigh` ([UniFi network](#unifi-network)). Check the `net-exporters` stack |
 | `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance |
 | `HostMemoryHigh` | Available memory under 10% for 15m (kdk-nas-01 is excluded — its RAM is ZFS ARC). Find the hungry process/container |
 | `HostRebooted` | `node_boot_time_seconds` changed in the last 10m: the host rebooted, even if it was back before `InstanceDown`'s 5m (kdk-dkr-01, 2026-11-08: down ~90 s, nothing paged). Unplanned? `journalctl -b -1 -k \| tail -50` on the host for a lockup/panic (see `KernelOopsOrLockup`, [security-alerts.md#hosts](security-alerts.md#hosts)), then the hypervisor task log. Silence it for a planned reboot |
@@ -219,6 +219,33 @@ containers`). Kernel OOM-kills of individual containers, from cAdvisor's
 | Alert | First checks |
 |---|---|
 | `ContainerOOMKilled` | A container hit its `mem_limit` and the kernel OOM killer fired (host stayed up). Check the container's memory ceiling and the workload that ballooned (for `tdarr-node`: a software-decoded 4K source or a DEE remux) |
+
+## UniFi network
+
+`stacks/monitoring/prometheus/rules/network.yml` (unpoller, `job="unpoller"`)
+and `stacks/loki/rules/network.yml` (gateway syslog, `{job="syslog",
+host="kdk-gw-01"}`), all `scope: network`, all `warning`. Added after
+2026-12-16: the UniFi Network controller on the UDM Pro kdk-gw-01 stalled
+at 23:49:46Z after its memory crept from ~0.71 to 0.84-0.88 over three weeks;
+kdk-csw-01, kdk-agg-01 and kdk-ap-01/02/03 lost their controller connection and
+nothing paged for six days. What made those five stay disconnected is **not
+established**, and no fix for them is proven.
+
+| Alert | First checks |
+|---|---|
+| `UnifiDeviceDisconnected` | The device's controller record has not changed for 25m+ (`changes(unpoller_device_uptime_seconds[15m]) == 0`, `for: 10m`; unpoller exports no state metric, so a frozen uptime is the signal). **Which devices are listed?** kdk-gw-01 or every device = the controller (or unpoller) stopped updating: go to `UnifiControllerUnresponsive` below, and check `NetExporterDown` / `sudo docker logs unpoller` on kdk-dkr-01. One or a few devices: is the device powered and linked (its port on the upstream switch, PoE), and does its management address answer a ping from a LAN host? In the UniFi UI such a device shows as **not adopted / adoption failed**, although its controller record still says `adopted: true` and the official UniFi Network API reports its state as `CONNECTION_INTERRUPTED`: it lost its connection to the controller, it was not removed. kdk-asw-02 is excluded in the rule (offline since 2026-03-12); drop the exclusion when it is reconnected or removed |
+| `UnifiGatewayMemoryHigh` | The UDM Pro's memory averaged above 80% over 6h, held 30m. Look at the trend (Grafana → Network → UniFi): a creep over weeks is the 2026-12 shape (above 0.80 from 2026-12-04, controller stall on 12-16); after the 2026-12-17 restart it sat at 0.59-0.70. Restarting the UniFi console clears a stalled controller and drops the memory, but it **interrupts internet and inter-VLAN routing for about 5 minutes**: do it in a quiet window, never as a reflex |
+| `UnifiControllerUnresponsive` | mcad, the gateway's own device agent, logged `[STATE] transition Managed -> Selfrun`: it could not reach the local controller (one match in 28 days, 2026-12-16T23:53:48Z, four minutes after the stall). Does the UniFi UI load and is its device list current? Expect `UnifiDeviceDisconnected` 25-40 minutes later if devices lose the controller. A **RESOLVED** about 10 minutes later only means the line left the `[10m]` window: on 2026-12-16 mcad went back to `Managed` at 23:59:35Z while every device record stayed frozen. A restart of the console is the known way to clear a stalled controller (see the row above for the cost); it did not bring the five devices back on 2026-12-17 (gateway restart about 00:19Z, the five stayed disconnected). There is no `LokiShippingStalled` rule for kdk-gw-01, so this alert is blind if the gateway's syslog stops arriving |
+
+While the five devices are still disconnected, silence them by name so that a
+new device still pages (the default route groups every device into one
+Pushover, `[FIRING] UnifiDeviceDisconnected (N)`, repeated every 4 h):
+
+```bash
+ssh kdkadmin@10.1.20.30 'sudo docker exec alertmanager-ext amtool --alertmanager.url=http://127.0.0.1:9093 \
+  silence add alertname=UnifiDeviceDisconnected "name=~kdk-csw-01|kdk-agg-01|kdk-ap-0[123]" \
+  --duration=168h --comment="disconnected since 2026-12-17, being worked"'
+```
 
 ## Alerting standard
 

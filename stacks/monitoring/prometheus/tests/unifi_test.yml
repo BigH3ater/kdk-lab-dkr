@@ -1,0 +1,207 @@
+# promtool unit tests for UnifiGatewayMemoryHigh and UnifiDeviceDisconnected
+# (rules/network.yml), added after the 2026-12-16 UniFi controller stall.
+# Series carry unpoller's real label set, including its own
+# source="https://10.1.3.1", to prove the rule's source: external-monitor wins
+# (Alertmanager routes on it).
+# Run from the repo root:
+#   docker run --rm -v "$PWD/stacks/monitoring/prometheus:/p:ro" --entrypoint promtool \
+#     prom/prometheus:v3.16.0 test rules /p/tests/*_test.yml
+rule_files:
+  - ../rules/network.yml
+
+evaluation_interval: 1m
+
+tests:
+  # UnifiDeviceDisconnected, one series per case, 1-minute scrapes:
+  #  kdk-ap-02  normal: uptime climbs every scrape            -> never fires
+  #  kdk-agg-01 frozen: last change at 20m, then the record freezes -> true
+  #             from 34m (no change left in (t-15m, t]), fires at 44m (for: 10m)
+  #  kdk-csw-01 frozen at uptime 0 from the start             -> fires at 10m
+  #  kdk-asw-02 frozen at 0, excluded by name                 -> never fires
+  #  kdk-ap-01  reboot at 21m: uptime drops to 30 and climbs  -> never fires
+  #  kdk-ap-03  firmware upgrade: record frozen 12m (21-32m),
+  #             then a reboot                                 -> never fires
+  #  kdk-asw-01 exporter gap: stale marker at 21m, no samples 22-39m, back
+  #             at 40m. One sample left in the window at 34m and 40m gives
+  #             changes() = 0, but only for a minute           -> never fires
+  - interval: 1m
+    input_series:
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-ap-02",site_name="Default (default)",source="https://10.1.3.1",type="uap"}'
+        values: '1000+60x80'
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-agg-01",site_name="Default (default)",source="https://10.1.3.1",type="usw"}'
+        values: '1000+60x20 2200x60'
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-csw-01",site_name="Default (default)",source="https://10.1.3.1",type="usw"}'
+        values: '0x80'
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-asw-02",site_name="Default (default)",source="https://10.1.3.1",type="usw"}'
+        values: '0x80'
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-ap-01",site_name="Default (default)",source="https://10.1.3.1",type="uap"}'
+        values: '1000+60x20 30+60x60'
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-ap-03",site_name="Default (default)",source="https://10.1.3.1",type="uap"}'
+        values: '1000+60x20 2200x11 30+60x48'
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-asw-01",site_name="Default (default)",source="https://10.1.3.1",type="usw"}'
+        values: '1000+60x20 stale _x18 3400+60x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts:
+          - exp_labels: &csw
+              severity: warning
+              source: external-monitor
+              scope: network
+              job: unpoller
+              instance: "10.1.20.20:9130"
+              name: kdk-csw-01
+              site_name: "Default (default)"
+              type: usw
+            exp_annotations: &csw_ann
+              summary: "unifi: kdk-csw-01 not reporting to the controller (usw)"
+              runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
+              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+      # 34m: kdk-asw-01 has one pre-gap sample left (changes = 0, pending);
+      # kdk-agg-01 not yet true. Only kdk-csw-01 fires.
+      - eval_time: 34m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts:
+          - exp_labels: *csw
+            exp_annotations: *csw_ann
+      # 43m: kdk-agg-01 pending 9m, not firing yet.
+      - eval_time: 43m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts:
+          - exp_labels: *csw
+            exp_annotations: *csw_ann
+      - eval_time: 44m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts:
+          - exp_labels: *csw
+            exp_annotations: *csw_ann
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: network
+              job: unpoller
+              instance: "10.1.20.20:9130"
+              name: kdk-agg-01
+              site_name: "Default (default)"
+              type: usw
+            exp_annotations:
+              summary: "unifi: kdk-agg-01 not reporting to the controller (usw)"
+              runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
+              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+      # 75m: still exactly the two frozen devices; the gap, reboot, upgrade,
+      # normal and excluded series never fired.
+      - eval_time: 75m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts:
+          - exp_labels: *csw
+            exp_annotations: *csw_ann
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: network
+              job: unpoller
+              instance: "10.1.20.20:9130"
+              name: kdk-agg-01
+              site_name: "Default (default)"
+              type: usw
+            exp_annotations:
+              summary: "unifi: kdk-agg-01 not reporting to the controller (usw)"
+              runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
+              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+
+  # A frozen device whose series goes away with an exporter gap: the alert
+  # resolves while there are no samples, and fires again 10m after unpoller is
+  # back (the window has one sample, then several equal ones).
+  - interval: 1m
+    input_series:
+      - series: 'unpoller_device_uptime_seconds{job="unpoller",instance="10.1.20.20:9130",name="kdk-ap-02",site_name="Default (default)",source="https://10.1.3.1",type="uap"}'
+        values: '60x30 stale _x19 60x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: network
+              job: unpoller
+              instance: "10.1.20.20:9130"
+              name: kdk-ap-02
+              site_name: "Default (default)"
+              type: uap
+            exp_annotations:
+              summary: "unifi: kdk-ap-02 not reporting to the controller (uap)"
+              runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
+              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+      - eval_time: 48m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts: []
+      - eval_time: 59m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: UnifiDeviceDisconnected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: network
+              job: unpoller
+              instance: "10.1.20.20:9130"
+              name: kdk-ap-02
+              site_name: "Default (default)"
+              type: uap
+            exp_annotations:
+              summary: "unifi: kdk-ap-02 not reporting to the controller (uap)"
+              runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
+              description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."
+
+  # UnifiGatewayMemoryHigh, 5-minute samples. kdk-gw-01 sits at 0.70 for 6h,
+  # then jumps to 0.88: the 6h average passes 0.80 once 41 of its 72 samples
+  # are high (565m), so it fires at 595m (for: 30m). kdk-asw-03 at 0.95 is not
+  # the gateway and never fires.
+  - interval: 5m
+    input_series:
+      - series: 'unpoller_device_memory_utilization_ratio{job="unpoller",instance="10.1.20.20:9130",name="kdk-gw-01",site_name="Default (default)",source="https://10.1.3.1",type="udm"}'
+        values: '0.70x72 0.88x80'
+      - series: 'unpoller_device_memory_utilization_ratio{job="unpoller",instance="10.1.20.20:9130",name="kdk-asw-03",site_name="Default (default)",source="https://10.1.3.1",type="usw"}'
+        values: '0.95x152'
+    alert_rule_test:
+      - eval_time: 360m
+        alertname: UnifiGatewayMemoryHigh
+        exp_alerts: []
+      - eval_time: 585m
+        alertname: UnifiGatewayMemoryHigh
+        exp_alerts: []
+      - eval_time: 600m
+        alertname: UnifiGatewayMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: network
+              job: unpoller
+              instance: "10.1.20.20:9130"
+              name: kdk-gw-01
+              site_name: "Default (default)"
+              type: udm
+            exp_annotations:
+              summary: "unifi: gateway memory 6h average 82% (kdk-gw-01)"
+              runbook: "docs/runbooks/pushover-alerts.md#unifi-network"
+              description: "The UDM Pro's memory has averaged above 80% for 6h; it reached 0.84-0.88 before the controller stalled on 2026-12-16. Read the runbook before restarting the console (internet drops ~5 min)."
+
+  # Below the threshold (the post-restart baseline, 0.61-0.66, and 0.79): never fires.
+  - interval: 5m
+    input_series:
+      - series: 'unpoller_device_memory_utilization_ratio{job="unpoller",instance="10.1.20.20:9130",name="kdk-gw-01",site_name="Default (default)",source="https://10.1.3.1",type="udm"}'
+        values: '0.61+0.001x50 0.79x100'
+    alert_rule_test:
+      - eval_time: 300m
+        alertname: UnifiGatewayMemoryHigh
+        exp_alerts: []
+      - eval_time: 750m
+        alertname: UnifiGatewayMemoryHigh
+        exp_alerts: []

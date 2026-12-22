@@ -1,0 +1,67 @@
+# UniFi network alerts, from unpoller (job="unpoller", stacks/net-exporters on
+# kdk-dkr-01) polling the UniFi Network controller on the UDM Pro kdk-gw-01.
+#
+# Motivated by 2026-12-16: the controller stalled at 23:49:46Z after gateway
+# memory had crept from ~0.71 to 0.84-0.88 over three weeks. kdk-csw-01,
+# kdk-agg-01 and kdk-ap-01/02/03 lost their controller connection and stayed
+# disconnected; nothing paged for six days. The log side of the same incident
+# (mcad giving up on the local controller) is UnifiControllerUnresponsive in
+# stacks/loki/rules/network.yml.
+#
+# Runbook: docs/runbooks/pushover-alerts.md#unifi-network
+groups:
+  - name: network
+    rules:
+      # 6h average, so a short spike never counts. Over the 28 days to
+      # 2026-12-22 the expr was true 3.6h on 12-04, 3h on 12-05, ~10h on 12-06,
+      # ~19h on 12-07, then about 24h/day until the gateway restart on 12-17;
+      # after it the raw ratio sits at 0.59-0.70. Replayed, any `for:` from 30m
+      # to 3h gives the same 5 firing episodes, the first on 2026-12-04 (12 days
+      # before the stall); 30m (the top of the standards' resource band) drops
+      # the two 5-minute touches of the threshold on 12-06 and 12-07.
+      - alert: UnifiGatewayMemoryHigh
+        expr: avg_over_time(unpoller_device_memory_utilization_ratio{job="unpoller",name="kdk-gw-01"}[6h]) > 0.80
+        for: 30m
+        labels: {severity: warning, source: external-monitor, scope: network}
+        annotations:
+          summary: "unifi: gateway memory 6h average {{ $value | humanizePercentage }} (kdk-gw-01)"
+          runbook: docs/runbooks/pushover-alerts.md#unifi-network
+          description: >-
+            The UDM Pro's memory has averaged above 80% for 6h; it reached
+            0.84-0.88 before the controller stalled on 2026-12-16. Read the
+            runbook before restarting the console (internet drops ~5 min).
+
+      # unpoller exports no connected/state metric. For a device that lost its
+      # controller connection the controller keeps serving the last record, so
+      # its uptime stops changing; a connected device's uptime moves every
+      # minute or two. Over the 28 days to 2026-12-22 (1-minute replay):
+      #  - no match at all before the incident, including the unpoller restart
+      #    on 2026-11-30 01:15Z (the uptime comes from the controller, so it is
+      #    continuous across an exporter restart);
+      #  - 2026-12-17 00:00-00:05Z every device, kdk-gw-01 included: the whole
+      #    controller froze (records unchanged 23:47-00:06Z). `for: 10m` keeps
+      #    that short freeze from paging; a longer one pages for every device;
+      #  - from 00:27Z kdk-csw-01, kdk-agg-01, kdk-ap-02 and kdk-ap-03, from
+      #    00:37Z kdk-ap-01, still matching on 2026-12-22.
+      # Not filtered on uptime > 0: kdk-csw-01's frozen record says 0.
+      # A device reboot resets the uptime, which is a change. A scrape gap or a
+      # fresh series leaves one sample in the window (changes() = 0), but the
+      # next scrapes change it again well inside `for: 10m`. When unpoller is
+      # down the series go stale and the alerts resolve: NetExporterDown covers
+      # that, and a still-frozen device fires again 10m after it returns.
+      # kdk-gw-01 is kept in: its own record freezing means the controller (or
+      # unpoller) stopped updating, not that the gateway is offline.
+      #
+      # EXCLUSION: kdk-asw-02 has been offline since 2026-03-12 (UTC) and would
+      # fire forever. Drop the name!="kdk-asw-02" matcher once it is reconnected
+      # or removed from the controller.
+      - alert: UnifiDeviceDisconnected
+        expr: changes(unpoller_device_uptime_seconds{job="unpoller",name!="kdk-asw-02"}[15m]) == 0
+        for: 10m
+        labels: {severity: warning, source: external-monitor, scope: network}
+        annotations:
+          summary: "unifi: {{ $labels.name }} not reporting to the controller ({{ $labels.type }})"
+          runbook: docs/runbooks/pushover-alerts.md#unifi-network
+          # Kept short: Pushover cuts a message at 1024 characters and the
+          # default route groups every device into one message.
+          description: "Record frozen 25m+; the UI shows it not adopted. kdk-gw-01 listed too = controller stalled."

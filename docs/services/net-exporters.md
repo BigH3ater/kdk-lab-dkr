@@ -5,7 +5,7 @@ stack: net-exporters
 tier: infra
 status: live
 secrets: [unifi-api-token-ro, kdk-dns-adguard-home-admin, unifi-snmp-ro-v3-user]
-updated: 2026-12-06
+updated: 2026-12-22
 tags: [homelab/stack, tier/infra, status/live, observability]
 ---
 
@@ -27,7 +27,7 @@ dashboards). They live here, not on mon-01, to keep the alerting Pi lean.
 | Images | `ghcr.io/unpoller/unpoller:v5.10.2`, `ghcr.io/henrywhitaker3/adguard-exporter:v1.2.3`, `prom/snmp-exporter:v0.31.0` (digest-pinned) |
 | Scraped by | Prometheus on [[kdk-mon-01]] (jobs `unpoller`/`adguard`/`snmp`) |
 | Deploy | Komodo stack `net-exporters` (`deploy = true`), `pre_deploy` `op inject`, webhook |
-| Blast radius | Network dashboards go stale; no alerting impact (metrics only) |
+| Blast radius | Network dashboards go stale; with unpoller down the UniFi alerts `UnifiDeviceDisconnected` and `UnifiGatewayMemoryHigh` are blind (`NetExporterDown` pages instead) |
 
 ## Verify
 
@@ -55,7 +55,7 @@ In Grafana, the "Network" folder panels populate.
 |---|---|---|
 | Needs | [[op-connect]] | `.env` (API key / passwords) not rendered, exporters won't auth |
 | Needs | UniFi controller `kdk-gw-01` (`10.1.3.1`), AdGuard nodes, gateway SNMP | no metrics |
-| Needed by | Prometheus on [[kdk-mon-01]] | the "Network" Grafana dashboards |
+| Needed by | Prometheus on [[kdk-mon-01]] | the "Network" Grafana dashboards and the UniFi alerts (`stacks/monitoring/prometheus/rules/network.yml`) |
 
 ## Observability
 
