@@ -12,11 +12,13 @@ groups:
       # last config. Stored line:
       #   kdk-gw-01 mcad[3827]: ace_reporter.ace_reporter_set_state(): [STATE] transition Managed -> Selfrun
       # One match in the 28 days to 2026-12-22: 2026-12-16T23:53:48Z, four
-      # minutes after the controller stalled and about 43 minutes before
-      # UnifiDeviceDisconnected would have fired. mcad logged `Selfrun ->
-      # Managed` at 23:59:35Z while the device records were still frozen, and
-      # again at the boot after the 00:19Z gateway restart; the restart itself
-      # logged no Managed -> Selfrun.
+      # minutes after the controller stalled and about 44 minutes (54 for
+      # kdk-ap-01) before UnifiDeviceDisconnected would have fired. mcad logged
+      # `Selfrun -> Managed` at 23:59:35Z while unpoller still had no fresh
+      # data, and again at the boot after the 00:19Z gateway restart; the
+      # restart itself logged no Managed -> Selfrun. A UniFi Network
+      # application update or restart may also log this line (benign); that is
+      # untested.
       # for: 0m = point-in-time event (standards §5). It resolves on its own
       # ~10m later; that is the window, not a recovery.
       - alert: UnifiControllerUnresponsive

@@ -70,7 +70,7 @@ ssh kdkadmin@10.1.20.30 'sudo docker exec alertmanager-ext amtool check-config /
 
 ## Observability
 
-This host **is** the observability. Prometheus jobs: `idrac`, `node-external`, `blackbox-icmp/-dns/-http-app`, `prometheus-self`. Alert rules: `thermal.yml` (idrac-exporter: CPU/inlet temps, fan health, fans-pinned), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (UniFi gateway memory, devices off the controller). Alertmanager delivers to Pushover.
+This host **is** the observability. Prometheus jobs: `idrac`, `node-external`, `blackbox-icmp/-dns/-http-app`, `prometheus-self`. Alert rules: `thermal.yml` (idrac-exporter: CPU/inlet temps, fan health, fans-pinned), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). Alertmanager delivers to Pushover.
 
 ## Standards compliance
 
