@@ -75,7 +75,7 @@ const run = (await import(pathToFileURL(mod).href)).default;
 
 // Five own-repo stacks, four of them "behind" Komodo's latest_hash (the
 // 2026-11-08 state), plus one stack from another repo.
-function world({ variable = null, compareFiles = [] } = {}) {
+function world({ variable = null, compareFiles = [], foreignLatest = "f111111" } = {}) {
   const calls = [], logs = [];
   const vars = new Map(variable === null ? [] : [["DEPLOY_CHANGED_HEAD_FAILS", variable]]);
   const stacks = ["apps", "loki", "proxy", "nut", "untouched", "foreign"].map((name) => ({
@@ -92,7 +92,7 @@ function world({ variable = null, compareFiles = [] } = {}) {
       if (m === "ListServers") return [{ id: "s1" }];
       if (m === "ListStacks") return stacks;
       if (m === "GetStack") return {
-        info: { deployed_hash: deployed[p.stack], latest_hash: p.stack === "foreign" ? "f111111" : "e7c9744" },
+        info: { deployed_hash: deployed[p.stack], latest_hash: p.stack === "foreign" ? foreignLatest : "e7c9744" },
         config: {
           repo: p.stack === "foreign" ? "BigH3ater/network-sre-learning" : "BigH3ater/kdk-lab-dkr",
           run_directory: `stacks/${p.stack}`,
@@ -157,4 +157,22 @@ test("normal path, no counter: no variable writes; resources.toml change deploys
   await run(w.komodo, githubUp(w), immediate, w.con);
   assert.equal(w.calls.filter((c) => c[0] === "write" && /Variable/.test(c[1])).length, 0);
   assert.deepEqual(w.deploys(), ["apps", "loki", "proxy", "untouched", "foreign"]);
+});
+
+// stock-research tracks the app repo's `release` branch, which only the
+// release workflow moves, on a tag. A merge to the app's main must not deploy:
+// the stack has to stay on the other-repo path with branch "release".
+test("stock-research: foreign repo on branch release", () => {
+  const at = toml.indexOf('[[stack]]\ntags = ["kdk-lab"]\nname = "stock-research"');
+  assert.ok(at >= 0, "stock-research stack not found");
+  const blk = toml.slice(at, toml.indexOf("\n[[", at + 1));
+  assert.match(blk, /^repo = "BigH3ater\/stock-research"$/m);
+  assert.match(blk, /^branch = "release"/m);
+  assert.doesNotMatch(blk, /^commit = /m);
+});
+
+test("foreign stack whose branch did not move is not deployed, even on a resources.toml change", async () => {
+  const w = world({ compareFiles: ["komodo/resources.toml"], foreignLatest: "f000000" });
+  await run(w.komodo, githubUp(w), immediate, w.con);
+  assert.deepEqual(w.deploys(), ["apps", "loki", "proxy", "untouched"]);
 });

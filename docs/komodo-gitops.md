@@ -180,6 +180,16 @@ failed ticks in a row sits in the Komodo variable `DEPLOY_CHANGED_HEAD_FAILS`
 `KomodoDeployChangedHeadLookupFailing`. The action lists stacks per server
 because `ListStacks` returns at most 50.
 
+**`stock-research` deploys tagged releases only (since 2026-12-22).** Its stack
+tracks the app repo's `release` branch, not `main`, so a merge to the app's main
+moves neither `latest_hash` (the other-repo check above) nor the compose
+contents RunSync compares, and deploys nothing. The owner releases by pushing a
+`vX.Y.Z` tag; the app repo's `release` workflow moves `release` to it (tag on
+main, CI passed, fast-forward only) and the next tick deploys it. Komodo 2.3.4
+has no tag tracking of its own: a stack has only `branch` and `commit`. Rolling
+back = a revert on the app's main plus a new tag. Setting `branch` back to
+`main` here deploys main's tip, unreleased commits included.
+
 **Not covered by an automatic deploy:**
 
 - `komodo` is `deploy = false` **and** excluded from the `deploy-changed` action

@@ -2063,8 +2063,13 @@ webhook_enabled = true
 # the internal Traefik behind admin-sources@file + forwardauth@file (Authelia
 # two_factor, user:jmack). Clones with the same `BigH3ater` git account; the
 # PAT's repo list must include this repo. Builds both images (web, orders) on
-# kdk-dkr-01 from compose.komodo.yaml (on the repo's main); same
-# deploy/auto_pull/webhook settings as study-quest above. pre_deploy renders
+# kdk-dkr-01 from compose.komodo.yaml on the repo's `release` branch, NOT main:
+# merging to main deploys nothing. The owner releases by pushing a vX.Y.Z tag;
+# the app repo's release workflow moves `release` to it (fast-forward, tag on
+# main, ci passed), and deploy-changed's latest_hash check (another repo)
+# deploys it on the next tick. Reverting `branch` to main deploys main's tip,
+# unreleased commits included. Same auto_pull/webhook settings as study-quest
+# above (webhooks only match `release` and cannot reach Core). pre_deploy renders
 # orders.env (the paper-account key, item kdk-cluster/alpaca-api-paper) from
 # 1Password Connect; only the orders service reads it. Keep both
 # compose_cmd_wrapper lines: without them the key lands in the deploy log.
@@ -2080,7 +2085,7 @@ compose_cmd_wrapper_include = ["config"]
 server = "kdk-dkr-01"
 repo = "BigH3ater/stock-research"
 git_account = "BigH3ater"
-branch = "main"
+branch = "release"   # tagged releases only; see the comment above
 run_directory = "."
 file_paths = ["compose.komodo.yaml"]
 auto_pull = false
