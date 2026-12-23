@@ -12,7 +12,7 @@ vmid: none
 console: physical (Raspberry Pi 5); keyboard + HDMI
 standards: drifted
 secrets: [pushover-kdk-lab, proton-bridge-smtp-incluster]
-updated: 2026-11-30
+updated: 2026-12-22
 tags: [homelab/host, role/monitor, status/live, tier/internal]
 ---
 
@@ -70,7 +70,7 @@ ssh kdkadmin@10.1.20.30 'sudo docker exec alertmanager-ext amtool check-config /
 
 ## Observability
 
-This host **is** the observability. Prometheus jobs: `idrac`, `node-external`, `blackbox-icmp/-dns/-http-app`, `prometheus-self`. Alert rules: `thermal.yml` (idrac-exporter: CPU/inlet temps, fan health, fans-pinned), `service.yml` (host/container/endpoint/cert), `smart-home.yml`. Alertmanager delivers to Pushover.
+This host **is** the observability. Prometheus jobs: `idrac`, `node-external`, `blackbox-icmp/-dns/-http-app`, `prometheus-self`. Alert rules: `thermal.yml` (idrac-exporter: CPU/inlet temps, fan health, fans-pinned), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). Alertmanager delivers to Pushover.
 
 ## Standards compliance
 

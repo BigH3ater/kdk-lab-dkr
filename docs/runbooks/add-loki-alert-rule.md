@@ -32,6 +32,7 @@ a new family gets a new file **and** a new section in
 | `shipping.yml` | `LokiShippingStalled` per host |
 | `media.yml` | media stack on kdk-dkr-01 (LazyLibrarian); operational, runbook [Add a book](add-a-book.md) |
 | `backups.yml` | `backup-offsite` pack.sh `backup-manifest` lines; operational, runbook [Backups → Observability](../services/backups.md#observability) |
+| `network.yml` | UniFi gateway syslog (`{job="syslog", host="kdk-gw-01"}`, mcad); operational, runbook [UniFi network](pushover-alerts.md#unifi-network) |
 | `vault-lint.yml` | vault-lint daily status line (`job="vault-lint"`); operational, runbook [vault-lint → Alerts](../services/vault-lint.md#alerts) |
 
 Only `*.yml` files belong there. The ruler parses **every** non-hidden file in
