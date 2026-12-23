@@ -459,7 +459,7 @@ sections:
           entity: input_boolean.p1s_eibos_tripped
           state: "on"
         - condition: state
-          entity: binary_sensor.p1s_01p09c470401525_hms_errors
+          entity: binary_sensor.p1s_hms_errors
           state: "on"
       card:
         type: markdown
@@ -467,11 +467,11 @@ sections:
           {%- if is_state('input_boolean.p1s_panda_tripped', 'on') or is_state('input_boolean.p1s_eibos_tripped', 'on') -%}
           <ha-alert alert-type="error">Trip latched ({{ ['Panda' if is_state('input_boolean.p1s_panda_tripped', 'on'), 'EIBOS' if is_state('input_boolean.p1s_eibos_tripped', 'on')] | select | join(' + ') }}): {{ states('input_text.p1s_latched_trip') }}. Reset it on the Printer tab after finding the cause.</ha-alert>
           {%- endif %}
-          {%- if is_state('binary_sensor.p1s_01p09c470401525_hms_errors', 'on') %}
+          {%- if is_state('binary_sensor.p1s_hms_errors', 'on') %}
           <ha-alert alert-type="warning">The printer reports an HMS error: check its screen.</ha-alert>
           {%- endif %}
     - type: picture-entity
-      entity: camera.p1s_01p09c470401525_camera
+      entity: camera.p1s_camera
       camera_view: live
       show_name: false
       show_state: false
@@ -479,7 +479,7 @@ sections:
       hold_action: {action: none}
       double_tap_action: {action: none}
     - type: custom:mushroom-entity-card
-      entity: sensor.p1s_01p09c470401525_print_status
+      entity: sensor.p1s_print_status
       name: Status
       icon: mdi:printer-3d
       tap_action: {action: none}
@@ -488,20 +488,20 @@ sections:
     - type: conditional
       conditions:
       - condition: state
-        entity: sensor.p1s_01p09c470401525_print_status
+        entity: sensor.p1s_print_status
         state: [prepare, running, pause]
       card:
         type: horizontal-stack
         cards:
         - type: custom:mushroom-entity-card
-          entity: sensor.p1s_01p09c470401525_print_progress
+          entity: sensor.p1s_print_progress
           name: Progress
           icon: mdi:percent-circle
           tap_action: {action: none}
           hold_action: {action: none}
           double_tap_action: {action: none}
         - type: custom:mushroom-entity-card
-          entity: sensor.p1s_01p09c470401525_remaining_time
+          entity: sensor.p1s_remaining_time
           name: Time left
           icon: mdi:timer-sand
           tap_action: {action: none}

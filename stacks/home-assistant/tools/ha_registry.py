@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply an HA registry plan: the area / floor / label / name cleanup in registry_plan.json (default),
-or another plan via --plan (vacuum_plan.json: the 2026-12-11 vacuum rename).
+or another plan via --plan (vacuum_plan.json: the 2026-12-11 vacuum rename; printer_plan.json:
+the 2026-12-23 P1S serial-number rename).
 
 Standard library only (the laptop has no websockets/PyYAML).
 

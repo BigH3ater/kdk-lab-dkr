@@ -6,7 +6,7 @@ tier: apps
 status: live
 storage: yes
 secrets: [home-assistant-nodered-token, home-assistant-roborock-map-token, node-red-admin, node-red-credential-secret, zigbee2mqtt-frontend-token, kdk-ups-01-nut-upsd, scrypted-admin, homeassistant-oidc-client, vikunja-api-ro, vikunja-api-approvals]
-updated: 2026-12-18
+updated: 2026-12-23
 tags: [homelab/stack, tier/apps, status/live]
 ---
 
@@ -720,7 +720,8 @@ still placeholders, so the watchdog stays off.
 **ha-bambulab connection.** The printer was added with the **Bambu cloud login**
 plus **"connect directly to printer MQTT"** (`local_mqtt: true`), not LAN-only
 mode: telemetry and commands use the printer's local MQTT, the cloud login only
-supplies the account details. Device prefix `p1s_01p09c470401525`.
+supplies the account details. Entity prefix `p1s_` (the serial-number prefix was
+renamed away, see *P1S entity id rename* below).
 
 - Stay on **stable** ha-bambulab releases. The v3 betas move the model and timelapse
   caches to `/media`; do not install a beta without a PR that plans for it.
@@ -744,10 +745,10 @@ page only use the `p1s_*` adapters. Wiring = replace each placeholder
 
 | Adapter | Source | Arrives |
 |---|---|---|
-| `sensor.p1s_print_state` | `sensor.p1s_01p09c470401525_print_status`: print status (`idle`, `prepare`, `running`, `pause`, `finish`, `failed`, `offline` …) | wired 2026-11-30 |
-| `binary_sensor.p1s_online` | `binary_sensor.p1s_01p09c470401525_online` | wired 2026-11-30 |
-| `binary_sensor.p1s_hms_serious` | `binary_sensor.p1s_01p09c470401525_hms_errors`. If the source has `…severity` attributes, only fatal/serious count; without them every active HMS error counts | wired 2026-11-30 |
-| `sensor.p1s_total_usage_hours` | `sensor.p1s_01p09c470401525_total_usage`: Total Usage hours (an estimate, cross-check only; seed it from the printer screen) | wired 2026-11-30 |
+| `sensor.p1s_print_state` | `sensor.p1s_print_status`: print status (`idle`, `prepare`, `running`, `pause`, `finish`, `failed`, `offline` …) | wired 2026-11-30 |
+| `binary_sensor.p1s_online` | `binary_sensor.p1s_bambu_online` | wired 2026-11-30 |
+| `binary_sensor.p1s_hms_serious` | `binary_sensor.p1s_hms_errors`. If the source has `…severity` attributes, only fatal/serious count; without them every active HMS error counts | wired 2026-11-30 |
+| `sensor.p1s_total_usage_hours` | `sensor.p1s_total_usage`: Total Usage hours (an estimate, cross-check only; seed it from the printer screen) | wired 2026-11-30 |
 | `switch.p1s_panda_plug`, `sensor.p1s_panda_plug_power` | Panda plug switch + power | Zigbee plug |
 | `switch.p1s_eibos_plug`, `sensor.p1s_eibos_plug_power` | EIBOS plug switch + power | Zigbee plug |
 | `sensor.p1s_panda_chamber_temp`, `binary_sensor.p1s_panda_sensor_fault` (PTC + chamber status, two `src` lines), `binary_sensor.p1s_panda_drying` | Panda native MQTT | **PR 2** |
@@ -791,9 +792,13 @@ Adapter notes:
   That override is for attended use only. It has `initial: false`, so every HA
   restart turns it off again. `switch.p1s_eibos_plug` refuses `turn_on` while the
   EIBOS trip is latched.
-- **Entity id clash:** ha-bambulab entity ids start with the device name
-  (`sensor.p1s_01p09c470401525_…`). None equals a `p1s_*` id here (checked in the
-  entity registry 2026-11-30). If one ever did, HA would append `_2` to the later one.
+- **Entity id clash:** since the rename, ha-bambulab ids share the `p1s_` prefix with
+  the adapters. The one collision, ha-bambulab Online onto the adapter
+  `binary_sensor.p1s_online`, is `binary_sensor.p1s_bambu_online`. `ha_registry.py plan`
+  refuses any target that already exists. Similar names, different entities:
+  `sensor.p1s_print_status` (source) vs `sensor.p1s_print_state` (adapter),
+  `binary_sensor.p1s_hms_errors` vs `binary_sensor.p1s_hms_serious`,
+  `sensor.p1s_total_usage` vs `sensor.p1s_total_usage_hours`.
 
 ### Watchdog (R1–R7)
 
@@ -1009,7 +1014,8 @@ name "<Room> <Thing>", no hex ids, no `_2` suffixes, no brand names ("TV", "Spea
   the options flow so renamed entities stay bridged (accessory ids are unique-id based,
   so Home-app rooms survive).
 - Out of scope of the 2026-12 pass: P1S/Bambu ids, homelab REST/NUT sensors, the two
-  Aqara door contacts. The vacuums followed on 2026-12-11 (below).
+  Aqara door contacts. The vacuums followed on 2026-12-11 and the P1S ids on 2026-12-23
+  (below).
 
 ### Vacuum id rename (2026-12-11)
 
@@ -1041,6 +1047,76 @@ Owner decisions of 2026-12-11; plan in `stacks/home-assistant/tools/vacuum_plan.
   `restore` overwrites that midnight default and keeps only a real stamp written after the
   save. History of those 9 ids starts again at the rename (the old rows stay under the old
   ids until the recorder purges them); none has long-term statistics.
+
+### P1S entity id rename (2026-12-23)
+
+Owner-approved, deferred from PR #665; plan in `stacks/home-assistant/tools/printer_plan.json`
+(`ha_registry.py --plan printer_plan.json …`), tests in `tools/tests/test_printer_rename.py`.
+
+- The 71 ha-bambulab entities (4 devices: printer, AMS 1, AMS HT, external spool) drop the
+  serial from their ids: `*.p1s_<serial>_*` -> `*.p1s_*`, as registry renames, so
+  history and long-term statistics follow (24 have statistics, no target had any).
+- ha-bambulab **Online** is `binary_sensor.p1s_bambu_online`: `binary_sensor.p1s_online` is
+  the package adapter and keeps its id.
+- The device names stay `P1S_01P09C470401525…`. ha-bambulab builds the id of a **new**
+  entity (after an update) from that name, so it arrives with the serial;
+  `test_printer_rename.py` fails until it is renamed too.
+- The watchdog reads ha-bambulab in four adapter `src:` lines only. Their templates did
+  not change, so the watchdog behaves as before.
+
+**The window.** Between the registry rename and the reload of `packages/printer.yaml`
+the four printer adapters read an id that does not exist. That happens in both orders:
+rename first, then the old YAML reads the old ids; deploy and reload first, then the new
+YAML reads the new ids. The adapters go `unknown`, never `unavailable`, `off` or 0.
+While they are `unknown`:
+
+- R4 and R6 (*data lost*) see "printer lost". With the watchdog on and a heater drawing
+  power, they switch it off after `p1s_data_lost_minutes` (5). No latch.
+- R2 counts `print_active` unknown as "no print". It trips after 20 min if the Panda draws.
+- The blind-heating alert pages after 1 min if the watchdog is on and a heater draws.
+- R3 cannot fire: print state and HMS read unknown, not `failed` or `on`. R4 covers the
+  same case after 5 min.
+- R1 and R7, the latch automations and the plug clocks do not read the printer.
+- The print-hours counter adds nothing. The print-end clock needs `on` -> `off`, so it
+  does not stamp.
+
+Every effect fails safe: a heater goes off or the phone gets a page. None keeps a
+heater on. With both heaters off and the printer idle, nothing trips and nothing pages.
+
+**Live order.** Merge first, rename second, restart last. The Komodo deploy only copies
+the package files. HA keeps running the old package until the restart, so the window is
+just the rename plus the restart (about 2 min). Renaming before the merge would hold
+the window open through CI and the deploy, and a failed deploy would leave it open.
+
+1. Preconditions: printer powered on, online and idle (no job, not paused). Panda and
+   EIBOS plugs off. Note `sensor.p1s_unwired_count` and the `p1s_*` latches.
+   `ha_registry.py --plan printer_plan.json plan` shows 71 renames, no errors.
+2. Merge the PR. Let Komodo deploy `home-assistant`. The package and dashboards are on
+   disk, but HA still runs the old package. Until step 3 the Printer tab and the phone
+   pop-up show missing entities (cosmetic only).
+   If this deploy recreates the HA container (another change in the same deploy), the
+   window opens here: run step 3 at once.
+3. `ha_registry.py --plan printer_plan.json apply`, then type `apply`. It saves the
+   snapshot (keep it for rollback) and the journal.
+4. `sudo docker exec homeassistant python -m homeassistant --script check_config -c /config`,
+   then restart HA. A template reload also re-reads the `src:` lines; the restart re-runs
+   the evaluator's `start` check.
+5. Verify:
+   - `ha_registry.py --plan printer_plan.json verify` prints `verify: OK`, and `refs`
+     prints none.
+   - `sensor.p1s_print_state` reads `idle`, `binary_sensor.p1s_online` reads `on` and
+     `binary_sensor.p1s_hms_serious` reads `off`.
+   - `sensor.p1s_unwired_count` is back to the step-1 value, and its `missing` lists none
+     of the four printer adapters.
+   - Every `binary_sensor.p1s_rule_*` is `off`, and the Logbook has no *P1S watchdog* trip.
+   - The Printer tab and the `#printer` pop-up render.
+   - The new ids keep their history and statistics (e.g. `sensor.p1s_nozzle_temperature`).
+
+**Rollback.** `git revert` the merge and let Komodo deploy. Then
+`ha_registry.py --plan printer_plan.json rollback <first snapshot from step 3>` and type
+`rollback`. It renames the 71 back and warns about any statistics conflict. Then
+check_config and restart. `--reverse` is only for the `helpers` steps: this plan has no
+YAML helper renames, so it does not apply here.
 
 ## Verify
 

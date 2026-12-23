@@ -1,0 +1,298 @@
+{
+ "description": "P1S rename (owner-approved, deferred from PR #665): the 71 ha-bambulab entities drop the printer serial from their ids (*.p1s_01p09c470401525_* -> *.p1s_*). binary_sensor.p1s_online is the packages/printer.yaml adapter, so ha-bambulab Online becomes binary_sensor.p1s_bambu_online. Registry renames only (`apply`); the four watchdog adapter `src:` lines and the dashboards change in the same PR. Live order and the watchdog window: docs/services/home-assistant.md, 'P1S entity id rename'.",
+ "note_statistics": "Registry renames move the recorder history and the long-term statistics. Live 2026-12-23 (HA 2026.11.3): 24 of the 71 have long-term statistics, none of the 71 targets has any, so `plan` reports no statistics conflict. Re-run `plan` right before `apply`.",
+ "protected_override": {
+  "id_prefixes": [
+   "p1s_"
+  ],
+  "platforms": [
+   "bambu_lab"
+  ]
+ },
+ "entities": [
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_ams_128_active",
+   "new_entity_id": "binary_sensor.p1s_ams_128_active"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_ams_128_drying",
+   "new_entity_id": "binary_sensor.p1s_ams_128_drying"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_ams_1_active",
+   "new_entity_id": "binary_sensor.p1s_ams_1_active"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_developer_lan_mode",
+   "new_entity_id": "binary_sensor.p1s_developer_lan_mode"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_externalspool_active",
+   "new_entity_id": "binary_sensor.p1s_externalspool_active"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_extruder_filament",
+   "new_entity_id": "binary_sensor.p1s_extruder_filament"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_firmware",
+   "new_entity_id": "binary_sensor.p1s_firmware"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_hms_errors",
+   "new_entity_id": "binary_sensor.p1s_hms_errors"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_hybrid_mqtt_control_blocked",
+   "new_entity_id": "binary_sensor.p1s_hybrid_mqtt_control_blocked"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_mqtt_encryption",
+   "new_entity_id": "binary_sensor.p1s_mqtt_encryption"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_online",
+   "new_entity_id": "binary_sensor.p1s_bambu_online"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_print_error",
+   "new_entity_id": "binary_sensor.p1s_print_error"
+  },
+  {
+   "entity_id": "binary_sensor.p1s_01p09c470401525_timelapse",
+   "new_entity_id": "binary_sensor.p1s_timelapse"
+  },
+  {
+   "entity_id": "camera.p1s_01p09c470401525_camera",
+   "new_entity_id": "camera.p1s_camera"
+  },
+  {
+   "entity_id": "image.p1s_01p09c470401525_cover_image",
+   "new_entity_id": "image.p1s_cover_image"
+  },
+  {
+   "entity_id": "image.p1s_01p09c470401525_pick_image",
+   "new_entity_id": "image.p1s_pick_image"
+  },
+  {
+   "entity_id": "light.p1s_01p09c470401525_chamber_light",
+   "new_entity_id": "light.p1s_chamber_light"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_active_tray",
+   "new_entity_id": "sensor.p1s_active_tray"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_128_humidity",
+   "new_entity_id": "sensor.p1s_ams_128_humidity"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_128_humidity_index",
+   "new_entity_id": "sensor.p1s_ams_128_humidity_index"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_128_remaining_drying_time",
+   "new_entity_id": "sensor.p1s_ams_128_remaining_drying_time"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_128_status",
+   "new_entity_id": "sensor.p1s_ams_128_status"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_128_temperature",
+   "new_entity_id": "sensor.p1s_ams_128_temperature"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_128_tray_1",
+   "new_entity_id": "sensor.p1s_ams_128_tray_1"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_humidity",
+   "new_entity_id": "sensor.p1s_ams_1_humidity"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_humidity_index",
+   "new_entity_id": "sensor.p1s_ams_1_humidity_index"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_status",
+   "new_entity_id": "sensor.p1s_ams_1_status"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_temperature",
+   "new_entity_id": "sensor.p1s_ams_1_temperature"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_tray_1",
+   "new_entity_id": "sensor.p1s_ams_1_tray_1"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_tray_2",
+   "new_entity_id": "sensor.p1s_ams_1_tray_2"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_tray_3",
+   "new_entity_id": "sensor.p1s_ams_1_tray_3"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ams_1_tray_4",
+   "new_entity_id": "sensor.p1s_ams_1_tray_4"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_aux_fan_speed",
+   "new_entity_id": "sensor.p1s_aux_fan_speed"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_bed_target_temperature",
+   "new_entity_id": "sensor.p1s_bed_target_temperature"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_bed_temperature",
+   "new_entity_id": "sensor.p1s_bed_temperature"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_chamber_fan_speed",
+   "new_entity_id": "sensor.p1s_chamber_fan_speed"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_cooling_fan_speed",
+   "new_entity_id": "sensor.p1s_cooling_fan_speed"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_current_layer",
+   "new_entity_id": "sensor.p1s_current_layer"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_current_stage",
+   "new_entity_id": "sensor.p1s_current_stage"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_end_time",
+   "new_entity_id": "sensor.p1s_end_time"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_externalspool_external_spool",
+   "new_entity_id": "sensor.p1s_externalspool_external_spool"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_gcode_file_downloaded",
+   "new_entity_id": "sensor.p1s_gcode_file_downloaded"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_gcode_filename",
+   "new_entity_id": "sensor.p1s_gcode_filename"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_heatbreak_fan_speed",
+   "new_entity_id": "sensor.p1s_heatbreak_fan_speed"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_ip_address",
+   "new_entity_id": "sensor.p1s_ip_address"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_model_download",
+   "new_entity_id": "sensor.p1s_model_download"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_mqtt_connection_mode",
+   "new_entity_id": "sensor.p1s_mqtt_connection_mode"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_nozzle_size",
+   "new_entity_id": "sensor.p1s_nozzle_size"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_nozzle_target_temperature",
+   "new_entity_id": "sensor.p1s_nozzle_target_temperature"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_nozzle_temperature",
+   "new_entity_id": "sensor.p1s_nozzle_temperature"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_nozzle_type",
+   "new_entity_id": "sensor.p1s_nozzle_type"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_print_bed_type",
+   "new_entity_id": "sensor.p1s_print_bed_type"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_print_length",
+   "new_entity_id": "sensor.p1s_print_length"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_print_progress",
+   "new_entity_id": "sensor.p1s_print_progress"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_print_status",
+   "new_entity_id": "sensor.p1s_print_status"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_print_type",
+   "new_entity_id": "sensor.p1s_print_type"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_print_weight",
+   "new_entity_id": "sensor.p1s_print_weight"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_printable_objects",
+   "new_entity_id": "sensor.p1s_printable_objects"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_printer_name",
+   "new_entity_id": "sensor.p1s_printer_name"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_remaining_time",
+   "new_entity_id": "sensor.p1s_remaining_time"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_sd_card_status",
+   "new_entity_id": "sensor.p1s_sd_card_status"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_serial_number",
+   "new_entity_id": "sensor.p1s_serial_number"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_skipped_objects",
+   "new_entity_id": "sensor.p1s_skipped_objects"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_speed_profile",
+   "new_entity_id": "sensor.p1s_speed_profile"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_start_time",
+   "new_entity_id": "sensor.p1s_start_time"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_task_name",
+   "new_entity_id": "sensor.p1s_task_name"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_total_layer_count",
+   "new_entity_id": "sensor.p1s_total_layer_count"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_total_usage",
+   "new_entity_id": "sensor.p1s_total_usage"
+  },
+  {
+   "entity_id": "sensor.p1s_01p09c470401525_wi_fi_signal",
+   "new_entity_id": "sensor.p1s_wi_fi_signal"
+  },
+  {
+   "entity_id": "switch.p1s_01p09c470401525_camera",
+   "new_entity_id": "switch.p1s_camera"
+  },
+  {
+   "entity_id": "switch.p1s_01p09c470401525_image_sensor_camera",
+   "new_entity_id": "switch.p1s_image_sensor_camera"
+  }
+ ]
+}

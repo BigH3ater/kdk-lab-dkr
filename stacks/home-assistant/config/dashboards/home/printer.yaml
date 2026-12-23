@@ -4,7 +4,8 @@
 # HT drying) moved here and that dashboard was retired; the watchdog and maintenance
 # parts are the old 3D Printer view, restyled, with the same safety behaviour.
 # Entities from packages/printer.yaml (p1s_* adapters, watchdog, maintenance) and
-# ha-bambulab (p1s_01p09c470401525_*; renamed in a later PR, not here).
+# ha-bambulab (p1s_*; the serial-number ids were renamed in the P1S rename PR,
+# tools/printer_plan.json; its Online sensor is binary_sensor.p1s_bambu_online).
 #
 # Sections, in order: Now printing, AMS, Watchdog, Maintenance.
 #
@@ -88,17 +89,17 @@ sections:
     content: |-
       <ha-alert alert-type="error">Trip latched ({{ ['Panda' if is_state('input_boolean.p1s_panda_tripped', 'on'), 'EIBOS' if is_state('input_boolean.p1s_eibos_tripped', 'on')] | select | join(' + ') }}): {{ states('input_text.p1s_latched_trip') }}. Find the cause, then Reset trips (Watchdog section). The plugs stay off until someone turns them on.</ha-alert>
   - type: custom:mushroom-entity-card
-    entity: binary_sensor.p1s_01p09c470401525_hms_errors
+    entity: binary_sensor.p1s_hms_errors
     name: HMS errors
     icon: mdi:alert-circle-outline
     icon_color: red
     grid_options: {columns: 12}
     visibility:
     - condition: state
-      entity: binary_sensor.p1s_01p09c470401525_hms_errors
+      entity: binary_sensor.p1s_hms_errors
       state: "on"
   - type: picture-entity
-    entity: camera.p1s_01p09c470401525_camera
+    entity: camera.p1s_camera
     camera_view: live
     show_name: false
     show_state: false
@@ -111,64 +112,64 @@ sections:
     cover_progress: true
     grid_options: {columns: 12}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_task_name
+    entity: sensor.p1s_task_name
     name: Job
     icon: mdi:file-cad
     grid_options: {columns: 12}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_print_status
+    entity: sensor.p1s_print_status
     name: Status
     icon: mdi:printer-3d
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_print_progress
+    entity: sensor.p1s_print_progress
     name: Progress
     icon: mdi:percent-circle
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_remaining_time
+    entity: sensor.p1s_remaining_time
     name: Time left
     icon: mdi:timer-sand
     grid_options: {columns: 6}
     visibility: &printing
     - condition: state
-      entity: sensor.p1s_01p09c470401525_print_status
+      entity: sensor.p1s_print_status
       state: [prepare, running, pause]
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_end_time
+    entity: sensor.p1s_end_time
     name: Ends
     icon: mdi:clock-end
     grid_options: {columns: 6}
     visibility: *printing
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_current_layer
+    entity: sensor.p1s_current_layer
     name: Layer
     icon: mdi:layers-triple
     grid_options: {columns: 6}
     visibility: *printing
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_current_stage
+    entity: sensor.p1s_current_stage
     name: Stage
     icon: mdi:progress-wrench
     grid_options: {columns: 6}
     visibility: *printing
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_nozzle_temperature
+    entity: sensor.p1s_nozzle_temperature
     name: Nozzle
     icon: mdi:printer-3d-nozzle-heat
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_bed_temperature
+    entity: sensor.p1s_bed_temperature
     name: Bed
     icon: mdi:radiator
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_active_tray
+    entity: sensor.p1s_active_tray
     name: Filament
     icon: mdi:printer-3d-nozzle
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_print_weight
+    entity: sensor.p1s_print_weight
     name: Weight
     icon: mdi:weight-gram
     grid_options: {columns: 6}
@@ -196,26 +197,26 @@ sections:
     show_type: true
     grid_options: {columns: 12}
   - type: custom:mushroom-entity-card
-    entity: binary_sensor.p1s_01p09c470401525_ams_128_drying
+    entity: binary_sensor.p1s_ams_128_drying
     name: HT drying
     icon: mdi:heat-wave
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_ams_128_remaining_drying_time
+    entity: sensor.p1s_ams_128_remaining_drying_time
     name: HT drying left
     icon: mdi:timer-sand
     grid_options: {columns: 6}
     visibility:
     - condition: state
-      entity: binary_sensor.p1s_01p09c470401525_ams_128_drying
+      entity: binary_sensor.p1s_ams_128_drying
       state: "on"
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_ams_128_humidity
+    entity: sensor.p1s_ams_128_humidity
     name: HT humidity
     icon: mdi:water-percent
     grid_options: {columns: 6}
   - type: custom:mushroom-entity-card
-    entity: sensor.p1s_01p09c470401525_ams_128_temperature
+    entity: sensor.p1s_ams_128_temperature
     name: HT temperature
     icon: mdi:thermometer
     grid_options: {columns: 6}
