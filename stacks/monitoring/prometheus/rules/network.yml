@@ -4,7 +4,8 @@
 # Motivated by 2026-12-16: the controller stalled at 23:49:46Z after gateway
 # memory had crept from ~0.71 to 0.84-0.88 over three weeks. kdk-csw-01,
 # kdk-agg-01 and kdk-ap-01/02/03 lost their controller connection and stayed
-# disconnected; nothing paged for six days. The log side of the same incident
+# off until a DNS record was fixed on 2026-12-22 (PR #671); nothing paged for
+# six days. The log side of the same incident
 # (mcad giving up on the local controller) is UnifiControllerUnresponsive in
 # stacks/loki/rules/network.yml.
 #
@@ -78,7 +79,7 @@ groups:
       #    controller: the cache-age gate removes it, and UnifiExporterStale
       #    covers it;
       #  - from 00:28Z kdk-csw-01, kdk-agg-01, kdk-ap-02 and kdk-ap-03, from
-      #    00:38Z kdk-ap-01 (cache fresh, ~40 s), still matching on 2026-12-22.
+      #    00:38Z kdk-ap-01 (cache fresh, ~40 s), until they reconnected on 2026-12-22.
       #    With the gate the replay matches exactly these five.
       # Gate: `and on(job,instance)` keeps the device series' own labels and
       # only lets them through while the cache is 0-600 s old; -1 (no poll
