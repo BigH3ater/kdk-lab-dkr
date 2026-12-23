@@ -97,13 +97,38 @@ def test_no_target_is_a_package_entity():
     assert [e["new_entity_id"] for e in PLAN["entities"] if e["new_entity_id"].split(".", 1)[1] in pkg_ids] == []
 
 
+def _package_entity_ids():
+    """Full entity ids packages/printer.yaml defines: template entities (by `name`), the integration
+    sensors, input_* helpers and scripts. Comments and template text do not count."""
+    import yaml
+    pkg = yaml.safe_load(PKG)
+    ids = set()
+    for block in pkg["template"]:
+        for domain, items in block.items():
+            ids |= {f"{domain}.{i['name']}" for i in items}
+    ids |= {f"sensor.{s['name']}" for s in pkg["sensor"]}
+    for domain in ("input_number", "input_boolean", "input_button", "input_datetime", "input_text", "script"):
+        ids |= {f"{domain}.{key}" for key in pkg[domain]}
+    return ids
+
+
+def test_package_entity_ids_are_read_from_the_yaml():
+    ids = _package_entity_ids()
+    assert {"binary_sensor.p1s_online", "sensor.p1s_print_state", "switch.p1s_panda_plug", "sensor.p1s_print_hours",
+            "input_boolean.p1s_watchdog_enabled", "script.p1s_trip"} <= ids
+    assert "sensor.p1s_online" not in ids and "binary_sensor.p1s_print_state" not in ids
+
+
 def test_every_entity_named_in_the_printer_pages_is_in_the_plan_or_the_package():
-    news = {e["new_entity_id"] for e in PLAN["entities"]}
+    """Full ids: a card with the wrong domain (sensor.p1s_online) fails."""
+    known = {e["new_entity_id"] for e in PLAN["entities"]} | _package_entity_ids()
+    seen = set()
     for f in ("printer.yaml", "phone.yaml"):
         src = (HA / "config" / "dashboards" / "home" / f).read_text(encoding="utf-8")
-        for eid in set(re.findall(r"\b((?:sensor|binary_sensor|camera|image|switch|light)\.p1s_[a-z0-9_]+)", src)):
-            obj = eid.split(".", 1)[1]
-            assert eid in news or re.search(rf"\b{obj}\b", PKG), f"{f}: {eid}"
+        for eid in set(re.findall(r"(?<![\w.])([a-z_]+\.p1s_[a-z0-9_]+)(?![\w{])", src)):
+            seen.add(eid)
+            assert eid in known, f"{f}: {eid}"
+    assert "camera.p1s_camera" in seen and "binary_sensor.p1s_online" in seen
 
 
 # --------------------------------------------------------------------------- the watchdog adapters
@@ -187,6 +212,22 @@ def test_override_covers_only_the_printer():
     assert errs == ["vacuum.mr_slave: protected id (vacuum / printer) is out of scope"]
     _, errs = hr.build_ops({k: v for k, v in PLAN.items() if k != "protected_override"}, _snap())
     assert len(errs) == 71
+
+
+def test_override_does_not_cover_package_p1s_entities():
+    """The override is for bambu_lab only: the package's template adapters and helpers stay protected."""
+    snap = _snap()
+    snap["entities"].append({"id": "wd", "entity_id": "input_boolean.p1s_watchdog_enabled",
+                             "platform": "input_boolean", "labels": []})
+    for old, new in (("binary_sensor.p1s_online", "binary_sensor.p1s_printer_online"),
+                     ("input_boolean.p1s_watchdog_enabled", "input_boolean.p1s_watchdog_on")):
+        plan = {**PLAN, "entities": [{"entity_id": old, "new_entity_id": new}]}
+        ops, errs = hr.build_ops(plan, snap)
+        assert ops == [] and errs == [f"{old}: protected id (vacuum / printer) is out of scope"], old
+    # a bambu_lab entity renamed ONTO a package-looking id is still checked for clashes
+    assert hr.protected(PLAN, "sensor.p1s_print_status", "bambu_lab") is False
+    assert hr.protected(PLAN, "sensor.p1s_print_state", "template") is True
+    assert hr.protected(PLAN, "sensor.p1s_print_state", None) is True
 
 
 def test_rollback_restores_the_serial_ids():

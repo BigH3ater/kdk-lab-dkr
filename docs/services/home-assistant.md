@@ -1068,12 +1068,16 @@ Owner-approved, deferred from PR #665; plan in `stacks/home-assistant/tools/prin
 the four printer adapters read an id that does not exist. That happens in both orders:
 rename first, then the old YAML reads the old ids; deploy and reload first, then the new
 YAML reads the new ids. The adapters go `unknown`, never `unavailable`, `off` or 0.
-While they are `unknown`:
+While they are `unknown` (R2–R6 only with the watchdog on):
 
-- R4 and R6 (*data lost*) see "printer lost". With the watchdog on and a heater drawing
-  power, they switch it off after `p1s_data_lost_minutes` (5). No latch.
+- R5 (*on too long*) has no `delay_on` and counts `print_active` unknown as "no print".
+  If the Panda plug has been on for 60 min or more since it came on or since the last
+  print ended (`p1s_overrun_minutes`), R5 switches it off **at once**. This is the
+  fastest shutoff in the window.
+- R4 and R6 (*data lost*) see "printer lost". If a heater draws power, they switch it
+  off after `p1s_data_lost_minutes` (5). No latch.
 - R2 counts `print_active` unknown as "no print". It trips after 20 min if the Panda draws.
-- The blind-heating alert pages after 1 min if the watchdog is on and a heater draws.
+- The blind-heating alert pages after 1 min if a heater draws.
 - R3 cannot fire: print state and HMS read unknown, not `failed` or `on`. R4 covers the
   same case after 5 min.
 - R1 and R7, the latch automations and the plug clocks do not read the printer.
@@ -1088,22 +1092,44 @@ the package files. HA keeps running the old package until the restart, so the wi
 just the rename plus the restart (about 2 min). Renaming before the merge would hold
 the window open through CI and the deploy, and a failed deploy would leave it open.
 
-1. Preconditions: printer powered on, online and idle (no job, not paused). Panda and
-   EIBOS plugs off. Note `sensor.p1s_unwired_count` and the `p1s_*` latches.
-   `ha_registry.py --plan printer_plan.json plan` shows 71 renames, no errors.
-2. Merge the PR. Let Komodo deploy `home-assistant`. The package and dashboards are on
-   disk, but HA still runs the old package. Until step 3 the Printer tab and the phone
-   pop-up show missing entities (cosmetic only).
+Every `ha_registry.py` command below uses a **fresh** `--out ~/ha-p1s-rename`: plan,
+apply, verify and rollback. Do not use an older run directory: `~/ha-cleanup` still
+holds the 2026-12-06 journal, so `apply` there refuses. Its `--resume` hint would tie
+this run to that old snapshot, and a later `rollback` would then revert every registry
+change made since 2026-12-06. Never pass `--resume` with a snapshot from an older run.
+Run the commands from the repo root on the laptop, with
+`HA_TOKEN=$(op read 'op://kdk-cluster/home-assistant-admin-temp/credential')`.
+
+1. Preconditions:
+   - Printer powered on, online and idle (no job, not paused).
+   - Panda and EIBOS plugs off.
+   - Note `sensor.p1s_unwired_count` and the `p1s_*` latches.
+   - `mkdir ~/ha-p1s-rename`. It must be new and empty.
+   - `python3 stacks/home-assistant/tools/ha_registry.py --plan stacks/home-assistant/tools/printer_plan.json --out ~/ha-p1s-rename plan`
+     shows `{"entity_update (rename)": 71}` and no errors.
+2. Merge the PR. gitops-sync deploys `home-assistant` at the next :00/:15/:30/:45. The
+   deploy only copies files: HA still runs the old package. Until step 4 the Printer tab
+   and the phone pop-up show missing entities (cosmetic only).
    If this deploy recreates the HA container (another change in the same deploy), the
-   window opens here: run step 3 at once.
-3. `ha_registry.py --plan printer_plan.json apply`, then type `apply`. It saves the
-   snapshot (keep it for rollback) and the journal.
-4. `sudo docker exec homeassistant python -m homeassistant --script check_config -c /config`,
-   then restart HA. A template reload also re-reads the `src:` lines; the restart re-runs
-   the evaluator's `start` check.
-5. Verify:
-   - `ha_registry.py --plan printer_plan.json verify` prints `verify: OK`, and `refs`
-     prints none.
+   window opens here: run steps 3 and 4 at once.
+3. **Gate: do not rename before the new package is on disk.** `check_config` passes with
+   the old file and with the new one, so it cannot catch a deploy that has not happened.
+   - `ssh kdkadmin@kdk-dkr-02 'grep -c p1s_bambu_online /opt/kdk-lab/home-assistant/config/packages/printer.yaml'`
+     prints `1`. It prints `0` while the old file is there (checked 2026-12-23).
+   - `ssh kdkadmin@kdk-dkr-02 'sudo git -C /opt/kdk-lab/stacks/home-assistant rev-parse HEAD'`
+     prints the merge commit, or a later `main` commit that contains it. This is Komodo's
+     clone, the copy `pre_deploy` reads from. Komodo → Stacks → home-assistant shows the
+     same deployed hash (API: `GetStack`, `info.deployed_hash`; see
+     [Komodo GitOps](../komodo-gitops.md)).
+4. `python3 stacks/home-assistant/tools/ha_registry.py --plan stacks/home-assistant/tools/printer_plan.json --out ~/ha-p1s-rename apply`,
+   then type `apply`. The summary must again be 71 renames. It writes the snapshot and the
+   journal to `~/ha-p1s-rename`. The snapshot path it prints at the end
+   (`Rollback snapshot: …`) is the one for rollback.
+5. `ssh kdkadmin@kdk-dkr-02 'sudo docker exec homeassistant python -m homeassistant --script check_config -c /config'`,
+   then restart HA. A template reload would also re-read the `src:` lines; the restart
+   also re-runs the evaluator's `start` check.
+6. Verify:
+   - `… --out ~/ha-p1s-rename verify` prints `verify: OK`, and `refs` prints none.
    - `sensor.p1s_print_state` reads `idle`, `binary_sensor.p1s_online` reads `on` and
      `binary_sensor.p1s_hms_serious` reads `off`.
    - `sensor.p1s_unwired_count` is back to the step-1 value, and its `missing` lists none
@@ -1112,11 +1138,19 @@ the window open through CI and the deploy, and a failed deploy would leave it op
    - The Printer tab and the `#printer` pop-up render.
    - The new ids keep their history and statistics (e.g. `sensor.p1s_nozzle_temperature`).
 
-**Rollback.** `git revert` the merge and let Komodo deploy. Then
-`ha_registry.py --plan printer_plan.json rollback <first snapshot from step 3>` and type
-`rollback`. It renames the 71 back and warns about any statistics conflict. Then
-check_config and restart. `--reverse` is only for the `helpers` steps: this plan has no
-YAML helper renames, so it does not apply here.
+**Rollback.**
+
+1. `git revert` the merge and let Komodo deploy it. Check that the file on disk has
+   `p1s_bambu_online` count `0`.
+2. Run `… --out ~/ha-p1s-rename rollback <Rollback snapshot from step 4>`.
+3. **Before you type `rollback`**, check the summary it prints. It must be exactly
+   `{"entity_update (rename)": 71}`. Rollback restores **every** registry difference
+   since the snapshot, not just this plan, so any other count means unrelated changes
+   would be reverted. Answer no and undo the renames by hand instead.
+4. Then run check_config and restart HA.
+
+It warns about any statistics conflict. `--reverse` is only for the `helpers` steps:
+this plan has no YAML helper renames, so it does not apply here.
 
 ## Verify
 
