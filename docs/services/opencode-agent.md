@@ -32,7 +32,7 @@ LAN + Tailscale only, through the internal Traefik. No DMZ, no Cloudflare tunnel
 | Host | [[kdk-dkr-01]] |
 | Stack | `stacks/opencode-agent`: `agent-web` (local build `kdk/opencode-agent`), `gateway` and `opencode-web-proxy` (both Caddy) |
 | Image | `ghcr.io/anomalyco/opencode:2.6.7`, `caddy:2.11.9-alpine` |
-| Claude Code | npm `@anthropic-ai/claude-code` 2.1.357, pinned in `agent/Dockerfile`, bumped by Renovate (npm regex manager); advisories via the `kdk/opencode-agent` catalog entry |
+| Claude Code | npm `@anthropic-ai/claude-code`, version pinned in `stacks/opencode-agent/agent/Dockerfile` (the `npm install -g` line), bumped by Renovate (npm regex manager); advisories via the `kdk/opencode-agent` catalog entry |
 | Data | `/opt/kdk-lab/opencode-agent/data` (`opencode/opencode.db`: sessions, messages, provider connections) and `.../workspace` (the agent's working copies), uid 1000, mode 750 |
 | Secrets | `kdk-cluster/opencode-agent-claude-oauth` (`credential`, gateway only), `kdk-cluster/opencode-agent-web` (`password`, agent-web only) |
 | Backup | nightly with the rest of `/opt/kdk-lab` (`backup-dkr-01` rsync → tankz3 → Proton); caveats under "Backup" |
@@ -187,13 +187,18 @@ So the remaining risk is a crash deep into a long session. Soak test after the f
 deploy: one long real session, then
 
 ```bash
-ssh kdkadmin@10.1.20.20 'sudo journalctl -k --since "-4h" | grep -c -E "invalid opcode|segfault"'          # 0
+# Bun catches SIGILL/SIGSEGV itself, prints a crash report and exits: look for that text
+ssh kdkadmin@10.1.20.20 'sudo docker logs --since 4h opencode-agent-web 2>&1 | grep -c -E "Bun has crashed|panic\(|Illegal instruction|Segmentation fault"'   # 0
+ssh kdkadmin@10.1.20.20 'sudo grep -r -c -E "Bun has crashed|panic\(|Illegal instruction|Segmentation fault|SIGILL|SIGSEGV|code 13[29]" /opt/kdk-lab/opencode-agent/data/opencode/log/'   # 0 in every file
+# Whole-container exits (OpenCode itself) and anything the kernel did catch
 ssh kdkadmin@10.1.20.20 'sudo docker events --since 4h --until 0s --filter container=opencode-agent-web --filter event=die --format "{{.Actor.Attributes.exitCode}}"'   # nothing (no 132/139)
-ssh kdkadmin@10.1.20.20 'sudo grep -r -c -E "SIGILL|SIGSEGV|code 13[29]|illegal instruction" /opt/kdk-lab/opencode-agent/data/opencode/log/'   # 0
+ssh kdkadmin@10.1.20.20 'sudo journalctl -k --since "-4h" | grep -c -E "invalid opcode|segfault"'   # 0 (Bun's own handler usually prevents these lines)
 ```
 
-A Claude Code crash kills only that child process (the kernel log names it), not the
-container. **Fallback host if it crashes:** kdk-dkr-04 (10.1.20.22, VLAN 20, Broadwell
+A Claude Code crash kills only that child process, not the container, so `docker events`
+does not see it. Where the child's stderr (Bun's crash report) ends up, in the container
+log or in OpenCode's log dir, has not been verified: grep both, and in the web UI a
+crash shows as a failed provider turn. **Fallback host if it crashes:** kdk-dkr-04 (10.1.20.22, VLAN 20, Broadwell
 with AVX2, 12 vCPU, 31 GB), the only internal x86 Docker host with AVX2 (dkr-dmz-01
 has it too but is the DMZ; kdk-log-01 is the same E5-2643 v2; the Pis are arm64).
 Moving there is an owner decision and more than a `server =` change: dkr-04 has no
@@ -216,8 +221,10 @@ Traefik (the route would be a file route on dkr-01's Traefik plus allow lines).
   test copy: `integrity_check` ok, the session listed).
 
   ```bash
-  ssh kdkadmin@10.1.20.20 'B=/mnt/backup/dkr/kdk-dkr-01/opencode-agent/data/opencode; for f in opencode.db opencode.db-wal; do [ -f $B/$f ] && sudo cat $B/$f | sudo docker exec -i opencode-agent-web sh -c "mkdir -p /tmp/restore/opencode && cat > /tmp/restore/opencode/$f"; done'
-  ssh kdkadmin@10.1.20.20 'sudo docker exec opencode-agent-web sqlite3 /tmp/restore/opencode/opencode.db "PRAGMA integrity_check;"'   # ok
+  # Stops if there is no backup copy: otherwise sqlite3 would create an empty database
+  # and integrity_check would print ok on nothing.
+  ssh kdkadmin@10.1.20.20 'B=/mnt/backup/dkr/kdk-dkr-01/opencode-agent/data/opencode; sudo test -s $B/opencode.db || { echo "no backup copy"; exit 1; }; for f in opencode.db opencode.db-wal; do sudo test -f $B/$f || continue; sudo cat $B/$f | sudo docker exec -i opencode-agent-web sh -c "mkdir -p /tmp/restore/opencode && cat > /tmp/restore/opencode/$f"; done'
+  ssh kdkadmin@10.1.20.20 'sudo docker exec opencode-agent-web sh -c "test -s /tmp/restore/opencode/opencode.db && sqlite3 /tmp/restore/opencode/opencode.db \"PRAGMA integrity_check; SELECT count(*) FROM session_v2;\""'   # ok, then the session count (> 0)
   ssh kdkadmin@10.1.20.20 'sudo docker exec -e XDG_DATA_HOME=/tmp/restore opencode-agent-web opencode session list --standalone'   # the /workspace sessions (exec runs in /workspace)
   ssh kdkadmin@10.1.20.20 'sudo docker exec opencode-agent-web rm -rf /tmp/restore'
   ```
