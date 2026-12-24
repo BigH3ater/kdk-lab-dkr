@@ -323,7 +323,9 @@
     "kdk/opencode-agent": {
       "local": true,
       "base": "ghcr.io/anomalyco/opencode",
-      "note": "built from stacks/opencode-agent/agent/Dockerfile (opencode + npm @anthropic-ai/claude-code 2.1.357, pinned by hand; advisories: github anthropics/claude-code) + alpine git, vim, ripgrep, nodejs, python3, sqlite"
+      "github": "anthropics/claude-code",
+      "tag_is_version": false,
+      "note": "built from stacks/opencode-agent/agent/Dockerfile (opencode + npm @anthropic-ai/claude-code, pinned in the Dockerfile and bumped by Renovate's npm regex manager) + alpine git, vim, ripgrep, nodejs, python3, sqlite. github = Claude Code's advisories (the image tag is `latest`, so tag_is_version is false); OpenCode's are watched through the base entry"
     },
     "kdk/roborock-map": {
       "local": true,

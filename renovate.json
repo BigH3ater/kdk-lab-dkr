@@ -411,6 +411,18 @@
         "`(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9_][A-Za-z0-9._-]*)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?`"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Claude Code in the OpenCode agent image (stacks/opencode-agent/agent/Dockerfile): the `npm install -g @anthropic-ai/claude-code@X.Y.Z` pin. Komodo rebuilds kdk/opencode-agent on merge (run_build); the Dockerfile's `claude --version` fails the build if the native binary is missing.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^stacks/opencode-agent/agent/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "@anthropic-ai/claude-code@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "@anthropic-ai/claude-code",
+      "datasourceTemplate": "npm"
     }
   ]
 }
