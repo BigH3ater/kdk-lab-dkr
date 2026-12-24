@@ -1,0 +1,8 @@
+" vim inside the agent container. Root is read-only, HOME is a tmpfs.
+set nocompatible
+set noswapfile
+set nobackup
+set viminfofile=/tmp/home/.viminfo
+syntax on
+set number
+set expandtab shiftwidth=2 tabstop=2

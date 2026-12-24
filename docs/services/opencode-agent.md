@@ -1,0 +1,182 @@
+---
+title: OpenCode agent
+host: kdk-dkr-01
+stack: opencode-agent
+tier: internal
+status: new
+storage: yes
+secrets: [opencode-agent-claude-oauth, opencode-agent-web]
+updated: 2026-12-23
+tags: [homelab/stack, tier/internal, status/new]
+---
+
+# OpenCode agent (opencode.kmkdp.com)
+
+The [OpenCode](https://opencode.ai) coding agent as a lab service: its web UI and
+server at https://opencode.kmkdp.com, for a browser, the OpenCode phone app or
+Neovim (`opencode.nvim`). The model is Claude on the owner's plan, through OpenCode's
+`claude-agent` provider (Claude Code inside the container). The agent container holds
+no credential and has no route to the internet or the lab. A separate gateway
+container holds the Claude token and forwards only the Claude message calls.
+
+LAN + Tailscale only, through the internal Traefik. No DMZ, no Cloudflare tunnel.
+
+**Related:** [[traefik]] · [[backups]] · [[kdk-dkr-01]]
+
+## At a glance
+
+| Field | Value |
+|---|---|
+| URL | https://opencode.kmkdp.com (internal Traefik, `websecure`, wildcard cert). Off the LAN: Tailscale |
+| Auth | OpenCode's own: user `opencode` + the web password, or a one-time pair link. **No Authelia** (see below) |
+| Host | [[kdk-dkr-01]] |
+| Stack | `stacks/opencode-agent`: `agent-web` (local build `kdk/opencode-agent`), `gateway` and `opencode-web-proxy` (both Caddy) |
+| Image | `ghcr.io/anomalyco/opencode:2.6.7`, `caddy:2.11.9-alpine` |
+| Claude Code | npm `@anthropic-ai/claude-code` 2.1.357, pinned in `agent/Dockerfile`, bumped by hand (Renovate does not see it) |
+| Data | `/opt/kdk-lab/opencode-agent/data` (`opencode/opencode.db`: sessions, messages, paired devices) and `.../workspace` (the agent's working copies), uid 1000, mode 750 |
+| Secrets | `kdk-cluster/opencode-agent-claude-oauth` (`credential`, gateway only), `kdk-cluster/opencode-agent-web` (`password`, agent-web only) |
+| Backup | nightly with the rest of `/opt/kdk-lab` (`backup-dkr-01` rsync → tankz3 → Proton); caveats under "Backup" |
+| Deploy | Komodo stack `opencode-agent` (`run_build`, `auto_pull = false`, webhook + poll) |
+| Blast radius | the agent only; nothing depends on it |
+
+## Auth and exposure
+
+There is no `forwardauth@file` on this router: an Authelia redirect would break the
+phone app, pair links and every client that sends basic auth. Auth is OpenCode's
+password (user `opencode`) and one-time pair links, and the route exists only on the
+internal Traefik (LAN and tailnet).
+
+**The password is a shell.** The web UI can approve the agent's shell commands, the
+config auto-allows some (`python3 *`, `cat *`, `git status *`, ...), and the server
+reports a persistent terminal. Whoever has the password, or a paired device, can run
+code in `agent-web` without a further prompt. The container and its networks are the
+real boundary: uid 1000, read-only root, no capabilities, no internet, no lab hosts,
+no credential.
+
+- The page shell (`/`) loads without a password; the API (`/api/...`) answers 401.
+- A pair link works once and expires after 5 minutes. The paired device then stays
+  signed in across restarts (the token is in `opencode.db`). Rotating the web password
+  signs out every paired device (checked on a test stack).
+- The agent runs as the same uid as the server, so it can read the server's password
+  file. OpenCode's "ask" rules guard against mistakes, not against a hostile prompt.
+
+## Networks
+
+| Service | Networks | Holds |
+|---|---|---|
+| `agent-web` | `agent-net` | nothing (Claude Code has a placeholder token, `ANTHROPIC_BASE_URL=http://gateway:8080`) |
+| `gateway` | `agent-net`, `mcp-net`, `egress` | the Claude token. Forwards `/v1/messages` and `/v1/messages/count_tokens` to api.anthropic.com, 403 for anything else. Logs method, path, status |
+| `opencode-web-proxy` | `agent-net`, `proxy` | nothing. Forwards to `agent-web:4096`, carries the Traefik labels |
+
+- `agent-net` and `mcp-net` are `internal: true` with the bridge gateway mode
+  `isolated`: no route out and no host address, so the agent cannot reach host ports
+  either. `mcp-net` is reserved for MCP servers (none yet).
+- The gateway is never on `proxy`: its `:8080` site does not authenticate callers,
+  and every container on `proxy` could otherwise spend the Claude plan.
+- `egress` reaches the internet only: DOCKER-USER on kdk-dkr-01 drops RFC1918
+  destinations, and public HTTPS needs no allow line.
+- Every service has `dns_search: "."`, so a short name never becomes
+  `<name>.kmkdp.com` (the AdGuard wildcard points at Traefik).
+- `opencode-web-proxy` trusts `X-Forwarded-*` from `10.208.0.0/16` (the host's Docker
+  pool), so OpenCode sees Traefik's `https`. It writes no access log (pair codes are
+  in the path); Traefik's access log still records the path.
+
+## Hand steps
+
+Before the merge (otherwise the deploy stops at `op inject`), on the laptop:
+
+```bash
+claude setup-token                       # sign in with the owner's Claude account; prints the token
+read -rs CLAUDE_TOKEN                    # paste the token, Enter (stays out of shell history)
+env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-cluster --category "API Credential" \
+  --title opencode-agent-claude-oauth "credential=$CLAUDE_TOKEN"
+unset CLAUDE_TOKEN
+env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-cluster --category password \
+  --title opencode-agent-web --generate-password=32,letters,digits
+op read op://kdk-cluster/opencode-agent-web/password | wc -c      # 33
+```
+
+The pre_deploy creates `/opt/kdk-lab/opencode-agent/{data,workspace}` (uid 1000);
+no directory step by hand.
+
+After the merge and the deploy (Komodo, within 15 minutes):
+
+```bash
+# 1. The host CPU (Ivy Bridge, no AVX2) runs both binaries
+ssh kdkadmin@10.1.20.20 'sudo docker exec opencode-agent-web sh -c "opencode --version; claude --version"'
+# 2. Connect the Claude provider once (stored in opencode.db, no secret: the token stays in the gateway)
+ssh -t kdkadmin@10.1.20.20 'sudo docker exec -it opencode-agent-web opencode auth login claude-agent'
+# 3. A pair link (prints the https URL and a QR code; works once, 5 minutes)
+ssh kdkadmin@10.1.20.20 'sudo docker exec opencode-agent-web opencode pair --url https://opencode.kmkdp.com'
+```
+
+Never `opencode pair --remote`: it publishes the server through OpenCode's public
+relay. Always pass `--url https://opencode.kmkdp.com`; without it the link names the
+container's own address.
+
+Terminal UI (not tried in the lab yet):
+`ssh -t kdkadmin@10.1.20.20 'sudo docker exec -it opencode-agent-web opencode'`.
+Use `docker exec`, never `compose run`: docker-event-watch pages on exits it does not expect.
+
+## Verify
+
+```bash
+curl -sv -o /dev/null https://opencode.kmkdp.com/ 2>&1 | grep -E 'subject:|issuer:|expire'
+curl -s -o /dev/null -w '%{http_code}\n' https://opencode.kmkdp.com/api/info            # 401
+printf 'user = "opencode:%s"\n' "$(op read op://kdk-cluster/opencode-agent-web/password)" \
+  | curl -s -o /dev/null -w '%{http_code}\n' -K - https://opencode.kmkdp.com/api/info    # 200
+ssh kdkadmin@10.1.20.20 "sudo docker ps --filter label=com.docker.compose.project=opencode-agent --format '{{.Names}} {{.Status}}'"
+# opencode-agent-web, opencode-agent-gateway, opencode-web-proxy: Up (healthy)
+```
+
+A Claude prompt in the web UI (model `claude-agent/opus`) shows in the gateway log as
+`POST /v1/messages` with status 200:
+`ssh kdkadmin@10.1.20.20 'sudo docker logs --since 10m opencode-agent-gateway 2>&1 | grep -c "\"status\":200"'`.
+
+Isolation:
+
+```bash
+# From another container on proxy (searxng): the gateway has no name and no route
+ssh kdkadmin@10.1.20.20 'sudo docker exec searxng wget -q -T 5 -O /dev/null http://opencode-agent-gateway:8080/; echo rc=$?'   # bad address
+ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect opencode-agent-gateway --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do sudo docker exec searxng wget -q -T 5 -O /dev/null http://$ip:8080/; echo "$ip rc=$?"; done'   # all time out
+# From the agent: no internet, no lab host, no host address
+ssh kdkadmin@10.1.20.20 'sudo docker network inspect opencode-agent_agent-net --format "{{json .Options}} {{range .IPAM.Config}}{{.Gateway}}{{end}}"'   # isolated, no gateway
+ssh kdkadmin@10.1.20.20 'sudo docker exec opencode-agent-web sh -c "curl -s -m 5 https://example.com; echo rc=\$?; curl -s -m 5 http://10.1.20.20:8080/heartbeat; echo rc=\$?"'   # 6, 7
+ssh kdkadmin@10.1.20.20 'gw=$(sudo docker network inspect proxy --format "{{range .IPAM.Config}}{{.Gateway}}{{end}}"); sudo docker exec opencode-agent-web curl -s -m 5 http://$gw/; echo rc=$?'   # 7
+```
+
+## Backup
+
+`/opt/kdk-lab/opencode-agent/` is not excluded by the `backup-dkr-01` rsync, so
+`data/opencode/opencode.db` reaches tankz3 nightly and the kdk-dkr-01 archive that
+`backup-offsite` sends to Proton (crypt). Three caveats:
+
+- `opencode.db` is a live SQLite file in WAL mode, copied raw with its `-wal` and
+  `-shm`, so a copy can be torn (the same accepted risk as Actual and the house
+  planner). Follow-up: take a `sqlite3 .backup` copy before 03:20 (a small loop next
+  to agent-web, or a one-shot in `backup-dkr-01`) and exclude the live files, as for
+  the Postgres folders.
+- The rsync excludes `stacks/` and `backup/` at any depth, and the archive drops
+  `*/stacks`, `*/cache`, `*/logs` and `*/node_modules`. A kdk-lab-dkr clone in
+  `workspace/` loses its `stacks/` tree in the backup. Work that matters belongs in
+  GitHub (no git credentials in the agent yet).
+- `opencode.db` holds paired-device tokens, and any provider credential stored in it.
+  Check `opencode auth list` after OpenCode upgrades.
+
+## Not done yet
+
+- GitHub access: no GitHub MCP and no git credentials. The agent's GitHub identity
+  (GitHub App or fine-grained token) is an open owner decision; `mcp-net` is ready for it.
+- The consistent SQLite copy for the backup (above).
+- Local model (Halo): Claude is the stand-in.
+
+## Rollback
+
+1. Komodo → DestroyStack `opencode-agent` (removes the containers and networks; a
+   removed `[[stack]]` is not torn down by itself).
+2. `git revert` the merge commit (removes the stack files, the `[[stack]]` entry and
+   the catalog entries). dns-reconcile drops the `opencode.kmkdp.com` rewrite on its
+   next run.
+3. Optional: delete `/opt/kdk-lab/opencode-agent` (sessions and paired devices) with
+   `ssh kdkadmin@10.1.20.20 'sudo rm -rf /opt/kdk-lab/opencode-agent'`, and the two
+   `kdk-cluster/opencode-agent-*` items.

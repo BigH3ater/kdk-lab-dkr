@@ -30,6 +30,14 @@
       "nvd_cpe": "cpe:2.3:a:busybox:busybox",
       "note": "base/utility image; floating `stable` tag, verdict is always Unknown"
     },
+    "caddy": {
+      "github": "caddyserver/caddy",
+      "osv": {
+        "ecosystem": "Go",
+        "package": "github.com/caddyserver/caddy/v2"
+      },
+      "note": "stacks/opencode-agent: credential gateway + web UI proxy"
+    },
     "cloudflare/cloudflared": {
       "github": "cloudflare/cloudflared",
       "note": "no OSV mapping: cloudflared's YYYY.M.P tags are not Go module versions"
@@ -60,6 +68,10 @@
     },
     "ghcr.io/advplyr/audiobookshelf": {
       "github": "advplyr/audiobookshelf"
+    },
+    "ghcr.io/anomalyco/opencode": {
+      "github": "anomalyco/opencode",
+      "note": "OpenCode server/TUI, base of kdk/opencode-agent (stacks/opencode-agent/agent/Dockerfile)"
     },
     "ghcr.io/authelia/authelia": {
       "github": "authelia/authelia",
@@ -307,6 +319,11 @@
       "local": true,
       "base": "python",
       "note": "built from stacks/reading-sync/kosync-helper/Dockerfile (python:3.12-slim + fastapi, uvicorn, httpx, pypdf from uv.lock)"
+    },
+    "kdk/opencode-agent": {
+      "local": true,
+      "base": "ghcr.io/anomalyco/opencode",
+      "note": "built from stacks/opencode-agent/agent/Dockerfile (opencode + npm @anthropic-ai/claude-code 2.1.357, pinned by hand; advisories: github anthropics/claude-code) + alpine git, vim, ripgrep, nodejs, python3, sqlite"
     },
     "kdk/roborock-map": {
       "local": true,
