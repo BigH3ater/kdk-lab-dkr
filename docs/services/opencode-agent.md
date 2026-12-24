@@ -151,10 +151,29 @@ Sessions created from the web UI or the phone app start in `/workspace`. OpenCod
 (`location` in `POST /api/session`, `/openapi.json`), and its background service
 changes into its home first (`process.chdir(home)`, home = `OPENCODE_TEST_HOME`, else
 `$HOME`). Without `OPENCODE_TEST_HOME=/workspace` in compose that was `/tmp/home` on the
-tmpfs, and the files were lost on restart. The variable is undocumented (the name says
-test): after an OpenCode upgrade, create a session in the web UI and check its folder
-is `/workspace`. If it falls back to `/tmp/home`, nothing breaks, but pick `/workspace`
-by hand until it is fixed.
+tmpfs, and the files were lost on restart.
+
+The variable moves OpenCode's whole "home", not only the default folder:
+
+- **Unchanged:** `opencode.db`, config, state, logs, `repos/` and auth (they follow the
+  `XDG_*` variables in compose). Claude Code, git, npm and vim still use
+  `HOME=/tmp/home`.
+- **Snapshots:** OpenCode turns snapshots off in its home folder, so undo/revert does not
+  work for a session opened at `/workspace` itself. Open each project as its own
+  subfolder, `/workspace/<project>`, where undo works.
+- **Global config:** `/workspace/.claude` and `/workspace/.agents` are read as global
+  config. The agent can write there; that gives it nothing it does not already have
+  through project config, but know that those folders steer every session.
+- **Tilde:** `~` in OpenCode config, instructions, skills and permission rules means
+  `/workspace`. `config/opencode.jsonc` uses absolute paths only.
+- **Plans:** Plan agent files persist in `/workspace/.opencode/plan`.
+- **Old sessions:** sessions created before this change still point at `/tmp/home`;
+  the UI offers its "location missing" recovery for them.
+
+The variable is undocumented (the name says test). After an OpenCode upgrade, create a
+session in the web UI: the folder shows `~`, which is `/workspace`. If it shows
+`/tmp/home` instead, the variable stopped working: nothing breaks, but pick
+`/workspace/<project>` by hand until it is fixed.
 
 ## Verify
 

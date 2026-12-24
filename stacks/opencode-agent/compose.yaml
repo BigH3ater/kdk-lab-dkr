@@ -88,9 +88,13 @@ services:
       # Default folder for sessions the web UI and the phone app create. OpenCode 2.6.7's
       # background service chdirs to its home (`OPENCODE_TEST_HOME`, else $HOME), and a
       # new session defaults to the server's working directory: without this it was
-      # /tmp/home on the tmpfs, lost on restart. Only OpenCode's own home changes; HOME
-      # stays on the tmpfs. Undocumented variable: re-check after OpenCode upgrades
-      # (docs/services/opencode-agent.md, "Default folder").
+      # /tmp/home on the tmpfs, lost on restart. This moves OpenCode's whole "home" to
+      # /workspace (its data, config, state and logs stay on the XDG_* paths; Claude
+      # Code, git, npm and vim keep HOME=/tmp/home). Side effects: no undo/snapshots for
+      # a session opened at /workspace itself (use /workspace/<project>); /workspace/.claude
+      # and /workspace/.agents are read as global config; `~` in OpenCode config means
+      # /workspace; plans persist in /workspace/.opencode/plan. Undocumented variable:
+      # re-check after OpenCode upgrades (docs/services/opencode-agent.md, "Default folder").
       OPENCODE_TEST_HOME: /workspace
       VIMINIT: "source /etc/opencode/vimrc"
       # Claude Code (run by the claude-agent provider). Placeholder only: the gateway
