@@ -387,6 +387,16 @@
       "allowedVersions": "!/^(?:\\d|1\\d|2[02-9]|[3-9]\\d|\\d{3,})(?:\\D|$)|^21\\.0\\.13\\.1_2(?:\\D|$)/"
     },
     {
+      "description": "signal-cli (stacks/signal-api): stay on the plain JVM tags x.y.z. The same repo also publishes x.y.z-native (needs AVX2, which kdk-dkr-01 lacks), x.y.z-client and bare commit-SHA tags; docker versioning already skips the suffixed ones, the regex also keeps a SHA that happens to parse as a number out. Merge these PRs promptly: Signal stops serving outdated clients (docs/services/signal-api.md, Upkeep).",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/asamk/signal-cli"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
       "description": "Doc Image rows carry no digest (the compose pin has it): never add one. A row that already has a digest (wizarr base) keeps getting it refreshed.",
       "matchManagers": [
         "custom.regex"

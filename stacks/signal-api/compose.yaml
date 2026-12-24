@@ -1,0 +1,112 @@
+# signal-api: Signal messaging relay on kdk-dkr-01 for lab agents (the lab SRE
+# agent, later local-model agents such as Hermes). docs/services/signal-api.md.
+#
+# Plain signal-cli (official image ghcr.io/asamk/signal-cli, JVM build) running
+# `signal-cli daemon --http`: JSON-RPC on POST /api/v1/rpc, received messages as
+# Server-Sent Events on GET /api/v1/events, health on GET /api/v1/check. This is the
+# API Hermes Agent's Signal adapter speaks (SIGNAL_HTTP_URL=http://signal-api:8080).
+#
+# THE API HAS NO AUTHENTICATION. Anything that can reach it controls every account
+# in the daemon: send as the account, read incoming messages, register or link new
+# accounts. So:
+#   - no published port, no Traefik labels, never on `proxy`;
+#   - the daemon binds only to its address on the `signal-api` network (the
+#     `signal-api` alias exists only there), not 0.0.0.0, so nothing listens on the
+#     egress side and the host cannot reach it either (the client network is
+#     gateway-isolated: no host address on it);
+#   - a client gets access by joining the external network `signal-api`. No stack
+#     joins it yet; adding one is a reviewed change.
+#
+# No account is configured here. The daemon runs in multi-account mode (no
+# --account): register/verify/link are JSON-RPC calls to the running daemon, done
+# by the owner (docs). The phone number therefore never appears in this repo or in
+# .env; clients pass it as the `account` param.
+#
+# Not the -native image: that build requires x86-64-v3 (AVX2) and kdk-dkr-01's
+# Xeon E5-2643 v2 (Ivy Bridge) has none ("CPU ISA level is lower than required").
+#
+# State: /opt/kdk-lab/signal-api/data = the account keys (a secret), uid 999 (the
+# image's signal-cli user), mode 700, created by the Komodo pre_deploy. It rides the
+# nightly backup-dkr-01 rsync -> tankz3 -> Proton (crypt); see the doc's Backup part.
+name: signal-api
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  restart: unless-stopped
+  dns_search: ["."]
+  pids_limit: 256
+  mem_limit: 512m
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  signal-cli:
+    <<: *hardened
+    image: ghcr.io/asamk/signal-cli:0.14.11@sha256:5b5aee2ff2a7b94e7aad36465f16ebc621e76a98fafc7c35728e12a67acbc658
+    container_name: signal-cli
+    # The image's own non-root user (uid/gid 999). No capabilities needed: nothing
+    # chowns or drops privileges at start. Host gid 999 is systemd-journal on
+    # kdk-dkr-01; the data dir is mode 700, so the group has no access.
+    user: "999:999"
+    # Entrypoint (image): /opt/signal-cli/bin/signal-cli --config=/var/lib/signal-cli
+    #   --scrub-log            no phone numbers/UUIDs in the log (Alloy ships it to Loki)
+    #   --http signal-api:8080 bind to the client-network address only (see the header);
+    #                          the daemon then accepts Host: signal-api[:8080] or localhost
+    #   --receive-mode on-start  receive continuously: signal-cli must keep receiving for
+    #                          its session state to stay healthy
+    #   --no-receive-stdout    never print received messages to the container log
+    command:
+      - --scrub-log
+      - daemon
+      - --http
+      - signal-api:8080
+      - --receive-mode
+      - on-start
+      - --no-receive-stdout
+    # JVM build: ~256m heap by default, plus libsignal's native library (~205 MB),
+    # which signal-cli unpacks to /tmp at every start. tmpfs pages count against
+    # mem_limit, hence 1g.
+    mem_limit: 1g
+    cpus: 1
+    tmpfs:
+      # exec: libsignal is copied to /tmp and dlopen()ed; Docker's default noexec
+      # tmpfs makes the daemon exit ("Missing required native library dependency:
+      # libsignal-client"). No real loss: the data bind mount is already writable
+      # and exec, and the root filesystem stays read-only.
+      - /tmp:size=512m,mode=1777,exec
+    environment:
+      TZ: America/Chicago
+    volumes:
+      - /opt/kdk-lab/signal-api/data:/var/lib/signal-cli
+      # sigrpc helper (no curl/wget in the image): healthcheck + owner hand steps.
+      # Directory mount, so a git update is seen without a recreate.
+      - ./tools:/opt/kdk:ro
+    healthcheck:
+      test: ["CMD", "bash", "/opt/kdk/sigrpc", "check"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    networks:
+      signal-api:
+        aliases: [signal-api]
+      egress: {}
+
+networks:
+  # Client network. internal: no route out. isolated: no host address on the bridge,
+  # so the host and host-network containers cannot reach the API either (Docker 28+).
+  # Fixed name: client stacks join it as `external: true` (name: signal-api).
+  signal-api:
+    name: signal-api
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+  # signal-cli's way out to Signal's servers (chat.signal.org, storage, CDN, :443).
+  # DOCKER-USER on kdk-dkr-01 drops RFC1918 destinations, so this reaches the
+  # internet but not the lab. Nothing listens on this side.
+  egress: {}

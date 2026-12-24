@@ -684,6 +684,24 @@ webhook_enabled = true
 # web-proxy/ change recreates only that container (each reads its config at start).
 pre_deploy.command = "sh -c 'install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/opencode-agent /opt/kdk-lab/opencode-agent/data /opt/kdk-lab/opencode-agent/workspace && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env && echo OPENCODE_CONFIG_SHA=$(cat config/* | sha256sum | cut -c1-12) >> .env && echo OPENCODE_GATEWAY_SHA=$(sha256sum gateway/Caddyfile | cut -c1-12) >> .env && echo OPENCODE_WEB_PROXY_SHA=$(sha256sum web-proxy/Caddyfile | cut -c1-12) >> .env'"
 
+[[stack]]
+tags = ["kdk-lab"]
+name = "signal-api"
+deploy = true
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-01"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/signal-api"
+webhook_enabled = true
+# Signal relay for lab agents (docs/services/signal-api.md): signal-cli daemon --http on
+# the internal network `signal-api` only; no port, no Traefik, no .env (no account in
+# the repo: the owner registers one by JSON-RPC after the deploy). install -d creates
+# the data dir for the image's uid 999, mode 700 (it holds the account keys), parent
+# included.
+pre_deploy.command = "sh -c 'install -d -o 999 -g 999 -m 700 /opt/kdk-lab/signal-api /opt/kdk-lab/signal-api/data'"
+
 # ---- procedures ----
 [[procedure]]
 tags = ["kdk-lab"]

@@ -21,6 +21,7 @@ Stack definitions live in `stacks/` in the repo; Komodo deploys them from git. O
 | [SearXNG](searxng.md) | kdk-dkr-01 | https://search.kmkdp.com (LAN + tailnet) | searxng |
 | [House planner](house-planner.md) | kdk-dkr-01 | https://house.kmkdp.com (LAN + tailnet) | house-planner |
 | [OpenCode agent](opencode-agent.md) | kdk-dkr-01 | https://opencode.kmkdp.com (LAN + tailnet; OpenCode password, no Authelia) | opencode-agent |
+| [Signal relay](signal-api.md) | kdk-dkr-01 | — (internal Docker network `signal-api` only; no auth, no route) | signal-api |
 | [Jellystat](jellystat.md) | kdk-dkr-01 | https://jellystat.kmkdp.com | jellystat |
 | [net-exporters](net-exporters.md) | kdk-dkr-01 | — (scraped by kdk-mon-01) | net-exporters |
 | [insta360-flat](insta360-flat.md) | kdk-dkr-04 | — (nightly one-shot; Insta360 raws → flat stills for Immich) | insta360-flat |

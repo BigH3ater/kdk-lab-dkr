@@ -73,6 +73,10 @@
       "github": "anomalyco/opencode",
       "note": "OpenCode server/TUI, base of kdk/opencode-agent (stacks/opencode-agent/agent/Dockerfile)"
     },
+    "ghcr.io/asamk/signal-cli": {
+      "github": "AsamK/signal-cli",
+      "note": "stacks/signal-api: official signal-cli image, JVM build (azul/zulu-openjdk:25-jre-headless base + bundled libsignal-client). Tag = signal-cli release. Not on Maven Central, so no OSV package; JVM/OS CVEs come from trivy-scan"
+    },
     "ghcr.io/authelia/authelia": {
       "github": "authelia/authelia",
       "osv": {

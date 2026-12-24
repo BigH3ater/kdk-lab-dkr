@@ -1,0 +1,68 @@
+#!/bin/bash
+# sigrpc: talk to the signal-cli HTTP daemon from inside the signal-cli container.
+# The image has no curl or wget, so this speaks HTTP/1.0 over bash's /dev/tcp.
+# docs/services/signal-api.md.
+#
+# Anything personal or secret (phone numbers, captcha, PIN, message text) is read
+# from STDIN, never from argv, so it stays out of `ps` and shell history:
+#
+#   sigrpc check                  GET /api/v1/check; prints the status line, exit 0 on 200
+#   sigrpc rpc     < request.json POST one JSON-RPC request to /api/v1/rpc; prints the body
+#   sigrpc events [SECONDS]       stdin = account (+E.164 or ACI); streams
+#                                 /api/v1/events?account=... for SECONDS (default 60)
+#
+# Run from the host:  sudo docker exec -i signal-cli bash /opt/kdk/sigrpc <command>
+# (bash ...: the script's exec bit in the git clone does not matter.)
+set -euo pipefail
+
+# The daemon listens only on the signal-api client network (alias signal-api), not
+# on 127.0.0.1, and checks the Host header against that name.
+HOST=${SIGRPC_HOST:-signal-api}
+PORT=${SIGRPC_PORT:-8080}
+
+die() { echo "sigrpc: $*" >&2; exit 2; }
+
+# http_open METHOD PATH [BODY]: connect, send the request, read the status line and the
+# headers. The response body is left on fd 3.
+http_open() {
+  local method=$1 path=$2 body=${3-} len line
+  exec 3<>"/dev/tcp/$HOST/$PORT" || die "cannot connect to $HOST:$PORT"
+  len=$(printf '%s' "$body" | LC_ALL=C wc -c)
+  printf '%s %s HTTP/1.0\r\nHost: %s:%s\r\nAccept: */*\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s' \
+    "$method" "$path" "$HOST" "$PORT" "$len" "$body" >&3
+  IFS= read -r STATUS <&3 || die "no response"
+  STATUS=${STATUS%$'\r'}
+  while IFS= read -r line <&3; do
+    [ "${line%$'\r'}" = "" ] && break
+  done
+}
+
+case ${1:-} in
+  check)
+    http_open GET /api/v1/check
+    echo "$STATUS"
+    case $STATUS in *" 200 "*|*" 200") exit 0 ;; *) exit 1 ;; esac
+    ;;
+  rpc)
+    body=$(cat)
+    [ -n "$body" ] || die "rpc: no JSON-RPC request on stdin"
+    http_open POST /api/v1/rpc "$body"
+    cat <&3
+    echo
+    case $STATUS in *" 200 "*|*" 200") exit 0 ;; *) echo "$STATUS" >&2; exit 1 ;; esac
+    ;;
+  events)
+    secs=${2:-60}
+    case $secs in ''|*[!0-9]*) die "events: SECONDS must be a number" ;; esac
+    IFS= read -r acct || true
+    [ -n "$acct" ] || die "events: no account on stdin"
+    acct=${acct//+/%2B}
+    http_open GET "/api/v1/events?account=$acct"
+    case $STATUS in *" 200 "*|*" 200") ;; *) echo "$STATUS" >&2; exit 1 ;; esac
+    timeout "$secs" cat <&3 || true
+    ;;
+  *)
+    sed -n '2,15p' "$0" >&2
+    exit 2
+    ;;
+esac
