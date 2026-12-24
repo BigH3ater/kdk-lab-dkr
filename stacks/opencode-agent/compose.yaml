@@ -2,7 +2,8 @@
 # docs/services/opencode-agent.md.
 #
 # Reached at https://opencode.kmkdp.com through the internal Traefik (stacks/proxy),
-# entrypoint websecure only. NO forwardauth@file: an SSO redirect would break the
+# entrypoint websecure only, behind admin-sources@file (VLAN 30, tailnet, WireGuard
+# break-glass; every other source gets 403). NO forwardauth@file: an SSO redirect would break the
 # OpenCode phone app, pair links and basic-auth clients. Auth is OpenCode's own
 # password (user `opencode`) plus one-time pair links (`opencode pair --url ...`).
 # Anyone with the password can run commands in the agent container; the container
@@ -84,6 +85,13 @@ services:
       OPENCODE_DISABLE_MODELS_FETCH: "1"
       OPENCODE_DISABLE_LSP_DOWNLOAD: "1"
       OPENCODE_PASSWORD: ${OPENCODE_PASSWORD}
+      # Default folder for sessions the web UI and the phone app create. OpenCode 2.6.7's
+      # background service chdirs to its home (`OPENCODE_TEST_HOME`, else $HOME), and a
+      # new session defaults to the server's working directory: without this it was
+      # /tmp/home on the tmpfs, lost on restart. Only OpenCode's own home changes; HOME
+      # stays on the tmpfs. Undocumented variable: re-check after OpenCode upgrades
+      # (docs/services/opencode-agent.md, "Default folder").
+      OPENCODE_TEST_HOME: /workspace
       VIMINIT: "source /etc/opencode/vimrc"
       # Claude Code (run by the claude-agent provider). Placeholder only: the gateway
       # replaces it with the real token. Never put a real token here.
@@ -157,7 +165,10 @@ services:
       traefik.docker.network: "proxy"
       traefik.http.routers.opencode.rule: "Host(`opencode.kmkdp.com`)"
       traefik.http.routers.opencode.entrypoints: "websecure"
-      # No forwardauth@file (see the header): OpenCode's own password + pair links.
+      # Source allowlist only (VLAN 30, tailnet, WireGuard; stacks/proxy/dynamic/
+      # middlewares.yml): anything else gets Traefik's 403. No forwardauth@file (see
+      # the header): OpenCode's own password + pair links.
+      traefik.http.routers.opencode.middlewares: "admin-sources@file"
       traefik.http.services.opencode.loadbalancer.server.port: "4096"
       kdk.config-sha: "${OPENCODE_WEB_PROXY_SHA:-unset}"
 

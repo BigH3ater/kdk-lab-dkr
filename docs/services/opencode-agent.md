@@ -19,7 +19,7 @@ The model is Claude on the owner's plan, through OpenCode's
 no credential and has no route to the internet or the lab. A separate gateway
 container holds the Claude token and forwards only the Claude message calls.
 
-LAN + Tailscale only, through the internal Traefik. No DMZ, no Cloudflare tunnel.
+VLAN 30, tailnet and WireGuard only, through the internal Traefik (`admin-sources@file`). No DMZ, no Cloudflare tunnel.
 
 **Related:** [[traefik]] · [[backups]] · [[kdk-dkr-01]]
 
@@ -27,7 +27,7 @@ LAN + Tailscale only, through the internal Traefik. No DMZ, no Cloudflare tunnel
 
 | Field | Value |
 |---|---|
-| URL | https://opencode.kmkdp.com (internal Traefik, `websecure`, wildcard cert). Off the LAN: Tailscale |
+| URL | https://opencode.kmkdp.com (internal Traefik, `websecure`, wildcard cert, `admin-sources@file`). Off the LAN: Tailscale |
 | Auth | OpenCode's own: user `opencode` + the web password, or a one-time pair link. **No Authelia** (see below) |
 | Host | [[kdk-dkr-01]] |
 | Stack | `stacks/opencode-agent`: `agent-web` (local build `kdk/opencode-agent`), `gateway` and `opencode-web-proxy` (both Caddy) |
@@ -44,8 +44,13 @@ LAN + Tailscale only, through the internal Traefik. No DMZ, no Cloudflare tunnel
 There is no `forwardauth@file` on this router: an Authelia redirect would break the
 phone app, pair links and every client that sends basic auth. Auth is OpenCode's
 password (user `opencode`) and one-time pair links, and the route exists only on the
-internal Traefik: LAN and tailnet, plus the two DMZ containers that may call
-`10.1.20.20:443` (Seerr and Libreseerr, [network policy](../network.md) row 3).
+internal Traefik behind the `admin-sources@file` allowlist
+(`stacks/proxy/dynamic/middlewares.yml`): VLAN 30 (`10.1.30.0/24`), the tailnet
+(`100.64.0.0/10`) and the WireGuard break-glass network (`192.168.2.0/24`). Every other
+source gets Traefik's 403 before OpenCode sees the request: other VLANs (VLAN 20 hosts
+included) and the two DMZ containers that may call `10.1.20.20:443` (Seerr and
+Libreseerr, [network policy](../network.md) row 3). Traefik matches the TCP peer, so a
+request relayed by another proxy is refused too.
 
 **The password is a shell.** The web UI can approve the agent's shell commands, the
 config auto-allows some (`python3 *`, `cat *`, `git status *`, ...), and the server
@@ -139,11 +144,24 @@ read -rs CLAUDE_TOKEN && env -u OP_SERVICE_ACCOUNT_TOKEN op item edit opencode-a
 Then Komodo → DeployStack `opencode-agent`: the pre_deploy renders the new `.env` and
 the changed value recreates only the service that uses it.
 
+## Default folder
+
+Sessions created from the web UI or the phone app start in `/workspace`. OpenCode
+2.6.7 creates a session in "the server's working directory" when the client names none
+(`location` in `POST /api/session`, `/openapi.json`), and its background service
+changes into its home first (`process.chdir(home)`, home = `OPENCODE_TEST_HOME`, else
+`$HOME`). Without `OPENCODE_TEST_HOME=/workspace` in compose that was `/tmp/home` on the
+tmpfs, and the files were lost on restart. The variable is undocumented (the name says
+test): after an OpenCode upgrade, create a session in the web UI and check its folder
+is `/workspace`. If it falls back to `/tmp/home`, nothing breaks, but pick `/workspace`
+by hand until it is fixed.
+
 ## Verify
 
 ```bash
 curl -sv -o /dev/null https://opencode.kmkdp.com/ 2>&1 | grep -E 'subject:|issuer:|expire'
-curl -s -o /dev/null -w '%{http_code}\n' https://opencode.kmkdp.com/api/info            # 401
+curl -s -o /dev/null -w '%{http_code}\n' https://opencode.kmkdp.com/api/info            # 401 (from VLAN 30, e.g. the laptop)
+ssh kdkadmin@10.1.20.30 "curl -s -o /dev/null -w '%{http_code}\n' https://opencode.kmkdp.com/api/info"   # 403 (VLAN 20: not in admin-sources)
 printf 'user = "opencode:%s"\n' "$(op read op://kdk-cluster/opencode-agent-web/password)" \
   | curl -s -o /dev/null -w '%{http_code}\n' -K - https://opencode.kmkdp.com/api/info    # 200
 ssh kdkadmin@10.1.20.20 "sudo docker ps --filter label=com.docker.compose.project=opencode-agent --format '{{.Names}} {{.Status}}'"
