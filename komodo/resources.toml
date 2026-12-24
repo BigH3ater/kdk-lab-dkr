@@ -662,6 +662,28 @@ webhook_enabled = true
 # keeps the data dir uid 1000 / mode 750 (the owner copies plan.json into it by hand).
 pre_deploy.command = "sh -c 'install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/house-planner/data && echo HOUSE_PLANNER_NGINX_SHA=$(sha256sum nginx.conf | cut -c1-12) > .env'"
 
+[[stack]]
+tags = ["kdk-lab"]
+name = "opencode-agent"
+deploy = true
+after = ["proxy"]
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-01"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/opencode-agent"
+auto_pull = false   # agent image is built locally (kdk/opencode-agent) -> skip compose pull
+run_build = true    # docker compose build (stacks/opencode-agent/agent) before up
+webhook_enabled = true
+# OpenCode coding agent at opencode.kmkdp.com (docs/services/opencode-agent.md), LAN +
+# tailnet only, no Authelia (OpenCode's own password + pair links). install -d creates
+# the uid-1000 data (opencode.db) and workspace dirs, parent included. op inject renders
+# .env (kdk-cluster opencode-agent-* items: Claude token -> gateway, web password ->
+# agent-web), THEN the three config-SHA echoes append, so a config/, gateway/ or
+# web-proxy/ change recreates only that container (each reads its config at start).
+pre_deploy.command = "sh -c 'install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/opencode-agent /opt/kdk-lab/opencode-agent/data /opt/kdk-lab/opencode-agent/workspace && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env && echo OPENCODE_CONFIG_SHA=$(cat config/* | sha256sum | cut -c1-12) >> .env && echo OPENCODE_GATEWAY_SHA=$(sha256sum gateway/Caddyfile | cut -c1-12) >> .env && echo OPENCODE_WEB_PROXY_SHA=$(sha256sum web-proxy/Caddyfile | cut -c1-12) >> .env'"
+
 # ---- procedures ----
 [[procedure]]
 tags = ["kdk-lab"]

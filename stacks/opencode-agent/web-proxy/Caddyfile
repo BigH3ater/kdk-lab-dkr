@@ -1,0 +1,34 @@
+# Web UI proxy (stacks/opencode-agent, service opencode-web-proxy). Token-free: it
+# holds no secret and only forwards to OpenCode's web server (agent-web:4096), where
+# OpenCode's own password and one-time pair links do the authentication.
+# The only service of this stack on the shared `proxy` network: internal Traefik
+# (TLS for https://opencode.kmkdp.com) -> here -> agent-web on the internal agent-net.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		# Keep Traefik's X-Forwarded-Proto: https (and -Host, -For). Without this Caddy
+		# replaces them with its own view (http), and OpenCode would think the page was
+		# loaded over plain http. 10.208.0.0/16 = kdk-dkr-01's Docker address pool
+		# (docs/reference/docker-ipam.md); the `proxy` subnet itself is not pinned.
+		trusted_proxies static 10.208.0.0/16
+	}
+}
+
+# No access log here on purpose: pair links carry their one-time code in the path.
+# (Traefik's access log still records the path; the code is single-use and expires
+# after 5 minutes.)
+:4096 {
+	# Container name, not the service name: names on `proxy` are shared by every stack.
+	reverse_proxy opencode-agent-web:4096 {
+		# Stream server-sent events and long responses without buffering.
+		flush_interval -1
+	}
+}
+
+# Healthcheck only: loopback, so nothing on the networks can reach it.
+:8081 {
+	bind 127.0.0.1
+	respond "ok" 200
+}

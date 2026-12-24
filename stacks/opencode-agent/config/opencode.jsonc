@@ -1,0 +1,40 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "autoupdate": false,
+  "share": "disabled",
+  "instructions": ["/etc/opencode/AGENTS.md"],
+
+  // Claude through Claude Code on the owner's plan. Claude Code in this container only has a
+  // placeholder token; the gateway swaps in the real one.
+  "providers": {
+    "claude-agent": {
+      "settings": { "baseURL": "http://gateway:8080" }
+    }
+  },
+  "model": "claude-agent/opus",
+
+  // Ordered: the last matching rule wins.
+  "permissions": [
+    { "action": "question",  "resource": "*", "effect": "deny" },
+    { "action": "webfetch",  "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" },
+    { "action": "subagent",  "resource": "*", "effect": "deny" },
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+    { "action": "read",  "resource": "*", "effect": "allow" },
+    { "action": "edit",  "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "ls *", "effect": "allow" },
+    { "action": "shell", "resource": "cat *", "effect": "allow" },
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "python3 *", "effect": "allow" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset --hard *", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+    { "action": "shell", "resource": "op *", "effect": "deny" },
+    { "action": "shell", "resource": "docker *", "effect": "deny" },
+    { "action": "shell", "resource": "ssh *", "effect": "deny" },
+    { "action": "shell", "resource": "curl *", "effect": "deny" }
+  ]
+}

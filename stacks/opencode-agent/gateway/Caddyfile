@@ -1,0 +1,45 @@
+# Credential gateway (stacks/opencode-agent, service gateway). The ONLY container that
+# holds the agent's Claude token (CLAUDE_UPSTREAM_TOKEN, from .env).
+# - On agent-net and mcp-net (both internal) plus egress. NEVER on `proxy`: this :8080
+#   site does not authenticate callers, so any container that can reach it can spend
+#   the owner's Claude plan.
+# - Replaces whatever auth header the agent sends with the real one from its env.
+# - Allows only the upstream paths listed here; everything else gets 403.
+# - Logs method, path and status, never headers.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	log {
+		output stdout
+		format filter {
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+		}
+	}
+
+	# Claude (owner's plan, via Claude Code in agent-web). Claude Code calls
+	# POST /v1/messages?beta=true; the query string is kept.
+	@claude path /v1/messages /v1/messages/count_tokens
+	handle @claude {
+		reverse_proxy https://api.anthropic.com {
+			header_up Host api.anthropic.com
+			header_up -X-Api-Key
+			header_up Authorization "Bearer {env.CLAUDE_UPSTREAM_TOKEN}"
+		}
+	}
+
+	handle {
+		respond "blocked by gateway" 403
+	}
+}
+
+# Healthcheck only: loopback, so nothing on the networks can reach it.
+:8081 {
+	bind 127.0.0.1
+	respond "ok" 200
+}

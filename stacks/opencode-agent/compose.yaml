@@ -1,0 +1,184 @@
+# OpenCode coding agent on kdk-dkr-01, LAN + tailnet only, never the tunnel.
+# docs/services/opencode-agent.md.
+#
+# Reached at https://opencode.kmkdp.com through the internal Traefik (stacks/proxy),
+# entrypoint websecure only. NO forwardauth@file: an SSO redirect would break the
+# OpenCode phone app, pair links and basic-auth clients. Auth is OpenCode's own
+# password (user `opencode`) plus one-time pair links (`opencode pair --url ...`).
+# Anyone with the password can run commands in the agent container; the container
+# and the networks below are the boundary.
+#
+#   agent-web           OpenCode server + web UI (port 4096) and Claude Code. Holds NO
+#                       credential: Claude Code has a placeholder token and calls the
+#                       gateway. Only on agent-net (internal, no host gateway): no
+#                       internet, no lab hosts, no host services.
+#   gateway             Credential gateway (Caddy, :8080). The only holder of the
+#                       Claude token; forwards /v1/messages(+count_tokens) to
+#                       api.anthropic.com with the real token, 403 for everything
+#                       else. agent-net + mcp-net + egress. NEVER on `proxy`: its
+#                       :8080 site does not authenticate callers.
+#   opencode-web-proxy  Token-free Caddy: agent-net + `proxy`. Only forwards to
+#                       agent-web:4096 and carries the Traefik labels.
+#
+# Secrets: .env is rendered from .env.tpl by the Komodo pre_deploy (op inject,
+# kdk-cluster vault), then the pre_deploy appends the three config SHAs. Each value
+# reaches only its own service by ${VAR} interpolation (no env_file).
+#
+# DNS: every service has dns_search ".". kdk-dkr-01 has `search kmkdp.com` and the
+# AdGuard *.kmkdp.com wildcard points at Traefik (10.1.20.20), so a short name that
+# fails to resolve (a stopped `gateway`) must never become gateway.kmkdp.com.
+#
+# State: /opt/kdk-lab/opencode-agent/data (OpenCode's opencode.db: sessions, messages)
+# and .../workspace (the agent's working copies), uid 1000, created by the pre_deploy.
+# Both ride the nightly backup-dkr-01 rsync -> tankz3 -> Proton.
+name: opencode-agent
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  restart: unless-stopped
+  init: true
+  user: "1000:1000"
+  dns_search: ["."]
+  pids_limit: 128
+  mem_limit: 256m
+  cpus: 0.5
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  agent-web:
+    <<: *hardened
+    # Local build (Komodo run_build, auto_pull off). provenance off: stable image ID,
+    # so a cached rebuild on every gitops redeploy does not recreate the container
+    # (that would end running sessions).
+    build:
+      context: ./agent
+      provenance: false
+    image: kdk/opencode-agent:latest
+    container_name: opencode-agent-web
+    # OpenCode's background service in the foreground (port 4096), so `opencode pair`
+    # links work. sh: the script's exec bit does not matter.
+    entrypoint: ["/bin/sh", "/etc/opencode/agent-web.sh"]
+    working_dir: /workspace
+    pids_limit: 512
+    mem_limit: 4g
+    cpus: 2
+    tmpfs:
+      # HOME, XDG config/cache/state, Claude Code's ~/.claude. exec: the TUI (Bun)
+      # unpacks its render library to /tmp and dlopen fails on Docker's default noexec.
+      # No loss: the agent can already run what it writes to /workspace.
+      - /tmp:size=1g,mode=1777,exec
+    environment:
+      TZ: America/Chicago
+      HOME: /tmp/home
+      XDG_DATA_HOME: /data           # -> /data/opencode/opencode.db (persistent)
+      XDG_CONFIG_HOME: /tmp/home/.config
+      XDG_CACHE_HOME: /tmp/home/.cache
+      XDG_STATE_HOME: /tmp/home/.local/state
+      OPENCODE_CONFIG: /etc/opencode/opencode.jsonc
+      OPENCODE_DISABLE_AUTOUPDATE: "1"
+      OPENCODE_DISABLE_MODELS_FETCH: "1"
+      OPENCODE_DISABLE_LSP_DOWNLOAD: "1"
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD}
+      VIMINIT: "source /etc/opencode/vimrc"
+      # Claude Code (run by the claude-agent provider). Placeholder only: the gateway
+      # replaces it with the real token. Never put a real token here.
+      CLAUDE_CODE_OAUTH_TOKEN: "placeholder-the-gateway-injects-the-real-token"
+      ANTHROPIC_BASE_URL: http://gateway:8080
+      DISABLE_AUTOUPDATER: "1"
+      DISABLE_TELEMETRY: "1"
+      DISABLE_ERROR_REPORTING: "1"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    volumes:
+      # Directory mount (a single-file bind keeps the old inode after a git update).
+      # Read at start: the kdk.config-sha label recreates the container on a change.
+      - ./config:/etc/opencode:ro
+      - /opt/kdk-lab/opencode-agent/data:/data
+      - /opt/kdk-lab/opencode-agent/workspace:/workspace
+    healthcheck:
+      # The API answers 401 without the password once OpenCode is up; the password
+      # is never put in the check.
+      test: ["CMD-SHELL", "c=$$(curl -s -o /dev/null -m 4 -w '%{http_code}' http://127.0.0.1:4096/api/info); [ \"$$c\" = 401 ] || [ \"$$c\" = 200 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      gateway: { condition: service_healthy }
+    networks: [agent-net]
+    labels:
+      kdk.config-sha: "${OPENCODE_CONFIG_SHA:-unset}"
+
+  gateway:
+    <<: *hardened
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: opencode-agent-gateway
+    environment:
+      XDG_DATA_HOME: /tmp/caddy-data
+      XDG_CONFIG_HOME: /tmp/caddy-config
+      CLAUDE_UPSTREAM_TOKEN: ${CLAUDE_UPSTREAM_TOKEN}
+    volumes:
+      - ./gateway:/etc/caddy:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # No published port, no `proxy`. egress is the only way out (api.anthropic.com:443).
+    networks: [agent-net, mcp-net, egress]
+    labels:
+      kdk.config-sha: "${OPENCODE_GATEWAY_SHA:-unset}"
+
+  opencode-web-proxy:
+    <<: *hardened
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: opencode-web-proxy
+    environment:
+      XDG_DATA_HOME: /tmp/caddy-data
+      XDG_CONFIG_HOME: /tmp/caddy-config
+    volumes:
+      - ./web-proxy:/etc/caddy:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      agent-web: { condition: service_started }
+    networks: [agent-net, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.opencode.rule: "Host(`opencode.kmkdp.com`)"
+      traefik.http.routers.opencode.entrypoints: "websecure"
+      # No forwardauth@file (see the header): OpenCode's own password + pair links.
+      traefik.http.services.opencode.loadbalancer.server.port: "4096"
+      kdk.config-sha: "${OPENCODE_WEB_PROXY_SHA:-unset}"
+
+networks:
+  # agent-web, gateway, opencode-web-proxy. internal: no route out. isolated: no host
+  # address on the bridge, so containers cannot reach host services either
+  # (Docker 28+; without it the agent reached host ports through the bridge gateway).
+  agent-net:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+  # Reserved for MCP servers behind the gateway (GitHub MCP: not in this stack yet,
+  # the agent's GitHub identity is an open owner decision). Gateway only for now.
+  mcp-net:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+  # Gateway's way out. DOCKER-USER on kdk-dkr-01 drops RFC1918 destinations, so this
+  # reaches the internet (api.anthropic.com) but not the lab.
+  egress: {}
+  proxy:
+    external: true
