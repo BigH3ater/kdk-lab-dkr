@@ -9,7 +9,8 @@ mkdir -p "$HOME"
 opencode service set hostname 0.0.0.0 >/dev/null
 opencode service set port 4096 >/dev/null
 opencode service set password "$OPENCODE_PASSWORD" >/dev/null
-# The server reads the password from service.json; drop it from the environment so
-# the agent's shell commands do not inherit it. (Defence in depth only: the agent runs
-# as the same uid and can still read service.json.)
+# The server reads the password from service.json. Dropping it from the server's
+# environment is cosmetic, not a protection: with init: true, docker-init (PID 1) keeps
+# OPENCODE_PASSWORD in /proc/1/environ, and service.json is on the same tmpfs; the agent
+# runs as the same uid 1000 and can read both. Treat the password as known to the agent.
 exec env -u OPENCODE_PASSWORD opencode serve --service
