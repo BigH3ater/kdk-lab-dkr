@@ -27,7 +27,7 @@ starts. Upstream: [JFLXCLOUD/NeXroll](https://github.com/JFLXCLOUD/NeXroll) (MIT
 | URL | https://nexroll.kmkdp.com (DMZ Traefik `websecure` only: LAN + tailnet, never the tunnel; Authelia two_factor `internal-users`, then NeXroll's own login) |
 | Host | [[kdk-dkr-dmz-01]] |
 | Stack | `stacks/nexroll` |
-| Image | `ghcr.io/jflxcloud/nexroll:2.6.0` (digest-pinned) |
+| Image | `ghcr.io/jflxcloud/nexroll:2.6.1` (digest-pinned) |
 | Jellyfin plugin | NeXroll Intros 1.15.2.0 (Jellyfin 12 build), installed by hand; server URL `http://nexroll:9393` |
 | Storage | `/opt/kdk-lab/nexroll/data` → `/data` on local disk: `nexroll.db` (SQLite), `logs/`, `prerolls/` (clips + thumbnails). Covered by backup-dmz (`/opt/kdk-lab`) |
 | Deploy | Komodo stack `nexroll` (`deploy = true`, after dmz-proxy + jellyfin), webhook |

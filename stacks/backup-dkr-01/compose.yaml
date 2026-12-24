@@ -19,7 +19,7 @@ services:
   # below. Reaches the DB over the external jellystat_default network. Best-effort
   # (exit 0); backup-verify checks the dump is present + gzip-valid for today.
   pgdump-jellystat:
-    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: "no"
     env_file: [.env]
     environment:
@@ -39,7 +39,7 @@ services:
   # Baseline-clean from the start (the jellystat job above predates the baseline):
   # pg_dump only writes stdout, gzip writes the root-owned /dest it created.
   pgdump-wger:
-    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: "no"
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -96,7 +96,7 @@ services:
       - /opt/kdk-lab:/src:ro
       - /mnt/backup/dkr:/dest
   gate:
-    image: busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+    image: busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
     restart: "no"
     depends_on:
       rsync: { condition: service_completed_successfully }
