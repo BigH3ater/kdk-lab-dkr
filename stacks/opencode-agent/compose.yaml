@@ -68,7 +68,10 @@ services:
     mem_limit: 4g
     cpus: 2
     tmpfs:
-      - /tmp:size=1g,mode=1777     # HOME, XDG config/cache/state, Claude Code's ~/.claude
+      # HOME, XDG config/cache/state, Claude Code's ~/.claude. exec: the TUI (Bun)
+      # unpacks its render library to /tmp and dlopen fails on Docker's default noexec.
+      # No loss: the agent can already run what it writes to /workspace.
+      - /tmp:size=1g,mode=1777,exec
     environment:
       TZ: America/Chicago
       HOME: /tmp/home
