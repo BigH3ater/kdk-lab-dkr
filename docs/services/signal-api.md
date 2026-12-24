@@ -57,8 +57,10 @@ registered by the deploy.
 - **Not `-native`.** The native binary requires x86-64-v3 (AVX2). kdk-dkr-01 has a
   Xeon E5-2643 v2 (Ivy Bridge, no AVX2), and the binary failed under an emulated Ivy
   Bridge CPU with `CPU ISA level is lower than required`. The JVM build started, loaded
-  libsignal and answered JSON-RPC under the same emulation. kdk-dkr-04 shares the same
-  Proxmox host, so moving the stack would not help.
+  libsignal and answered JSON-RPC under the same emulation. kdk-dkr-04 has AVX2 and
+  could run `-native`, but the client network is a host-local bridge, so the relay has
+  to sit on the same host as its clients (the agent stacks on kdk-dkr-01). The native
+  build would save only about 70 MB, because it also unpacks libsignal to `/tmp`.
 - **Not `bbernhard/signal-cli-rest-api`.** Its REST API (`/v1/about`, `/v2/send`) is a
   different API from signal-cli's own HTTP daemon, and Hermes Agent speaks the latter.
 
@@ -138,9 +140,12 @@ the daemon's JSON-RPC.
 ## Hand steps (owner)
 
 The daemon runs in **multi-account mode** (no `--account`), so registration and linking
-are JSON-RPC calls to the running daemon, and the account appears without a redeploy.
-Every account-specific call carries `"account": "<number>"`. Run on the laptop, after
-the deploy.
+are JSON-RPC calls to the running daemon. Every account-specific call carries
+`"account": "<number>"`. In the v0.14.11 source, a verified or linked account is added
+to the running daemon and starts receiving at once, with no restart. This is not tested
+yet. If `listAccounts` doesn't show the account after `verify`, run
+`ssh kdkadmin@10.1.20.20 'sudo docker restart signal-cli'`. Run the steps on the
+laptop, after the deploy, and run the egress check under "Verify" first.
 
 ### (a) Register a dedicated number (recommended)
 
@@ -232,6 +237,13 @@ ssh kdkadmin@10.1.20.20 'sudo docker network inspect signal-api --format "{{.Int
 ssh kdkadmin@10.1.20.20 'sudo docker logs signal-cli 2>&1 | tail -3'   # "Started HTTP server on signal-api/...", Host header pinned
 ```
 
+Egress (before registering: the health check stays green even with no route to
+Signal). A TCP connect to Signal's servers from inside the container:
+
+```bash
+ssh kdkadmin@10.1.20.20 'sudo docker exec signal-cli bash -c "for h in chat.signal.org storage.signal.org cdn.signal.org; do timeout 5 bash -c \"exec 3<>/dev/tcp/\$h/443\" && echo \$h ok || echo \$h FAIL; done"'   # three "ok"
+```
+
 Isolation (nothing outside the client network reaches it):
 
 ```bash
@@ -262,21 +274,15 @@ fails quietly: sends error out and messages stop arriving.
 
 ## Backup
 
-Checked read-only on 2026-12-23. Backup code is unchanged in this PR.
+Backup code is unchanged in this PR.
 
-- **NAS mirror, plaintext.** `backup-dkr-01` rsyncs `/opt/kdk-lab` (no exclude matches
-  `signal-api/`) to `tankz3/backup/dkr/kdk-dkr-01/` every night. rsync keeps owner and
-  mode (checked on an existing 700 dir: `dashboard/kitchen-state` is `700 1000:1000` on
-  both sides), so the copy is `700 999:999`. Root on any machine that mounts
-  `tankz3/backup` (kdk-dkr-01, kdk-dkr-04, Proxmox on demand, the NAS itself) can read
-  it. There is no application-level encryption. Whether the tankz3 dataset is
-  encrypted at rest was not checked.
-- **NAS archive, plaintext.** `backup-offsite` `pack` (kdk-dkr-04) puts it in
-  `offsite/kdk-dkr-01-YYYY-MM-DD.tar.zst` (`offsite/` is `700 root`; the newest 3 are
-  kept). No pack exclude matches the signal-cli files.
-- **Proton, encrypted.** `offsite.sh` syncs `offsite/**` to the rclone **crypt** remote
-  `proton-crypt:` (password `kdk-ops/proton-mirror-crypt`). The offsite copy is
-  encrypted before it leaves the lab.
+- **Included in the nightly backup.** No `backup-dkr-01` rsync exclude matches
+  `signal-api/`, so the data dir goes to the NAS backup tree (owner and mode kept) and
+  into the kdk-dkr-01 archive that `backup-offsite` builds (no pack exclude matches it).
+- **NAS copies: no application-level encryption.** The mirror and the archives are
+  plain files.
+- **Proton copy: encrypted.** `offsite.sh` syncs the archives to the rclone **crypt**
+  remote `proton-crypt:`, so the copy is encrypted before it leaves the lab.
 - **What a copy allows.** The data dir holds the account's identity and device keys.
   Whoever has a copy can act as the relay's number until it is re-registered.
 - **Restore caveats.** The account database is a live SQLite file copied raw, so a copy
