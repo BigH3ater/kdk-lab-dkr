@@ -3,7 +3,7 @@ title: Home Assistant dashboard standard
 status: active
 tier: apps
 tags: [home-assistant, dashboards, lovelace, naming]
-updated: 2026-12-18
+updated: 2026-12-23
 ---
 
 # Home Assistant dashboard standard
@@ -352,8 +352,9 @@ Safety rules (the tests check them):
   `ha-bambulab-ams-card`, on this tab only. Card bundle 0.8.5 (ha-bambulab, checked
   2026-12-18) has no error card and no `hide_controls` / `show_end_time` /
   `show_percentage` options; its ams-graphic card squeezes the AMS HT.
-- ha-bambulab ids keep their serial-number names (`p1s_01p09c470401525_*`) until the
-  rename PR; `p1s_*` adapter ids keep theirs.
+- ha-bambulab ids are `p1s_*` since the serial-number rename (`tools/printer_plan.json`);
+  its Online sensor is `binary_sensor.p1s_bambu_online` because `binary_sensor.p1s_online`
+  is the package adapter. The `p1s_*` adapter ids keep theirs.
 
 Phone pop-up `#printer` (not an area): trip and HMS alerts (only while on), camera,
 status, progress and time left (only while printing), and a link to the Printer tab.

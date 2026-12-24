@@ -595,11 +595,11 @@ def test_phone_printer_popup_is_read_only():
     for eid in (
         "input_boolean.p1s_panda_tripped",
         "input_boolean.p1s_eibos_tripped",
-        "binary_sensor.p1s_01p09c470401525_hms_errors",
-        "camera.p1s_01p09c470401525_camera",
-        "sensor.p1s_01p09c470401525_print_status",
-        "sensor.p1s_01p09c470401525_print_progress",
-        "sensor.p1s_01p09c470401525_remaining_time",
+        "binary_sensor.p1s_hms_errors",
+        "camera.p1s_camera",
+        "sensor.p1s_print_status",
+        "sensor.p1s_print_progress",
+        "sensor.p1s_remaining_time",
     ):
         assert eid in text, eid
     assert "perform_action" not in text and '"toggle"' not in text

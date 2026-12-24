@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply an HA registry plan: the area / floor / label / name cleanup in registry_plan.json (default),
-or another plan via --plan (vacuum_plan.json: the 2026-12-11 vacuum rename).
+or another plan via --plan (vacuum_plan.json: the 2026-12-11 vacuum rename; printer_plan.json:
+the 2026-12-23 P1S serial-number rename).
 
 Standard library only (the laptop has no websockets/PyYAML).
 
@@ -55,12 +56,18 @@ def plan_defaults(plan: dict) -> dict:
     return {**{k: [] for k in PLAN_LISTS}, **plan}
 
 
-def protected(plan: dict, entity_id: str) -> bool:
-    """PROTECTED_ID unless the plan explicitly takes over that id prefix (protected_override.id_prefixes)."""
+def protected(plan: dict, entity_id: str, platform: str | None = None) -> bool:
+    """PROTECTED_ID unless the plan explicitly takes over that id prefix (protected_override.id_prefixes).
+    When the override also names platforms, it covers only entities of those platforms: printer_plan.json
+    takes over p1s_ for bambu_lab, while the package's p1s_ template adapters and helpers stay protected."""
     if not PROTECTED_ID.search(entity_id):
         return False
-    prefixes = (plan.get("protected_override") or {}).get("id_prefixes") or []
-    return not any(entity_id.split(".", 1)[-1].startswith(px) for px in prefixes)
+    override = plan.get("protected_override") or {}
+    prefixes = override.get("id_prefixes") or []
+    if not any(entity_id.split(".", 1)[-1].startswith(px) for px in prefixes):
+        return True
+    platforms = override.get("platforms") or []
+    return bool(platforms) and platform not in platforms
 
 
 def protected_platforms(plan: dict) -> set:
@@ -539,7 +546,8 @@ def build_ops(plan: dict, snap: dict, resume: bool = False) -> tuple[list[dict],
     new_ids, renames = set(), {}
     for p in plan["entities"]:
         old, new = p["entity_id"], p.get("new_entity_id")
-        if protected(plan, old) or (new and protected(plan, new)):
+        platform = (ents.get(old) or ents.get(new) or {}).get("platform")
+        if protected(plan, old, platform) or (new and protected(plan, new, platform)):
             errs.append(f"{old}: protected id (vacuum / printer) is out of scope")
             continue
         if old not in ents:

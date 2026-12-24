@@ -59,7 +59,7 @@ template:
         unique_id: p1s_print_state
         icon: mdi:printer-3d
         variables:
-          src: sensor.p1s_01p09c470401525_print_status   # ha-bambulab Print Status (wired 2026-11-30)
+          src: sensor.p1s_print_status   # ha-bambulab Print Status (wired 2026-11-30)
         availability: &avail "{{ src != this.entity_id and states(src) != 'unavailable' }}"
         state: "{{ states(src) | lower if has_value(src) else none }}"
 
@@ -70,7 +70,7 @@ template:
         unit_of_measurement: h
         icon: mdi:timer-cog-outline
         variables:
-          src: sensor.p1s_01p09c470401525_total_usage   # ha-bambulab Total Usage (wired 2026-11-30; seed it from the printer screen)
+          src: sensor.p1s_total_usage   # ha-bambulab Total Usage (wired 2026-11-30; seed it from the printer screen)
         availability: *avail
         state: &number "{{ states(src) | float if is_number(states(src)) else none }}"
 
@@ -162,7 +162,7 @@ template:
         unique_id: p1s_online
         device_class: connectivity
         variables:
-          src: binary_sensor.p1s_01p09c470401525_online   # ha-bambulab Online (wired 2026-11-30)
+          src: binary_sensor.p1s_bambu_online   # ha-bambulab Online (wired 2026-11-30)
         availability: *avail
         state: &onoff "{{ is_state(src, 'on') if states(src) in ['on', 'off'] else none }}"
 
@@ -173,7 +173,7 @@ template:
         unique_id: p1s_hms_serious
         device_class: problem
         variables:
-          src: binary_sensor.p1s_01p09c470401525_hms_errors   # ha-bambulab HMS errors (wired 2026-11-30)
+          src: binary_sensor.p1s_hms_errors   # ha-bambulab HMS errors (wired 2026-11-30)
         availability: *avail
         state: >-
           {% if states(src) not in ['on', 'off'] %}{{ none }}
