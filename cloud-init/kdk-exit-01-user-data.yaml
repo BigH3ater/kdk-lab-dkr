@@ -227,6 +227,25 @@ write_files:
       if [ "$loaded" = 1 ] && systemctl is-active --quiet tailscaled; then
       	systemctl restart tailscaled
       fi
+  - path: /etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf
+    content: |
+      # kdk-exit-01: restart tailscaled whenever Oracle's iptables rules are re-loaded.
+      # Install: /etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf (root:root
+      # 0644), then `systemctl daemon-reload`. Source of truth:
+      # hosts/kdk-exit-01/systemd/ in BigH3ater/kdk-lab-dkr.
+      #
+      # netfilter-persistent loads /etc/iptables/rules.v4 with iptables-restore, which
+      # replaces the whole filter table: tailscaled's ts-input/ts-forward chains and
+      # their jumps go with it, and exit traffic stops (Oracle's FORWARD REJECT wins)
+      # until tailscaled restarts. That happens on every `systemctl restart
+      # netfilter-persistent`, including the one its package runs on upgrade
+      # (unattended-upgrades). PartOf= carries that restart (and a stop) over to
+      # tailscaled; After= makes tailscaled start only once the rules are loaded, so
+      # its chains land on top of the fresh table. No cycle: netfilter-persistent is
+      # Before=network-pre.target and tailscaled is already After= it.
+      [Unit]
+      After=netfilter-persistent.service
+      PartOf=netfilter-persistent.service
   # <<< kdk host baseline
 
 runcmd:
@@ -238,6 +257,9 @@ runcmd:
   # Oracle's iptables rules: one UDP 41641 ACCEPT, nothing flushed. Must run
   # before Tailscale is installed (see the script header).
   - /usr/local/sbin/kdk-oci-fw-tailscale
+  # tailscaled.service.d/kdk-netfilter.conf is already written; load it before
+  # the package starts tailscaled.
+  - systemctl daemon-reload
   # Tailscale from its own apt repo, the same two files tailscale.com/install.sh
   # writes. The signing key is pinned to the fingerprint of the key served by
   # pkgs.tailscale.com on 2026-12-27 (same key for noble and resolute).
@@ -248,12 +270,16 @@ runcmd:
       key=/usr/share/keyrings/tailscale-archive-keyring.gpg
       curl -fsSL "$base.noarmor.gpg" -o "$key"
       gh=$(mktemp -d)
-      gpg --homedir "$gh" --show-keys --with-colons "$key" \
-        | grep -qx 'fpr:::::::::2596A99EAAB33821893C0A79458CA832957F5868:' \
-        || { rm -f "$key"; echo "tailscale key fingerprint mismatch" >&2; exit 1; }
+      keys=$(gpg --homedir "$gh" --show-keys --with-colons "$key")
+      # exactly one primary key, and it is the pinned one
+      [ "$(printf '%s\n' "$keys" | grep -c '^pub:')" = 1 ] \
+        && printf '%s\n' "$keys" | grep -A1 '^pub:' \
+          | grep -qx 'fpr:::::::::2596A99EAAB33821893C0A79458CA832957F5868:' \
+        || { rm -f "$key"; echo "tailscale keyring: not exactly the pinned primary key" >&2; exit 1; }
       rm -rf "$gh"
       curl -fsSL "$base.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list
       apt-get -o DPkg::Lock::Timeout=600 update
       DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y tailscale
       systemctl enable --now tailscaled )
-  - command -v tailscale >/dev/null && touch /var/lib/cloud/kdk-exit-01-ready
+  # READY only when Tailscale is installed AND the UDP 41641 rule is live.
+  - command -v tailscale >/dev/null && iptables -C INPUT -p udp -m udp --dport 41641 -j ACCEPT && touch /var/lib/cloud/kdk-exit-01-ready

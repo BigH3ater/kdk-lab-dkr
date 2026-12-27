@@ -26,8 +26,8 @@ A small Always Free VM in Oracle Cloud (OCI) that tailnet members can pick as th
 
 | Field | Value |
 |---|---|
-| Purpose | Tailscale exit node (`0.0.0.0/0`, `::/0`) for `autogroup:member` |
-| Status | ⚪ Planned, not built. This page carries the hand steps |
+| Purpose | Tailscale exit node (`0.0.0.0/0`, `::/0`) for two named tailnet accounts (`<owner-account>`, `<second-account>`) |
+| Status | ⚪ Planned, VM not built. Tailscale policy (step b) and DNS setting (step c) applied and read back 2026-12-27 |
 | Host | OCI Always Free compute, home region. `VM.Standard.A1.Flex` 1 OCPU / 2 GB (arm64). If Oracle says "out of host capacity", use `VM.Standard.E2.1.Micro` instead (amd64, 1 GB, capped at 50 Mbps to the internet) |
 | Network | VCN `10.240.0.0/24` (clear of the lab and Docker ranges), one public IPv4 address, IPv6 optional |
 | OS | Canonical Ubuntu 24.04 LTS platform image, the full image, not Minimal. 26.04 passes the same container tests but is untested on OCI (its preloaded firewall is unknown). Oracle's free images include no Debian |
@@ -39,15 +39,15 @@ A small Always Free VM in Oracle Cloud (OCI) that tailnet members can pick as th
 
 | Path | How | Use when |
 |---|---|---|
-| SSH (tailnet) | `ssh kdkadmin@kdk-exit-01` (MagicDNS), from an admin's device | normal access once hand step f is done |
-| SSH (public) | `ssh kdkadmin@<public-ip>` | only during the build, while the TCP 22 rule from `<home-public-ip>/32` exists |
+| SSH (tailnet) | `ssh kdkadmin@kdk-exit-01` (MagicDNS), from a device logged in as `<owner-account>` | normal access once hand step f is done |
+| SSH (public) | `ssh kdkadmin@<public-ip>` | only during the build, while the TCP 22 rule from `<admin-public-ipv4>/32` exists (the machine you SSH from, wherever it is) |
 | Console | none | kdkadmin has no password and there is no `ubuntu` user, so the OCI serial console cannot log in. Recovery is a rebuild (see Rollback) |
 
 Admin: `kdkadmin`, key-only, `NOPASSWD:ALL`, the lab `kdkadmin-ssh-key`. After hand step f the key only works from `100.64.0.0/10`.
 
 ## Hand steps (build)
 
-The owner does these in order. The coordinating session may do b, c and d through the Tailscale API and the OCI console for the owner. The steps also work fully by hand. Never put the public IP, OCIDs, tenancy name or region in the repo or a PR.
+The owner does these in order. The coordinating session may do b, c and d through the Tailscale API and the OCI console for the owner. The steps also work fully by hand. Never put the public IP, OCIDs, tenancy name, region or account names in the repo or a PR: `<owner-account>` is the owner's everyday tailnet login (Member role), `<second-account>` the other household login.
 
 ### a. Oracle account
 
@@ -66,52 +66,61 @@ The owner does these in order. The coordinating session may do b, c and d throug
 
 ### b. Tailscale policy (admin console → Access controls)
 
-As of 2026-12-27 the live policy has no `*`, `autogroup:tagged` or other broad `src` that would include a tagged device. Before you edit, check again that no grant, `acls` or `ssh` entry has a `src` of `*`, `autogroup:tagged`, `tag:exit-node`, or a CIDR covering `100.64.0.0/10`. The exit node's tag must never reach the lab.
-
-Merge these into the existing sections. Do not replace the sections.
+**Applied and read back on 2026-12-27.** By hand, merge the entries below into the existing sections; do not replace the sections. Before any later edit, check that no grant, `acls` or `ssh` entry has a `src` of `*`, `autogroup:tagged`, `tag:exit-node`, or a CIDR covering `100.64.0.0/10`. As of 2026-12-27 the live policy has none. The exit node's tag must never reach the lab.
 
 ```jsonc
 // "grants": append both
+// Internet egress through an exit node: only the listed accounts. A user added to
+// the tailnet later gets no egress until they are listed here.
 {
-	"src": ["autogroup:member"],
+	"src": ["<owner-account>", "<second-account>"],
 	"dst": ["autogroup:internet"],
 	"ip":  ["*"],
 },
-// Admin SSH to the exit node. tag:exit-node must never be a src.
+// SSH to the exit node: the owner's everyday account only. tag:exit-node is never a src.
 {
-	"src": ["autogroup:admin"],
+	"src": ["<owner-account>"],
 	"dst": ["tag:exit-node"],
 	"ip":  ["tcp:22"],
 },
 
 // "tagOwners": add
-"tag:exit-node": ["autogroup:admin"],
+"tag:exit-node": ["autogroup:admin", "<owner-account>"],
 
 // "autoApprovers": add next to "routes"
 "exitNode": ["tag:exit-node"],
 
-// "tests": add (Save fails if the tag could reach the lab or the tailnet DNS)
+// "tests": add all three (Save fails if one no longer holds)
+{
+	"src":    "<owner-account>",
+	"accept": ["tag:exit-node:22", "1.1.1.1:443"],
+},
+{
+	"src":    "<second-account>",
+	"accept": ["1.1.1.1:443"],
+	"deny":   ["tag:exit-node:22"],
+},
 {
 	"src":  "tag:exit-node",
 	"deny": ["10.1.1.100:22", "10.1.3.5:22", "10.1.20.20:22", "10.1.30.21:22", "192.168.191.20:443", "tag:subnet-router:53"],
 },
 ```
 
-Our policy is custom, so a client cannot choose an exit node without the `autogroup:internet` grant.
-
-**Check your role first** (admin console → Users). The policy docs list `autogroup:admin` (role Admin) and `autogroup:owner` (the tailnet Owner) as separate autogroups and do not say that one includes the other. If the account you will log in with in step e has the Owner role, add `"autogroup:owner"` next to `"autogroup:admin"` in both the tag owners and the SSH grant. Otherwise step e fails (`--advertise-tags` refused) and step f's tailnet SSH is denied.
+Why named accounts and not autogroups: `autogroup:admin` matches only users with the Admin role, not the Owner or Member roles. `<owner-account>` has the Member role, so an `autogroup:admin` SSH rule matched nobody. Our policy is custom, so an account not in the `autogroup:internet` grant cannot use any exit node.
 
 ### c. Tailscale DNS (admin console → DNS)
 
-Nameservers → the global nameserver `100.66.29.117` → ⋯ → **Use with exit node** → on → Save (API: `nameservers[].useWithExitNode: true` on the DNS configuration; clients need 1.88.1 or later). It is off today. Without it, a client with an exit node selected resolves DNS through the exit node. It then loses AdGuard ad-blocking and every internal `*.kmkdp.com` name ([exit node DNS](https://tailscale.com/docs/features/exit-nodes/use)).
+**On since 2026-12-27 (read back).** By hand: Nameservers → the global nameserver `100.66.29.117` → ⋯ → **Use with exit node** → on → Save (API: `nameservers[].useWithExitNode: true` on the DNS configuration; clients need 1.88.1 or later). Without it, a client with an exit node selected resolves DNS through the exit node. It then loses AdGuard ad-blocking and every internal `*.kmkdp.com` name ([exit node DNS](https://tailscale.com/docs/features/exit-nodes/use)).
+
+The catch: with it on there is no fallback to the VM's resolver. The tailnet overrides local DNS with this one nameserver, so if `tailscale-dns` on kdk-dkr-01 or the lab is down, DNS fails on every tailnet client, exit node selected or not. Deselecting the exit node does not help then; turning Tailscale off on the client does (the device goes back to the local network's DNS).
 
 ### d. OCI network and instance (OCI console, home region)
 
 1. **VCN:** Networking → Virtual cloud networks → Create VCN `kdk-exit-vcn`, IPv4 CIDR `10.240.0.0/24`. For IPv6, also tick the Oracle-allocated IPv6 prefix. IPv6 is optional: skip it if it causes trouble, and clients fall back to IPv4.
 2. **Internet gateway:** in the VCN, create one, and in the default route table add `0.0.0.0/0` (and `::/0` with IPv6) → that gateway.
 3. **Subnet:** one public regional subnet `10.240.0.0/24` (with IPv6, assign a /64 from the VCN prefix), default route table, default security list.
-4. **Default security list.** Oracle's default list allows TCP 22 from `0.0.0.0/0`: **edit that rule, do not just add a narrower one.**
-   - Ingress TCP 22: source `<home-public-ip>/32` only (build period only).
+4. **Default security list.** Oracle's default list allows TCP 22 from `0.0.0.0/0`, and on an IPv6-enabled VCN also TCP 22 from `::/0` ([security lists](https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/securitylists.htm)). **Edit the IPv4 rule and delete the `::/0` rule now; do not just add a narrower one.**
+   - Ingress TCP 22: source `<admin-public-ipv4>/32` only, the public IPv4 of the machine you SSH from (the owner may be remote, so not necessarily home). If that network changes during the build, update the rule. Build period only; step f deletes it.
    - Ingress UDP 41641: **stateless**, source `0.0.0.0/0` (and `::/0` with IPv6). Direct connections need it ([Tailscale on Oracle Cloud](https://tailscale.com/docs/install/cloud/oracle-cloud)).
    - Keep the default ICMP rules and the egress allow-all.
 5. **Instance:** Compute → Instances → Create.
@@ -121,13 +130,16 @@ Nameservers → the global nameserver `100.66.29.117` → ⋯ → **Use with exi
    - Subnet: the one above. Assign a public IPv4 address, and an IPv6 address if the subnet has a prefix.
    - SSH keys: choose **No SSH keys**. The key comes from the user-data.
    - Advanced options → Management → cloud-init script: paste `cloud-init/kdk-exit-01-user-data.yaml` unchanged. It contains no secret, and OCI keeps it readable in instance metadata.
-6. Wait for cloud-init to finish:
+6. Wait for cloud-init to finish, then check the firewall. **Do not go on to step e unless both checks pass.**
 
    ```sh
    ssh kdkadmin@<public-ip> 'cloud-init status --wait; test -f /var/lib/cloud/kdk-exit-01-ready && echo READY'
-   ssh kdkadmin@<public-ip> 'sudo iptables -S INPUT | grep 41641; sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding'
+   ssh kdkadmin@<public-ip> 'sudo iptables -S INPUT; sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding'
    ssh kdkadmin@<public-ip> 'sudo cat /etc/iptables/rules.v6; sudo ip6tables -S INPUT'   # record what Oracle ships for IPv6 (not verified from docs)
    ```
+
+   - `READY` is written only when Tailscale is installed **and** the UDP 41641 rule is live. If it is missing, read `sudo cloud-init status --long` and `sudo tail -n 80 /var/log/cloud-init-output.log`. A transient failure (apt mirror, network) can be retried with `sudo cloud-init single --name scripts_user --frequency always`, which re-runs the runcmd steps; every step is safe to repeat. Otherwise terminate the instance and create it again.
+   - `iptables -S INPUT` must show `-A INPUT -p udp -m udp --dport 41641 -j ACCEPT` directly above `-A INPUT -j REJECT --reject-with icmp-host-prohibited`. If there is no 41641 rule or no INPUT REJECT, stop: the image no longer ships the firewall this page assumes (the helper prints `missing or no INPUT REJECT line; left as is`), so the host is not default-deny. Review the image's rules before going on.
 
 ### e. Join the tailnet (no auth key)
 
@@ -137,7 +149,7 @@ On the VM, over the public SSH session:
 sudo tailscale up --advertise-exit-node --advertise-tags=tag:exit-node --accept-dns=false
 ```
 
-It prints a login URL. Open it on the laptop and log in as an admin (a tag owner). Leave `--accept-routes` off: Linux does not accept routes by default, so the VM never learns the lab subnets. `--accept-dns=false` keeps the VM on Oracle's resolver. Flags checked against the [CLI reference](https://tailscale.com/docs/reference/tailscale-cli) and [exit node setup](https://tailscale.com/docs/features/exit-nodes/configure).
+It prints a login URL. Open it on the laptop and approve it as `<owner-account>` (a tag owner). Leave `--accept-routes` off: Linux does not accept routes by default, so the VM never learns the lab subnets. `--accept-dns=false` keeps the VM on Oracle's resolver. Flags checked against the [CLI reference](https://tailscale.com/docs/reference/tailscale-cli) and [exit node setup](https://tailscale.com/docs/features/exit-nodes/configure).
 
 Then, in the admin console → Machines, check `kdk-exit-01`. It should show `tag:exit-node` and "Exit node" approved by `autoApprovers`, and key expiry disabled (the default for tagged devices). On the VM:
 
@@ -149,7 +161,7 @@ tailscale debug prefs | grep -A3 '"AdvertiseRoutes"'    # 0.0.0.0/0 and ::/0
 ### f. Close public SSH
 
 1. From the laptop on the tailnet, in a **second terminal**: `ssh kdkadmin@kdk-exit-01 true` succeeds.
-2. OCI console → the security list → delete the ingress TCP 22 rule. The public session may drop now; that is expected.
+2. OCI console → the security list → delete every ingress TCP 22 rule, IPv4 and IPv6 (the `<admin-public-ipv4>/32` rule, and the `::/0` rule if step d.4 missed it). The public session may drop now; that is expected.
 3. Restrict the key to the tailnet. Keep the **tailnet** VS Code window below open until a login from a new terminal succeeds, because there is no console to fall back on. Do not put the `from=` in cloud-init, or it would block the first login over the public IP. Open the file in VS Code and prefix the key line with `from="100.64.0.0/10" `:
 
    ```sh
@@ -168,6 +180,7 @@ tailscale debug prefs | grep -A3 '"AdvertiseRoutes"'    # 0.0.0.0/0 and ::/0
 | DMZ service | `curl -sI https://jellyfin.kmkdp.com \| head -1` | HTTP status line |
 | Ad-blocking | `nslookup doubleclick.net` | a blocked answer (`0.0.0.0` or NXDOMAIN), not a real address |
 | IPv6 | `curl -6 -s --max-time 5 https://ifconfig.me` | the VM's IPv6 address if step d gave it one. Otherwise a failure, while `curl -4` and normal browsing still work (clean fallback) |
+| Public SSH closed | from a device **off the tailnet** (Tailscale off, or a phone hotspot): `nc -4 -zvw5 <public-ipv4> 22`; with IPv6 on the VM and the network, `nc -6 -zvw5 <public-ipv6> 22` | both time out. OCI console: no TCP 22 ingress rule for either family |
 | No lab reach from the VM | on the VM: `ping -c2 -W2 10.1.20.20`; `nc -zvw3 192.168.191.20 443`; `nc -zvw3 10.1.1.53 53`; `nc -zvw3 100.66.29.117 53` | all fail (no route / timed out) |
 | No routes accepted | on the VM: `ip route get 10.1.20.20` | via the OCI gateway on the VCN NIC, not `tailscale0` |
 | Updates | `sudo unattended-upgrades --dry-run --debug 2>&1 \| grep 'Allowed origins'` | Ubuntu `-security`/`-updates` and `origin=Tailscale` |
@@ -178,7 +191,7 @@ Then deselect the exit node on the laptop (`sudo tailscale set --exit-node=`).
 ### h. Rollback
 
 1. Clients: deselect the exit node (`sudo tailscale set --exit-node=`; phone app → Exit node → None).
-2. Tailscale console: remove the device, then remove the two grants, the tag owner, `autoApprovers.exitNode` and the test. Turn **Use with exit node** off.
+2. Tailscale console: remove the device, then remove the two grants, the `tag:exit-node` tag owner, `autoApprovers.exitNode` and the three tests. Turn **Use with exit node** off.
 3. OCI: terminate the instance (also delete its boot volume), then delete the VCN.
 4. Revert this page's PR if the host is dropped for good.
 
@@ -192,12 +205,13 @@ Then deselect the exit node on the laptop (`sudo tailscale set --exit-node=`).
 |---|---|---|
 | Exit node selected, no internet at all | VM down, rebooting (unattended-upgrades reboots at 04:30 when needed) or reclaimed | wait 2 min; else deselect the exit node, check the OCI console, rebuild |
 | Exit node on: `*.kmkdp.com` names fail, ads not blocked | **Use with exit node** is off for `100.66.29.117`, or the client is older than 1.88.1 | hand step c; update the client |
-| Exit node not offered in the client | missing `autogroup:internet` grant, or the exit route not approved | hand step b; Machines → kdk-exit-01 → Edit route settings |
+| Exit node not offered in the client | the account is not in the `autogroup:internet` grant (only the two listed accounts are), or the exit route is not approved | add the account in step b; Machines → kdk-exit-01 → Edit route settings |
+| DNS fails on every tailnet client, exit node on or off | `tailscale-dns` on kdk-dkr-01 or the lab is down; with **Use with exit node** on there is no fallback to the VM's resolver | turn Tailscale off on the client until the lab DNS is back (deselecting the exit node does not help) |
 | Everything via DERP | UDP 41641 not open (OCI security list or the host rule) | security list row in d.4; `sudo iptables -S INPUT \| grep 41641` |
-| Exit node stopped forwarding after a firewall change; `iptables -S FORWARD` has no `ts-forward` | someone ran `iptables-restore`/`netfilter-persistent reload`, which replaces the filter table and drops tailscaled's chains | `sudo systemctl restart tailscaled` (re-creates them). Never `netfilter-persistent save` (it would write the ts-* chains into `rules.v4`) |
-| No IPv6 default route after a reboot | likely: with IPv6 forwarding on, router advertisements are no longer accepted (not seen yet, check on the first build) | `ip -6 route show default`; add a netplan drop-in `/etc/netplan/90-kdk-accept-ra.yaml` with `accept-ra: true` for the VCN NIC, `sudo netplan apply`; or drop IPv6 |
+| Exit node stopped forwarding; `iptables -S FORWARD` has no `ts-forward` | something loaded the rules without restarting tailscaled: a bare `iptables-restore < rules.v4`, or the `kdk-netfilter.conf` drop-in is missing. Loading a rules file replaces the filter table and drops tailscaled's chains. `systemctl restart netfilter-persistent` (also run by its package on upgrade) restarts tailscaled through the drop-in | `sudo systemctl restart tailscaled` (re-creates them); `systemctl show tailscaled -p PartOf` must list `netfilter-persistent.service`. Never `netfilter-persistent save` (it would write the ts-* chains into `rules.v4`) |
+| No IPv6 default route after a reboot | not the forwarding sysctl: systemd-networkd handles router advertisements itself and decides from its own config, not from `net.ipv6.conf.all.forwarding` (checked in the systemd v255 and v258 source). More likely the VNIC has no IPv6 address assigned, the route table lacks `::/0`, or the netplan config does not enable IPv6 on the NIC | check the OCI side first (VNIC IPv6 address, `::/0` route). Then `networkctl status <nic>`. To enable RA/DHCPv6 explicitly: `code --remote ssh-remote+kdkadmin@kdk-exit-01 /home/kdkadmin/90-kdk-ipv6.yaml` with `network: {version: 2, ethernets: {<nic>: {dhcp6: true, accept-ra: true}}}`, then `sudo install -m 600 -o root -g root ~/90-kdk-ipv6.yaml /etc/netplan/` and `sudo netplan try` (it rolls back unless confirmed). Or drop IPv6 |
 | `tailscale status` warns about UDP GRO forwarding | performance hint for exit nodes | harmless; optional tuning, not part of this build |
-| SSH over the tailnet refused | the grant `src` does not match your role (see step b), or the `from=` line has a typo | fix the grant in the console; if the key line is broken, rebuild (no console login) |
+| SSH over the tailnet refused | you are not logged in as `<owner-account>` (the only SSH grant `src`), or the `from=` line has a typo | use that account; if the key line is broken, rebuild (no console login) |
 
 ## Dependencies
 
@@ -205,7 +219,7 @@ Then deselect the exit node on the laptop (`sudo tailscale set --exit-node=`).
 |---|---|---|
 | Needs | Oracle Cloud account (`kdk-ops/oracle-cloud`) | the VM |
 | Needs | Tailscale policy entries (step b) and the DNS setting (step c) | exit node use / lab DNS while using it |
-| Needs | [[kdk-dkr-01]] `tailscale-dns` (`100.66.29.117`) | clients on the exit node fall back to the VM's resolver: no ad-blocking, no internal names |
+| Needs | [[kdk-dkr-01]] `tailscale-dns` (`100.66.29.117`) | DNS fails on tailnet clients, exit node on or off (no fallback to the VM's resolver); turn Tailscale off on the client |
 | Needed by | tailnet members who pick it | nothing in the lab |
 
 ## Observability
@@ -223,7 +237,7 @@ None at first, by design: a probe from the lab would need a grant between the la
 | Kernel sysctl | `90-kdk-hardening.conf`, `92-kdk-panic.conf` | ✅ | plus `95-kdk-exit-node.conf` (forwarding). No `91-kdk-nonlocal-bind.conf` (no keepalived/Docker) |
 | Updates | unattended-upgrades | ✅ `52kdk-unattended-upgrades-ubuntu`, auto reboot 04:30 | |
 | Syslog / metrics | `syslog.kmkdp.com`, node_exporter | ❌ by design | outside the lab |
-| Host firewall | default-deny inbound | ✅ Oracle's `rules.v4` (REJECT) + one UDP 41641 accept | the OCI security list is the outer layer |
+| Host firewall | default-deny inbound | ✅ once step d.6 shows the 41641 rule above Oracle's INPUT REJECT | Oracle's `rules.v4` + one UDP 41641 accept; the OCI security list is the outer layer |
 
 ## Architecture
 
@@ -236,7 +250,7 @@ client lab traffic (10.1.x, 192.168.191.x) ─► kdk-subnet-router (more specif
 
 Host firewall: Oracle's Ubuntu image loads `/etc/iptables/rules.v4` with `netfilter-persistent` (`Before=network-pre.target`; `tailscaled.service` is `After=network-pre.target`). INPUT and FORWARD end in `REJECT --reject-with icmp-host-prohibited`. The `InstanceServices` chain lets only root reach the boot volume's iSCSI target `169.254.0.2:3260`, and Oracle says to keep it. Oracle also says never to use ufw on its Ubuntu images ([Oracle-provided images](https://docs.oracle.com/en-us/iaas/Content/Compute/References/images.htm)). The build makes one change: `kdk-oci-fw-tailscale` inserts `-A INPUT -p udp -m udp --dport 41641 -j ACCEPT` above the INPUT REJECT. It does the same in `rules.v6` if that file has one, and keeps the original as `rules.v4.kdk-orig`.
 
-tailscaled (iptables mode, the default) inserts `-j ts-input` and `-j ts-forward` at position 1 of INPUT and FORWARD, so Oracle's REJECTs never see tailnet traffic. Its ts-input also accepts the magicsock UDP port, so the static rule is a backstop. Both follow from Tailscale's `util/linuxfw` source; check them live in step g.
+tailscaled (iptables mode, the default) inserts `-j ts-input` and `-j ts-forward` at position 1 of INPUT and FORWARD, so Oracle's REJECTs never see tailnet traffic. Its ts-input also accepts the magicsock UDP port, so the static rule is a backstop. Both follow from Tailscale's `util/linuxfw` source; check them live in step g. Loading `rules.v4` again (a `netfilter-persistent` restart, which its package also runs on upgrade) replaces the filter table and drops those chains; the `kdk-netfilter.conf` drop-in (`After=` + `PartOf=netfilter-persistent.service`) restarts tailscaled right after, so they come back. Tested in an Ubuntu 24.04 systemd container: without the drop-in a restart left FORWARD with only Oracle's REJECT; with it `ts-forward` was back on top, a package reinstall (`postinst` runs `restart`) kept it, and boot showed no ordering cycle.
 
 ## Configuration
 
@@ -247,8 +261,9 @@ tailscaled (iptables mode, the default) inserts `-j ts-input` and `-j ts-forward
 | `/etc/sysctl.d/95-kdk-exit-node.conf` | IPv4 + IPv6 forwarding (`hosts/kdk-exit-01/sysctl.d/`) |
 | `/etc/apt/apt.conf.d/20auto-upgrades`, `52kdk-unattended-upgrades` | daily apt + origin list (`hosts/_common/apt/…-ubuntu`) |
 | `/usr/local/sbin/kdk-oci-fw-tailscale` | the one-rule firewall edit (`hosts/kdk-exit-01/sbin/`) |
+| `/etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf` | `After=` + `PartOf=netfilter-persistent.service`: every reload of Oracle's rules restarts tailscaled (`hosts/kdk-exit-01/systemd/`) |
 | `/etc/iptables/rules.v4` (+ `.kdk-orig`) | Oracle's rules + the UDP 41641 line |
-| `/etc/apt/sources.list.d/tailscale.list`, `/usr/share/keyrings/tailscale-archive-keyring.gpg` | Tailscale repo; the key must match fingerprint `2596A99EAAB33821893C0A79458CA832957F5868` (pinned from the key pkgs.tailscale.com served on 2026-12-27) |
+| `/etc/apt/sources.list.d/tailscale.list`, `/usr/share/keyrings/tailscale-archive-keyring.gpg` | Tailscale repo; the keyring must hold exactly one primary key with fingerprint `2596A99EAAB33821893C0A79458CA832957F5868` (pinned from the key pkgs.tailscale.com served on 2026-12-27) |
 | `/var/lib/tailscale/tailscaled.state` | node identity; lost on rebuild (re-join in step e) |
 
 ## Secret Rotation

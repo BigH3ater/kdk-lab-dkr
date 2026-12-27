@@ -90,12 +90,13 @@ dynamic-DNS name and the Satisfactory CNAME below, only the Cloudflare tunnel ho
 every other `*.kmkdp.com` name resolves only through lab DNS, i.e. only on the LAN or the tailnet.
 
 **Exit node (planned):** [kdk-exit-01](hosts/kdk-exit-01.md), an Oracle Cloud Always Free VM
-tagged `tag:exit-node`, lets members send internet traffic out of a non-home IP (grant
-`autogroup:member` → `autogroup:internet`). It accepts no subnet routes and the tag is never a
+tagged `tag:exit-node`, lets two named household accounts send internet traffic out of a
+non-home IP (grant `<owner-account>`, `<second-account>` → `autogroup:internet`, applied
+2026-12-27; a user added later gets no egress until listed). It accepts no subnet routes and the tag is never a
 grant source (a policy `tests` entry denies it the lab), so it cannot reach the lab. Lab and DMZ
 traffic keeps going through `kdk-subnet-router` (more specific routes). The global nameserver
-`100.66.29.117` needs **Use with exit node** on, or clients on the exit node lose ad-blocking and
-internal names.
+`100.66.29.117` has **Use with exit node** on (2026-12-27), so clients on the exit node keep
+ad-blocking and internal names; there is no fallback resolver if the lab DNS is down.
 
 ### Public path (Cloudflare tunnel, since 2026-10-28)
 
