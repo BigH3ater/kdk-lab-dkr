@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the host baseline files in the two VM cloud-init files identical to hosts/.
+"""Keep the host baseline files in the VM cloud-init files identical to hosts/.
 
 hosts/ is the source of truth for host-level config (applied by hand, see
 hosts/README.md). A rebuilt VM gets the same files through cloud-init
@@ -70,10 +70,27 @@ MOUNTS_DMZ01 = [
 ]
 
 
+# kdk-exit-01 (Oracle Cloud, Ubuntu LTS, Tailscale exit node; docs/hosts/kdk-exit-01.md):
+# no Docker, no storage net, no lab services, so only the sshd/sysctl/apt baseline
+# applies, with the Ubuntu unattended-upgrades variant and its own forwarding file.
+EXIT01 = [
+    ("/etc/ssh/sshd_config.d/98-kdk-admin.conf", "hosts/_common/sshd_config.d/98-kdk-admin.conf", None),
+    ("/etc/sysctl.d/90-kdk-hardening.conf", "hosts/_common/sysctl.d/90-kdk-hardening.conf", None),
+    ("/etc/sysctl.d/92-kdk-panic.conf", "hosts/_common/sysctl.d/92-kdk-panic.conf", None),
+    ("/etc/sysctl.d/95-kdk-exit-node.conf", "hosts/kdk-exit-01/sysctl.d/95-kdk-exit-node.conf", None),
+    ("/etc/apt/apt.conf.d/20auto-upgrades", "hosts/_common/apt/20auto-upgrades", None),
+    ("/etc/apt/apt.conf.d/52kdk-unattended-upgrades", "hosts/_common/apt/52kdk-unattended-upgrades-ubuntu", None),
+    ("/usr/local/sbin/kdk-oci-fw-tailscale", "hosts/kdk-exit-01/sbin/kdk-oci-fw-tailscale", "0755"),
+    ("/etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf", "hosts/kdk-exit-01/systemd/tailscaled.service.d/kdk-netfilter.conf", None),
+    ("/etc/systemd/system/netfilter-persistent.service.d/kdk-tailscaled.conf", "hosts/kdk-exit-01/systemd/netfilter-persistent.service.d/kdk-tailscaled.conf", None),
+]
+
+
 TARGETS = {
     "cloud-init/kdk-dkr-01-vendor-data.yaml": per_host("kdk-dkr-01") + COMMON_VM,
     "cloud-init/kdk-dkr-dmz-01-user-data.yaml": per_host("kdk-dkr-dmz-01") + MOUNTS_DMZ01 + COMMON_VM,
     "cloud-init/kdk-dkr-04-user-data.yaml": per_host("kdk-dkr-04") + MOUNTS_DKR04 + COMMON_VM,
+    "cloud-init/kdk-exit-01-user-data.yaml": EXIT01,
 }
 
 BEGIN = "  # >>> kdk host baseline (generated from hosts/ by scripts/check-host-files-sync.py --write; edit hosts/, not this block)"

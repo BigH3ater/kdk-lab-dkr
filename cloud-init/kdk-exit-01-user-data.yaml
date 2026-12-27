@@ -1,0 +1,313 @@
+#cloud-config
+# kdk-exit-01 -- Oracle Cloud Always Free VM, Tailscale exit node for tailnet
+# members (docs/hosts/kdk-exit-01.md). Ubuntu LTS platform image, either shape:
+# VM.Standard.A1.Flex (arm64) or VM.Standard.E2.1.Micro (amd64); nothing here is
+# architecture- or release-specific (the codename comes from /etc/os-release).
+# Paste the whole file into Create instance -> Advanced options -> Management ->
+# cloud-init script.
+#
+# NO SECRETS IN THIS FILE. OCI serves user_data from the instance metadata
+# endpoint (169.254.169.254) for the life of the VM. The node joins the tailnet
+# afterwards with an interactive browser login (hand step e), so no auth key
+# exists anywhere.
+#
+# Not here on purpose: Docker, rsyslog -> kdk-log-01, node_exporter, Komodo
+# periphery. The VM sits outside the lab, never accepts subnet routes, and must
+# not be able to reach the lab.
+#
+# The kdkadmin key has NO from= at build: the first login comes over the public
+# IP. Restrict it to the tailnet (from="100.64.0.0/10") only after SSH over the
+# tailnet works (hand step f). No "default" entry under users:, so the image's
+# `ubuntu` user is not created; kdkadmin has no password, so the serial console
+# cannot log in either (recovery = rebuild from this file).
+#
+# Files in the marked block have a canonical copy in hosts/ -- keep them
+# identical with scripts/check-host-files-sync.py --write.
+hostname: kdk-exit-01
+manage_etc_hosts: localhost
+timezone: America/Chicago
+ssh_pwauth: false
+users:
+  - name: kdkadmin
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIISxVOFP6r1EKbRDgtXctnqNII6EEypDpBax3LyOBxDb kdkadmin-ssh-key
+package_update: true
+package_upgrade: true
+packages: [curl, ca-certificates, gnupg, unattended-upgrades]
+write_files:
+  # >>> kdk host baseline (generated from hosts/ by scripts/check-host-files-sync.py --write; edit hosts/, not this block)
+  - path: /etc/ssh/sshd_config.d/98-kdk-admin.conf
+    content: |
+      # kdk-lab SSH baseline, every host. Install: /etc/ssh/sshd_config.d/98-kdk-admin.conf
+      # (root:root 0644), then `sshd -t && systemctl reload ssh`. Same file on all five
+      # hosts (the Pis already ran an earlier copy; this one adds LoginGraceTime 20).
+      # Debian's sshd_config Includes sshd_config.d/*.conf at the TOP, and for sshd the
+      # first value read wins, so these lines override the defaults further down
+      # (X11Forwarding yes etc.). Keys set here are not set by cloud-init's
+      # 50-cloud-init.conf (that one only sets PasswordAuthentication).
+      # Source of truth: hosts/_common/sshd_config.d/ in BigH3ater/kdk-lab-dkr.
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      X11Forwarding no
+      # "local" not "no": VS Code Remote-SSH tunnels its server over a local port
+      # forward. AllowUsers above limits logins to kdkadmin, so this is admin-only;
+      # remote (-R) and gateway forwards stay off. A Match block cannot be used
+      # here: Debian includes sshd_config.d/* at the top of sshd_config and the
+      # global directives below the include would fall inside the Match.
+      AllowTcpForwarding local
+      AllowAgentForwarding no
+      AllowUsers kdkadmin
+      MaxAuthTries 3
+      LoginGraceTime 20
+  - path: /etc/sysctl.d/90-kdk-hardening.conf
+    content: |
+      # kdk-lab kernel hardening, every host. Install: /etc/sysctl.d/90-kdk-hardening.conf
+      # (root:root 0644), then `sysctl --system`. Source of truth:
+      # hosts/_common/sysctl.d/ in BigH3ater/kdk-lab-dkr (hosts report L-02).
+      #
+      # Deliberately NOT here: net.ipv4.ip_forward (Docker needs it everywhere and
+      # kdk-dkr-01 routes for the Tailscale subnet router) and rp_filter (Docker and
+      # the no-SNAT tailnet path rely on the current value).
+
+      # Only a parent process may ptrace its children (gdb/strace on your own child
+      # still works; attaching to an unrelated process needs CAP_SYS_PTRACE).
+      kernel.yama.ptrace_scope = 1
+      # Hide kernel pointers from everyone, and the kernel log from non-root.
+      # cAdvisor reads /dev/kmsg for OOM events: with dmesg_restrict=1 it needs
+      # CAP_SYSLOG (stacks/observability-agent adds it).
+      kernel.kptr_restrict = 2
+      kernel.dmesg_restrict = 1
+      # No magic SysRq from the keyboard/console (/proc/sysrq-trigger still works for root).
+      kernel.sysrq = 0
+      # A host is not a router for redirects (dkr-01 forwards, but never needs to
+      # tell a peer about a better first hop).
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.conf.default.send_redirects = 0
+      # Log packets with impossible source addresses (lands in the kernel log ->
+      # journald -> rsyslog -> kdk-log-01).
+      net.ipv4.conf.all.log_martians = 1
+  - path: /etc/sysctl.d/92-kdk-panic.conf
+    content: |
+      # Reboot fast on a kernel oops instead of wedging. VMs only (kdk-dkr-01,
+      # kdk-dkr-dmz-01, kdk-dkr-04, kdk-log-01). Install: /etc/sysctl.d/92-kdk-panic.conf
+      # (root:root 0644), then `sysctl --system`. Source of truth: hosts/_common/sysctl.d/
+      # in BigH3ater/kdk-lab-dkr. Why: docs/runbooks/host-kernel-crash.md.
+      #
+      # kdk-dkr-01 on 2026-10-31 and 2026-11-08: kswapd0 oopsed while holding a
+      # spinlock, every other CPU then spun on that lock (soft lockups, RCU stall), and
+      # only the QEMU ICH9 TCO watchdog reset the VM, ~55 s later. With these two
+      # lines the oops becomes a panic and the kernel reboots itself 10 s later; the
+      # TCO watchdog stays as the backstop for a wedge that never oopses.
+
+      # An oops (NULL dereference, kernel BUG, GPF) panics instead of killing only the
+      # task that hit it and leaving the kernel half-broken.
+      kernel.panic_on_oops = 1
+      # After a panic, reboot after 10 s (time for the panic text to reach the serial
+      # console and, while the network still works, rsyslog -> kdk-log-01).
+      kernel.panic = 10
+
+      # Deliberately NOT set (stay 0):
+      #   kernel.softlockup_panic   a VM vCPU that the hypervisor deschedules (hyp-01
+      #                             busy, a vzdump snapshot) can trip a soft lockup on
+      #                             a healthy guest; the real wedge is already covered
+      #                             by panic_on_oops + the TCO watchdog, and Loki
+      #                             KernelOopsOrLockup pages on the lockup lines.
+      #   kernel.hung_task_panic    hard NFS mounts hang tasks for as long as kdk-nas-01
+      #                             is down; a NAS reboot would reboot every VM.
+      #   kernel.panic_on_rcu_stall same false-positive risk as softlockup_panic.
+      #   kernel.panic_on_warn      a WARN is not fatal (the NVIDIA module warns).
+  - path: /etc/sysctl.d/95-kdk-exit-node.conf
+    content: |
+      # kdk-exit-01 only: the host forwards tailnet clients' internet traffic (Tailscale
+      # exit node, https://tailscale.com/docs/features/exit-nodes/configure). Install:
+      # /etc/sysctl.d/95-kdk-exit-node.conf (root:root 0644), then `sysctl --system`.
+      # Source of truth: hosts/kdk-exit-01/sysctl.d/ in BigH3ater/kdk-lab-dkr.
+      # Kept out of 90-kdk-hardening.conf on purpose (that file never sets forwarding).
+      net.ipv4.ip_forward = 1
+      net.ipv6.conf.all.forwarding = 1
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      // Turns the daily apt timers on (update lists + run unattended-upgrades).
+      // Debian's own default when the unattended-upgrades package is configured;
+      // shipped so a host where it was never enabled gets it too.
+      // Install: /etc/apt/apt.conf.d/20auto-upgrades (root:root 0644).
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  - path: /etc/apt/apt.conf.d/52kdk-unattended-upgrades
+    content: |
+      // kdk-lab unattended-upgrades policy for the Ubuntu LTS cloud host (kdk-exit-01,
+      // Oracle Cloud). Install: /etc/apt/apt.conf.d/52kdk-unattended-upgrades
+      // (root:root 0644). Source of truth: hosts/_common/apt/ in BigH3ater/kdk-lab-dkr.
+      //
+      // Why a drop-in: see 52kdk-unattended-upgrades (the Debian VM file). Ubuntu's
+      // stock 50unattended-upgrades lists its origins in Allowed-Origins (not
+      // Origins-Pattern), and the two lists are merged, so both are cleared here and
+      // this file is the complete list.
+      //
+      // Every Ubuntu pocket's Release file says "Codename: noble" (noble-security
+      // included), so the pockets are matched on archive (= the Suite field), not on
+      // codename. Tailscale's Release file has no Suite, only Codename, so it is
+      // matched on codename. Checked 2026-12-27 against archive.ubuntu.com,
+      // ports.ubuntu.com (arm64) and pkgs.tailscale.com/stable/ubuntu:
+      //   Origin: Ubuntu    Label: Ubuntu    Suite: <codename>-security / -updates
+      //   Origin: Tailscale Label: Tailscale Codename: <codename>
+      //
+      // Automatic reboot at 04:30 when a package asks for one (kernel, libc). A client
+      // using the exit node loses internet for the minute or two of the reboot.
+      #clear Unattended-Upgrade::Allowed-Origins;
+      #clear Unattended-Upgrade::Origins-Pattern;
+      Unattended-Upgrade::Origins-Pattern {
+              "origin=Ubuntu,archive=${distro_codename},label=Ubuntu";
+              "origin=Ubuntu,archive=${distro_codename}-security,label=Ubuntu";
+              "origin=Ubuntu,archive=${distro_codename}-updates,label=Ubuntu";
+              "origin=Tailscale,codename=${distro_codename},label=Tailscale";
+      };
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+  - path: /usr/local/sbin/kdk-oci-fw-tailscale
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # kdk-exit-01: let tailscaled's UDP port through Oracle's preloaded host firewall.
+      # Install: /usr/local/sbin/kdk-oci-fw-tailscale (root:root 0755). cloud-init runs
+      # it once, BEFORE Tailscale is installed; re-running it is a no-op.
+      # Source of truth: hosts/kdk-exit-01/sbin/ in BigH3ater/kdk-lab-dkr.
+      #
+      # Oracle's Ubuntu images load /etc/iptables/rules.v4 (and rules.v6) at boot with
+      # netfilter-persistent (Before=network-pre.target; tailscaled is After= it).
+      # rules.v4 ends INPUT and FORWARD with REJECT and carries the InstanceServices
+      # chain that keeps non-root users off the boot volume's iSCSI target
+      # (169.254.0.2:3260). Never flush or regenerate the file, never run
+      # `netfilter-persistent save` (it would write tailscaled's ts-* chains into it),
+      # never enable ufw (Oracle: the instance can fail to boot).
+      #
+      # The one change: ACCEPT udp/41641 right above the first INPUT REJECT. tailscaled
+      # also accepts its port in its own ts-input chain and inserts ts-input/ts-forward
+      # at the top of INPUT/FORWARD, ahead of Oracle's REJECTs; this line is the
+      # backstop for when its chains are missing. Loading a rules file replaces the
+      # whole filter table, tailscaled's chains included, so tailscaled is restarted
+      # after a load if it is running.
+      set -eu
+      PORT=41641
+      RULE="-A INPUT -p udp -m udp --dport $PORT -j ACCEPT"
+      loaded=0
+      for v in 4 6; do
+      	f=/etc/iptables/rules.v$v
+      	if [ "$v" = 4 ]; then restore=iptables-restore; else restore=ip6tables-restore; fi
+      	if [ ! -f "$f" ] || ! grep -q '^-A INPUT -j REJECT' "$f"; then
+      		echo "$f: missing or no INPUT REJECT line; left as is"
+      		continue
+      	fi
+      	if grep -qxF -- "$RULE" "$f"; then
+      		echo "$f: udp/$PORT already allowed"
+      		continue
+      	fi
+      	# Edit a copy and test it; the boot file only changes when the new one loads.
+      	tmp="$f.kdk-new"
+      	sed "0,/^-A INPUT -j REJECT/s//$RULE\n&/" "$f" > "$tmp"
+      	if ! "$restore" --test < "$tmp"; then
+      		rm -f "$tmp"
+      		echo "$f: edited copy failed iptables-restore --test; file unchanged" >&2
+      		exit 1
+      	fi
+      	[ -e "$f.kdk-orig" ] || cp -p "$f" "$f.kdk-orig"
+      	chmod --reference="$f" "$tmp"
+      	mv "$tmp" "$f"
+      	"$restore" < "$f"
+      	loaded=1
+      	echo "$f: udp/$PORT allowed and loaded (original kept as $f.kdk-orig)"
+      done
+      if [ "$loaded" = 1 ] && systemctl is-active --quiet tailscaled; then
+      	systemctl restart tailscaled
+      fi
+  - path: /etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf
+    content: |
+      # kdk-exit-01: tailscaled vs Oracle's iptables rules. Install:
+      # /etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf (root:root 0644),
+      # then `systemctl daemon-reload`. Source of truth: hosts/kdk-exit-01/systemd/ in
+      # BigH3ater/kdk-lab-dkr. Pairs with netfilter-persistent.service.d/kdk-tailscaled.conf.
+      #
+      # After=: start only once netfilter-persistent has loaded /etc/iptables/rules.v4,
+      # so tailscaled's ts-input/ts-forward jumps land on top of Oracle's REJECTs (also
+      # orders the restart that the netfilter-persistent drop-in queues). No cycle:
+      # netfilter-persistent is Before=network-pre.target, tailscaled already After= it.
+      # Deliberately NOT PartOf=: that also passes on a stop and never starts tailscaled
+      # again, and after hand step f tailscaled is the only way into this VM.
+      #
+      # StartLimitIntervalSec=0: never give up. Each reload of the rules restarts
+      # tailscaled, and the default limit (5 starts in 10 s) would leave it failed after
+      # a burst of reloads; a crash loop is slowed by RestartSec instead.
+      [Unit]
+      After=netfilter-persistent.service
+      StartLimitIntervalSec=0
+
+      [Service]
+      RestartSec=5
+  - path: /etc/systemd/system/netfilter-persistent.service.d/kdk-tailscaled.conf
+    content: |
+      # kdk-exit-01: re-run tailscaled after every load of Oracle's iptables rules.
+      # Install: /etc/systemd/system/netfilter-persistent.service.d/kdk-tailscaled.conf
+      # (root:root 0644), then `systemctl daemon-reload`. Source of truth:
+      # hosts/kdk-exit-01/systemd/ in BigH3ater/kdk-lab-dkr.
+      #
+      # `netfilter-persistent start` loads rules.v4 with iptables-restore, which replaces
+      # the whole filter table and drops tailscaled's ts-* chains; exit traffic then
+      # stops at Oracle's FORWARD REJECT. Its package runs `systemctl restart` on every
+      # upgrade (unattended-upgrades). After a successful load, restart tailscaled so its
+      # chains come back on top.
+      #   try-restart: only if tailscaled is running. At boot it is not yet (it is ordered
+      #     after this unit), so nothing extra happens; a tailscaled stopped on purpose
+      #     stays stopped.
+      #   --no-block: queue the job and return. A blocking call would deadlock, because
+      #     tailscaled is After= this unit, which is still starting.
+      #   "-": a failure here never fails netfilter-persistent.
+      # A rules file that fails netfilter-persistent's test load is not loaded at all, so
+      # the old table (with tailscaled's chains) stays. netfilter-persistent still reports
+      # success then, so tailscaled is restarted once anyway, which is harmless.
+      [Service]
+      ExecStartPost=-/usr/bin/systemctl try-restart --no-block tailscaled.service
+  # <<< kdk host baseline
+
+runcmd:
+  # sshd: Ubuntu starts ssh on demand (ssh.socket), so ssh.service may not be
+  # running yet; try-reload-or-restart is then a no-op and the first login reads
+  # the new drop-in. sshd -t needs /run/sshd.
+  - mkdir -p /run/sshd && sshd -t && systemctl try-reload-or-restart ssh
+  - sysctl --system >/dev/null
+  # Oracle's iptables rules: one UDP 41641 ACCEPT, nothing flushed. Must run
+  # before Tailscale is installed (see the script header).
+  - /usr/local/sbin/kdk-oci-fw-tailscale
+  # The two systemd drop-ins (tailscaled After= netfilter-persistent, and
+  # netfilter-persistent restarting tailscaled after each rules load) are already
+  # written; load them before the package starts tailscaled.
+  - systemctl daemon-reload
+  # Tailscale from its own apt repo, the same two files tailscale.com/install.sh
+  # writes. The signing key is pinned to the fingerprint of the key served by
+  # pkgs.tailscale.com on 2026-12-27 (same key for noble and resolute).
+  - |
+    ( set -e
+      . /etc/os-release
+      base="https://pkgs.tailscale.com/stable/ubuntu/$VERSION_CODENAME"
+      key=/usr/share/keyrings/tailscale-archive-keyring.gpg
+      curl -fsSL "$base.noarmor.gpg" -o "$key"
+      gh=$(mktemp -d)
+      keys=$(gpg --homedir "$gh" --show-keys --with-colons "$key")
+      # exactly one primary key, and it is the pinned one
+      [ "$(printf '%s\n' "$keys" | grep -c '^pub:')" = 1 ] \
+        && printf '%s\n' "$keys" | grep -A1 '^pub:' \
+          | grep -qx 'fpr:::::::::2596A99EAAB33821893C0A79458CA832957F5868:' \
+        || { rm -f "$key"; echo "tailscale keyring: not exactly the pinned primary key" >&2; exit 1; }
+      rm -rf "$gh"
+      curl -fsSL "$base.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list
+      apt-get -o DPkg::Lock::Timeout=600 update
+      DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y tailscale
+      systemctl enable --now tailscaled )
+  # READY only when Tailscale is installed AND the UDP 41641 rule is live.
+  - command -v tailscale >/dev/null && iptables -C INPUT -p udp -m udp --dport 41641 -j ACCEPT && touch /var/lib/cloud/kdk-exit-01-ready

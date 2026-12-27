@@ -71,5 +71,6 @@ the counts mode on the synced vault and pushes one line to Loki.
 - [Reference](reference/index.md): [compose hardening baseline](reference/compose-baseline.md), [Docker IPAM plan](reference/docker-ipam.md)
 - Hosts: [kdk-dkr-01](hosts/kdk-dkr-01.md) · [kdk-dkr-dmz-01](hosts/kdk-dkr-dmz-01.md) · [kdk-dkr-02](hosts/kdk-dkr-02.md) · [kdk-dkr-03](hosts/kdk-dkr-03.md) · [kdk-dkr-04](hosts/kdk-dkr-04.md) · [kdk-mon-01](hosts/kdk-mon-01.md) · [kdk-log-01](hosts/kdk-log-01.md)
 - Infrastructure hosts: [kdk-hyp-01](hosts/kdk-hyp-01.md) (Proxmox) · [kdk-nas-01](hosts/kdk-nas-01.md) (TrueNAS) · [kdk-dee-01](hosts/kdk-dee-01.md) (Windows DEE VM)
+- Cloud hosts: [kdk-exit-01](hosts/kdk-exit-01.md) (Oracle Cloud, Tailscale exit node; planned)
 - Services: see the [services index](services/index.md)
 - [Backlog & TODOs](backlog.md) (last reviewed 2026-12-06; the live task list is in the vault)
