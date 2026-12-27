@@ -209,9 +209,17 @@ write_files:
       		echo "$f: udp/$PORT already allowed"
       		continue
       	fi
+      	# Edit a copy and test it; the boot file only changes when the new one loads.
+      	tmp="$f.kdk-new"
+      	sed "0,/^-A INPUT -j REJECT/s//$RULE\n&/" "$f" > "$tmp"
+      	if ! "$restore" --test < "$tmp"; then
+      		rm -f "$tmp"
+      		echo "$f: edited copy failed iptables-restore --test; file unchanged" >&2
+      		exit 1
+      	fi
       	[ -e "$f.kdk-orig" ] || cp -p "$f" "$f.kdk-orig"
-      	sed -i "0,/^-A INPUT -j REJECT/s//$RULE\n&/" "$f"
-      	"$restore" --test < "$f"
+      	chmod --reference="$f" "$tmp"
+      	mv "$tmp" "$f"
       	"$restore" < "$f"
       	loaded=1
       	echo "$f: udp/$PORT allowed and loaded (original kept as $f.kdk-orig)"
@@ -231,7 +239,8 @@ runcmd:
   # before Tailscale is installed (see the script header).
   - /usr/local/sbin/kdk-oci-fw-tailscale
   # Tailscale from its own apt repo, the same two files tailscale.com/install.sh
-  # writes; the signing key is checked against its published fingerprint.
+  # writes. The signing key is pinned to the fingerprint of the key served by
+  # pkgs.tailscale.com on 2026-12-27 (same key for noble and resolute).
   - |
     ( set -e
       . /etc/os-release

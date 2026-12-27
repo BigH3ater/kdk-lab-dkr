@@ -30,7 +30,7 @@ A small Always Free VM in Oracle Cloud (OCI) that tailnet members can pick as th
 | Status | ⚪ Planned, not built. This page carries the hand steps |
 | Host | OCI Always Free compute, home region. `VM.Standard.A1.Flex` 1 OCPU / 2 GB (arm64). If Oracle says "out of host capacity", use `VM.Standard.E2.1.Micro` instead (amd64, 1 GB, capped at 50 Mbps to the internet) |
 | Network | VCN `10.240.0.0/24` (clear of the lab and Docker ranges), one public IPv4 address, IPv6 optional |
-| OS | Canonical Ubuntu LTS platform image (24.04 or 26.04, the full image, not Minimal). Oracle's free images include no Debian |
+| OS | Canonical Ubuntu 24.04 LTS platform image, the full image, not Minimal. 26.04 passes the same container tests but is untested on OCI (its preloaded firewall is unknown). Oracle's free images include no Debian |
 | Managed by | `cloud-init/kdk-exit-01-user-data.yaml` at build; afterwards unattended-upgrades only. No Docker, Komodo or lab agents |
 | Runs | `tailscaled` (native package from pkgs.tailscale.com) |
 | Blast radius | Clients using it as their exit node lose internet until they pick another exit or none. Nothing in the lab depends on it |
@@ -66,7 +66,7 @@ The owner does these in order. The coordinating session may do b, c and d throug
 
 ### b. Tailscale policy (admin console → Access controls)
 
-As of 2026-12-27 the live policy has no `*`, `autogroup:tagged` or other broad `src` that would include a tagged device. Before you edit, check again that no grant, `acls` or `ssh` entry has a `src` of `*`, `autogroup:tagged`, a CIDR covering `100.64.0.0/10`, or a group containing tags. The exit node's tag must never reach the lab.
+As of 2026-12-27 the live policy has no `*`, `autogroup:tagged` or other broad `src` that would include a tagged device. Before you edit, check again that no grant, `acls` or `ssh` entry has a `src` of `*`, `autogroup:tagged`, `tag:exit-node`, or a CIDR covering `100.64.0.0/10`. The exit node's tag must never reach the lab.
 
 Merge these into the existing sections. Do not replace the sections.
 
@@ -97,7 +97,9 @@ Merge these into the existing sections. Do not replace the sections.
 },
 ```
 
-Our policy is custom, so a client cannot choose an exit node without the `autogroup:internet` grant. The policy docs list `autogroup:admin` (role Admin) and `autogroup:owner` as separate autogroups. If your account has the Owner role and step f's tailnet SSH is refused, add `"autogroup:owner"` to the SSH grant's `src` and to the tag owners. Step f keeps public SSH open until tailnet SSH works.
+Our policy is custom, so a client cannot choose an exit node without the `autogroup:internet` grant.
+
+**Check your role first** (admin console → Users). The policy docs list `autogroup:admin` (role Admin) and `autogroup:owner` (the tailnet Owner) as separate autogroups and do not say that one includes the other. If the account you will log in with in step e has the Owner role, add `"autogroup:owner"` next to `"autogroup:admin"` in both the tag owners and the SSH grant. Otherwise step e fails (`--advertise-tags` refused) and step f's tailnet SSH is denied.
 
 ### c. Tailscale DNS (admin console → DNS)
 
@@ -114,7 +116,7 @@ Nameservers → the global nameserver `100.66.29.117` → ⋯ → **Use with exi
    - Keep the default ICMP rules and the egress allow-all.
 5. **Instance:** Compute → Instances → Create.
    - Name `kdk-exit-01`.
-   - Image: Canonical Ubuntu LTS, the aarch64 build for A1 and the plain build for E2.1.Micro.
+   - Image: Canonical Ubuntu 24.04 (not Minimal), the aarch64 build for A1 and the plain build for E2.1.Micro.
    - Shape: A1.Flex 1 OCPU / 2 GB, or E2.1.Micro as the fallback.
    - Subnet: the one above. Assign a public IPv4 address, and an IPv6 address if the subnet has a prefix.
    - SSH keys: choose **No SSH keys**. The key comes from the user-data.
@@ -146,9 +148,9 @@ tailscale debug prefs | grep -A3 '"AdvertiseRoutes"'    # 0.0.0.0/0 and ::/0
 
 ### f. Close public SSH
 
-1. From the laptop on the tailnet, in a **second terminal**: `ssh kdkadmin@kdk-exit-01 true` succeeds. Keep the public session open until step 3 is checked.
-2. OCI console → the security list → delete the ingress TCP 22 rule.
-3. Restrict the key to the tailnet. Do not put the `from=` in cloud-init, or it would block the first login over the public IP. Open the file in VS Code and prefix the key line with `from="100.64.0.0/10" `:
+1. From the laptop on the tailnet, in a **second terminal**: `ssh kdkadmin@kdk-exit-01 true` succeeds.
+2. OCI console → the security list → delete the ingress TCP 22 rule. The public session may drop now; that is expected.
+3. Restrict the key to the tailnet. Keep the **tailnet** VS Code window below open until a login from a new terminal succeeds, because there is no console to fall back on. Do not put the `from=` in cloud-init, or it would block the first login over the public IP. Open the file in VS Code and prefix the key line with `from="100.64.0.0/10" `:
 
    ```sh
    code --remote ssh-remote+kdkadmin@kdk-exit-01 /home/kdkadmin/.ssh/authorized_keys
@@ -246,12 +248,12 @@ tailscaled (iptables mode, the default) inserts `-j ts-input` and `-j ts-forward
 | `/etc/apt/apt.conf.d/20auto-upgrades`, `52kdk-unattended-upgrades` | daily apt + origin list (`hosts/_common/apt/…-ubuntu`) |
 | `/usr/local/sbin/kdk-oci-fw-tailscale` | the one-rule firewall edit (`hosts/kdk-exit-01/sbin/`) |
 | `/etc/iptables/rules.v4` (+ `.kdk-orig`) | Oracle's rules + the UDP 41641 line |
-| `/etc/apt/sources.list.d/tailscale.list`, `/usr/share/keyrings/tailscale-archive-keyring.gpg` | Tailscale repo (key fingerprint `2596A99EAAB33821893C0A79458CA832957F5868`, checked at build) |
+| `/etc/apt/sources.list.d/tailscale.list`, `/usr/share/keyrings/tailscale-archive-keyring.gpg` | Tailscale repo; the key must match fingerprint `2596A99EAAB33821893C0A79458CA832957F5868` (pinned from the key pkgs.tailscale.com served on 2026-12-27) |
 | `/var/lib/tailscale/tailscaled.state` | node identity; lost on rebuild (re-join in step e) |
 
 ## Secret Rotation
 
-The VM holds no secret of ours: no auth key (interactive join) and nothing in user-data. The Oracle console login lives in 1Password `kdk-ops/oracle-cloud`; rotate it in the Oracle console, then `env -u OP_SERVICE_ACCOUNT_TOKEN op item edit oracle-cloud --vault kdk-ops --generate-password='letters,digits,symbols,32'` in the same step. The kdkadmin key is the lab-wide one (`hosts/_common/authorized_keys.README.md`).
+The VM holds no secret of ours: no auth key (interactive join) and nothing in user-data. The Oracle console login lives in 1Password `kdk-ops/oracle-cloud`. To rotate it, generate the new password in 1Password first (`env -u OP_SERVICE_ACCOUNT_TOKEN op item edit oracle-cloud --vault kdk-ops --generate-password='letters,digits,symbols,32'`; the old value stays in the item's history), then set that value in the Oracle console's change-password form in the same sitting. The kdkadmin key is the lab-wide one (`hosts/_common/authorized_keys.README.md`).
 
 ## Out-of-band changes
 
