@@ -1,0 +1,45 @@
+#!/bin/sh
+# kdk-exit-01: let tailscaled's UDP port through Oracle's preloaded host firewall.
+# Install: /usr/local/sbin/kdk-oci-fw-tailscale (root:root 0755). cloud-init runs
+# it once, BEFORE Tailscale is installed; re-running it is a no-op.
+# Source of truth: hosts/kdk-exit-01/sbin/ in BigH3ater/kdk-lab-dkr.
+#
+# Oracle's Ubuntu images load /etc/iptables/rules.v4 (and rules.v6) at boot with
+# netfilter-persistent (Before=network-pre.target; tailscaled is After= it).
+# rules.v4 ends INPUT and FORWARD with REJECT and carries the InstanceServices
+# chain that keeps non-root users off the boot volume's iSCSI target
+# (169.254.0.2:3260). Never flush or regenerate the file, never run
+# `netfilter-persistent save` (it would write tailscaled's ts-* chains into it),
+# never enable ufw (Oracle: the instance can fail to boot).
+#
+# The one change: ACCEPT udp/41641 right above the first INPUT REJECT. tailscaled
+# also accepts its port in its own ts-input chain and inserts ts-input/ts-forward
+# at the top of INPUT/FORWARD, ahead of Oracle's REJECTs; this line is the
+# backstop for when its chains are missing. Loading a rules file replaces the
+# whole filter table, tailscaled's chains included, so tailscaled is restarted
+# after a load if it is running.
+set -eu
+PORT=41641
+RULE="-A INPUT -p udp -m udp --dport $PORT -j ACCEPT"
+loaded=0
+for v in 4 6; do
+	f=/etc/iptables/rules.v$v
+	if [ "$v" = 4 ]; then restore=iptables-restore; else restore=ip6tables-restore; fi
+	if [ ! -f "$f" ] || ! grep -q '^-A INPUT -j REJECT' "$f"; then
+		echo "$f: missing or no INPUT REJECT line; left as is"
+		continue
+	fi
+	if grep -qxF -- "$RULE" "$f"; then
+		echo "$f: udp/$PORT already allowed"
+		continue
+	fi
+	[ -e "$f.kdk-orig" ] || cp -p "$f" "$f.kdk-orig"
+	sed -i "0,/^-A INPUT -j REJECT/s//$RULE\n&/" "$f"
+	"$restore" --test < "$f"
+	"$restore" < "$f"
+	loaded=1
+	echo "$f: udp/$PORT allowed and loaded (original kept as $f.kdk-orig)"
+done
+if [ "$loaded" = 1 ] && systemctl is-active --quiet tailscaled; then
+	systemctl restart tailscaled
+fi

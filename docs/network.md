@@ -89,6 +89,14 @@ That route is load-bearing — if it disappears, remote access dies while the ro
 dynamic-DNS name and the Satisfactory CNAME below, only the Cloudflare tunnel hostname (`sso.kmkdp.com`) has a public DNS record (`jellyfin.kmkdp.com` was taken off the tunnel 2026-10-31; remote Jellyfin is Tailscale-only); `satisfactory.kmkdp.com` (2026-12-16) is a DNS-only CNAME to the home's dynamic-DNS name (kept current by UniFi's Cloudflare DDNS) for the game's WAN port forward, not the tunnel;
 every other `*.kmkdp.com` name resolves only through lab DNS, i.e. only on the LAN or the tailnet.
 
+**Exit node (planned):** [kdk-exit-01](hosts/kdk-exit-01.md), an Oracle Cloud Always Free VM
+tagged `tag:exit-node`, lets members send internet traffic out of a non-home IP (grant
+`autogroup:member` → `autogroup:internet`). It accepts no subnet routes and the tag is never a
+grant source (a policy `tests` entry denies it the lab), so it cannot reach the lab. Lab and DMZ
+traffic keeps going through `kdk-subnet-router` (more specific routes). The global nameserver
+`100.66.29.117` needs **Use with exit node** on, or clients on the exit node lose ad-blocking and
+internal names.
+
 ### Public path (Cloudflare tunnel, since 2026-10-28)
 
 ```
@@ -116,6 +124,8 @@ vault note *Cloudflare edge rules (2026-10)* (10.Homelab/Security), not in this 
 | Everything via DERP ("direct connection not established") | Lab side has no inbound UDP; hotel/CGNAT on the client side | Fine functionally; throughput measured 2026-10-26 at ~21 Mbit/s from a 28 Mbit/s hotel link. A UDP 41641 forward to dkr-01 on the UniFi gateway would allow direct paths |
 | A new subnet is advertised but tailnet clients cannot reach it | ACL: the route needs an `autoApprovers.routes` entry for `tag:subnet-router` AND a `grants` dst for `autogroup:member` | Tailscale console → Access controls (API writes are guarded for the ops token) |
 | `tailscale-dns` exited after a dkr-01 reboot | Docker started it before tailscale0 existed; a failed start is not retried | fixed 2026-10-26: host network + `bind 100.66.29.117` + `restart: always`; check `docker ps -a \| grep tailscale-dns` |
+| Exit node on: `*.kmkdp.com` names fail and ads are not blocked, the internet works | **Use with exit node** is off on nameserver `100.66.29.117`, so DNS goes to the exit node's resolver | Tailscale console → DNS → that nameserver → Use with exit node; see [kdk-exit-01](hosts/kdk-exit-01.md) |
+| Exit node selected, no internet at all | kdk-exit-01 down, rebooting (04:30 auto reboot) or reclaimed by Oracle | deselect the exit node; check the OCI console; rebuild per the host page |
 | Hotel/captive Wi-Fi: `dig @1.1.1.1` times out | Network blocks outbound port 53 | Tailnet DNS (100.100.100.100 → router forwarder) still works; use DoH for public lookups |
 
 ## Owner checklist: UniFi and TrueNAS (security plan A1.7)

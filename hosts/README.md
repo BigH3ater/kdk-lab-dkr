@@ -2,7 +2,7 @@
 
 Komodo deploys compose stacks, not host files. Everything here is the source of truth
 for what sits on each host outside Docker; it changes nothing until someone copies it
-onto the host. The two VM cloud-init files carry the same files so a rebuild gets them
+onto the host. The VM cloud-init files carry the same files so a rebuild gets them
 (`scripts/check-host-files-sync.py` fails if the copies drift).
 
 | Path | Installs to | Hosts |
@@ -14,6 +14,9 @@ onto the host. The two VM cloud-init files carry the same files so a rebuild get
 | `_common/apt/20auto-upgrades` | `/etc/apt/apt.conf.d/` | all five |
 | `_common/apt/52kdk-unattended-upgrades` | `/etc/apt/apt.conf.d/52kdk-unattended-upgrades` | dkr-01, dmz-01 |
 | `_common/apt/52kdk-unattended-upgrades-pi` | `/etc/apt/apt.conf.d/52kdk-unattended-upgrades` | mon-01, dkr-02, dkr-03 |
+| `_common/apt/52kdk-unattended-upgrades-ubuntu` | `/etc/apt/apt.conf.d/52kdk-unattended-upgrades` | kdk-exit-01 (Ubuntu; auto reboot 04:30) |
+| `kdk-exit-01/sysctl.d/95-kdk-exit-node.conf` | `/etc/sysctl.d/` | kdk-exit-01 (IPv4 + IPv6 forwarding) |
+| `kdk-exit-01/sbin/kdk-oci-fw-tailscale` | `/usr/local/sbin/` (0755) | kdk-exit-01 (one UDP 41641 accept in Oracle's `rules.v4`) |
 | `_common/authorized_keys.README.md` | (procedure: `from=` on the kdkadmin key) | all five |
 | `<host>/nftables.d/kdk-storage.nft` | `/etc/nftables.d/kdk-storage.nft` | dkr-01, dmz-01 |
 | `_common/systemd/kdk-storage-fence.service` | `/etc/systemd/system/` | dkr-01, dmz-01 |
@@ -26,6 +29,10 @@ onto the host. The two VM cloud-init files carry the same files so a rebuild get
 | `kdk-dkr-03/kdk-ups-l2.nmconnection` | NetworkManager (see `docs/hosts/kdk-dkr-03.md`) | dkr-03 |
 | `kdk-hyp-01/kdk-template-backup.sh` | `/usr/local/sbin/kdk-template-backup.sh` (0755) | hyp-01 (PVE host, not a Docker host) |
 | `kdk-hyp-01/kdk-template-backup.cron` | `/etc/cron.d/kdk-template-backup` | hyp-01 |
+
+kdk-exit-01 (Oracle Cloud, `docs/hosts/kdk-exit-01.md`) gets only the sshd, sysctl 90/92 and
+apt baseline plus its own rows above, all through `cloud-init/kdk-exit-01-user-data.yaml`; the
+steps below (Docker, Periphery, storage fence) do not apply to it.
 
 All files are `root:root 0644` unless noted. References: `docs/reference/docker-daemon.md`
 (daemon.json), `docs/runbooks/host-firewall.md` (storage fence + DOCKER-USER).

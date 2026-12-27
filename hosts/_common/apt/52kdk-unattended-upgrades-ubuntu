@@ -1,0 +1,31 @@
+// kdk-lab unattended-upgrades policy for the Ubuntu LTS cloud host (kdk-exit-01,
+// Oracle Cloud). Install: /etc/apt/apt.conf.d/52kdk-unattended-upgrades
+// (root:root 0644). Source of truth: hosts/_common/apt/ in BigH3ater/kdk-lab-dkr.
+//
+// Why a drop-in: see 52kdk-unattended-upgrades (the Debian VM file). Ubuntu's
+// stock 50unattended-upgrades lists its origins in Allowed-Origins (not
+// Origins-Pattern), and the two lists are merged, so both are cleared here and
+// this file is the complete list.
+//
+// Every Ubuntu pocket's Release file says "Codename: noble" (noble-security
+// included), so the pockets are matched on archive (= the Suite field), not on
+// codename. Tailscale's Release file has no Suite, only Codename, so it is
+// matched on codename. Checked 2026-12-27 against archive.ubuntu.com,
+// ports.ubuntu.com (arm64) and pkgs.tailscale.com/stable/ubuntu:
+//   Origin: Ubuntu    Label: Ubuntu    Suite: <codename>-security / -updates
+//   Origin: Tailscale Label: Tailscale Codename: <codename>
+//
+// Automatic reboot at 04:30 when a package asks for one (kernel, libc). A client
+// using the exit node loses internet for the minute or two of the reboot.
+#clear Unattended-Upgrade::Allowed-Origins;
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Ubuntu,archive=${distro_codename},label=Ubuntu";
+        "origin=Ubuntu,archive=${distro_codename}-security,label=Ubuntu";
+        "origin=Ubuntu,archive=${distro_codename}-updates,label=Ubuntu";
+        "origin=Tailscale,codename=${distro_codename},label=Tailscale";
+};
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";
