@@ -82,6 +82,7 @@ EXIT01 = [
     ("/etc/apt/apt.conf.d/52kdk-unattended-upgrades", "hosts/_common/apt/52kdk-unattended-upgrades-ubuntu", None),
     ("/usr/local/sbin/kdk-oci-fw-tailscale", "hosts/kdk-exit-01/sbin/kdk-oci-fw-tailscale", "0755"),
     ("/etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf", "hosts/kdk-exit-01/systemd/tailscaled.service.d/kdk-netfilter.conf", None),
+    ("/etc/systemd/system/netfilter-persistent.service.d/kdk-tailscaled.conf", "hosts/kdk-exit-01/systemd/netfilter-persistent.service.d/kdk-tailscaled.conf", None),
 ]
 
 

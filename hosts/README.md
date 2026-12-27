@@ -17,7 +17,8 @@ onto the host. The VM cloud-init files carry the same files so a rebuild gets th
 | `_common/apt/52kdk-unattended-upgrades-ubuntu` | `/etc/apt/apt.conf.d/52kdk-unattended-upgrades` | kdk-exit-01 (Ubuntu; auto reboot 04:30) |
 | `kdk-exit-01/sysctl.d/95-kdk-exit-node.conf` | `/etc/sysctl.d/` | kdk-exit-01 (IPv4 + IPv6 forwarding) |
 | `kdk-exit-01/sbin/kdk-oci-fw-tailscale` | `/usr/local/sbin/` (0755) | kdk-exit-01 (one UDP 41641 accept in Oracle's `rules.v4`) |
-| `kdk-exit-01/systemd/tailscaled.service.d/kdk-netfilter.conf` | `/etc/systemd/system/tailscaled.service.d/` | kdk-exit-01 (restart tailscaled whenever `netfilter-persistent` reloads the rules) |
+| `kdk-exit-01/systemd/tailscaled.service.d/kdk-netfilter.conf` | `/etc/systemd/system/tailscaled.service.d/` | kdk-exit-01 (tailscaled after `netfilter-persistent`, no start limit) |
+| `kdk-exit-01/systemd/netfilter-persistent.service.d/kdk-tailscaled.conf` | `/etc/systemd/system/netfilter-persistent.service.d/` | kdk-exit-01 (restart tailscaled after each rules load) |
 | `_common/authorized_keys.README.md` | (procedure: `from=` on the kdkadmin key) | every lab host; exit-01 uses only `from="100.64.0.0/10"` (`docs/hosts/kdk-exit-01.md`) |
 | `<host>/nftables.d/kdk-storage.nft` | `/etc/nftables.d/kdk-storage.nft` | dkr-01, dmz-01 |
 | `_common/systemd/kdk-storage-fence.service` | `/etc/systemd/system/` | dkr-01, dmz-01 |

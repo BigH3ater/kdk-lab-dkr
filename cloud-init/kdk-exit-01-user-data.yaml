@@ -229,23 +229,49 @@ write_files:
       fi
   - path: /etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf
     content: |
-      # kdk-exit-01: restart tailscaled whenever Oracle's iptables rules are re-loaded.
-      # Install: /etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf (root:root
-      # 0644), then `systemctl daemon-reload`. Source of truth:
-      # hosts/kdk-exit-01/systemd/ in BigH3ater/kdk-lab-dkr.
+      # kdk-exit-01: tailscaled vs Oracle's iptables rules. Install:
+      # /etc/systemd/system/tailscaled.service.d/kdk-netfilter.conf (root:root 0644),
+      # then `systemctl daemon-reload`. Source of truth: hosts/kdk-exit-01/systemd/ in
+      # BigH3ater/kdk-lab-dkr. Pairs with netfilter-persistent.service.d/kdk-tailscaled.conf.
       #
-      # netfilter-persistent loads /etc/iptables/rules.v4 with iptables-restore, which
-      # replaces the whole filter table: tailscaled's ts-input/ts-forward chains and
-      # their jumps go with it, and exit traffic stops (Oracle's FORWARD REJECT wins)
-      # until tailscaled restarts. That happens on every `systemctl restart
-      # netfilter-persistent`, including the one its package runs on upgrade
-      # (unattended-upgrades). PartOf= carries that restart (and a stop) over to
-      # tailscaled; After= makes tailscaled start only once the rules are loaded, so
-      # its chains land on top of the fresh table. No cycle: netfilter-persistent is
-      # Before=network-pre.target and tailscaled is already After= it.
+      # After=: start only once netfilter-persistent has loaded /etc/iptables/rules.v4,
+      # so tailscaled's ts-input/ts-forward jumps land on top of Oracle's REJECTs (also
+      # orders the restart that the netfilter-persistent drop-in queues). No cycle:
+      # netfilter-persistent is Before=network-pre.target, tailscaled already After= it.
+      # Deliberately NOT PartOf=: that also passes on a stop and never starts tailscaled
+      # again, and after hand step f tailscaled is the only way into this VM.
+      #
+      # StartLimitIntervalSec=0: never give up. Each reload of the rules restarts
+      # tailscaled, and the default limit (5 starts in 10 s) would leave it failed after
+      # a burst of reloads; a crash loop is slowed by RestartSec instead.
       [Unit]
       After=netfilter-persistent.service
-      PartOf=netfilter-persistent.service
+      StartLimitIntervalSec=0
+
+      [Service]
+      RestartSec=5
+  - path: /etc/systemd/system/netfilter-persistent.service.d/kdk-tailscaled.conf
+    content: |
+      # kdk-exit-01: re-run tailscaled after every load of Oracle's iptables rules.
+      # Install: /etc/systemd/system/netfilter-persistent.service.d/kdk-tailscaled.conf
+      # (root:root 0644), then `systemctl daemon-reload`. Source of truth:
+      # hosts/kdk-exit-01/systemd/ in BigH3ater/kdk-lab-dkr.
+      #
+      # `netfilter-persistent start` loads rules.v4 with iptables-restore, which replaces
+      # the whole filter table and drops tailscaled's ts-* chains; exit traffic then
+      # stops at Oracle's FORWARD REJECT. Its package runs `systemctl restart` on every
+      # upgrade (unattended-upgrades). After a successful load, restart tailscaled so its
+      # chains come back on top.
+      #   try-restart: only if tailscaled is running. At boot it is not yet (it is ordered
+      #     after this unit), so nothing extra happens; a tailscaled stopped on purpose
+      #     stays stopped.
+      #   --no-block: queue the job and return. A blocking call would deadlock, because
+      #     tailscaled is After= this unit, which is still starting.
+      #   "-": a failure here never fails netfilter-persistent.
+      # A failed load runs no ExecStartPost; iptables-restore is atomic, so the old table
+      # (with tailscaled's chains) stays in place.
+      [Service]
+      ExecStartPost=-/usr/bin/systemctl try-restart --no-block tailscaled.service
   # <<< kdk host baseline
 
 runcmd:
@@ -257,8 +283,9 @@ runcmd:
   # Oracle's iptables rules: one UDP 41641 ACCEPT, nothing flushed. Must run
   # before Tailscale is installed (see the script header).
   - /usr/local/sbin/kdk-oci-fw-tailscale
-  # tailscaled.service.d/kdk-netfilter.conf is already written; load it before
-  # the package starts tailscaled.
+  # The two systemd drop-ins (tailscaled After= netfilter-persistent, and
+  # netfilter-persistent restarting tailscaled after each rules load) are already
+  # written; load them before the package starts tailscaled.
   - systemctl daemon-reload
   # Tailscale from its own apt repo, the same two files tailscale.com/install.sh
   # writes. The signing key is pinned to the fingerprint of the key served by
