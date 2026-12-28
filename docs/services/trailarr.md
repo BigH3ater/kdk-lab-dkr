@@ -27,7 +27,7 @@ ForwardAuth** — and Trailarr keeps its own web login as well.
 | URL | https://trailarr.kmkdp.com (internal Traefik + Authelia; own login too) |
 | Host | [[kdk-dkr-01]] |
 | Stack | `stacks/trailarr` |
-| Image | `nandyalu/trailarr:0.14.5` (digest-pinned) |
+| Image | `nandyalu/trailarr:0.15.1` (digest-pinned) |
 | Policy | **new titles only** — connections added `monitor=none`, synced, then switched to `new`, so only newly added movies/shows get trailers (Trailarr's large-library advice) |
 | Paths | the same single `/mnt/media:/data/media` mount as Radarr/Sonarr, so their paths resolve unchanged (no Trailarr path mappings); config at `/opt/kdk-lab/trailarr:/config` |
 | Deploy | Komodo stack `trailarr` (`deploy = true`), webhook + 15-min poll |
