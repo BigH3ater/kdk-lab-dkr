@@ -37,6 +37,7 @@
     ["Request TV/Movies", "https://seerr.kmkdp.com/"],
     ["Request Books",     "https://libreseerr.kmkdp.com/"],
     ["Search",            "https://search.kmkdp.com/"],
+    ["Satisfactory",      "https://home.kmkdp.com/guides/satisfactory/"],
     ["Guides",            "https://home.kmkdp.com/guides/"]
   ];
   var HOME = "https://home.kmkdp.com/meal/home";

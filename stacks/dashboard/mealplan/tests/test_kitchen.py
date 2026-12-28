@@ -328,9 +328,11 @@ def test_household_page(home):
     html = home.get("/home").get_data(as_text=True)
     assert "<iframe" not in html and "manifest.webmanifest" not in html
     for name in ("Recipes", "Groceries", "Tasks", "Watch", "Listen &amp; read", "Photos",
-                 "Request TV", "Request books", "Workouts", "Budget", "Home control", "Search", "Guides"):
+                 "Request TV", "Request books", "Workouts", "Budget", "Home control", "Search",
+                 "Satisfactory", "Guides"):
         assert f">{name}</a>" in html
     assert "href='/meal/groceries'" in html and "href='https://wger.kmkdp.com/'" in html
+    assert "href='/guides/satisfactory/'>Satisfactory</a>" in html  # relative = same tab
     # due/late first (with project), then everything behind the fold
     due = html.split("class='hh-due'")[1].split("class='hh-link'")[0]
     assert due.index("Clean fridge") < due.index("Clean stove top") and "Dog baths" not in due
