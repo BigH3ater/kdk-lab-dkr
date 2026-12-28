@@ -23,7 +23,7 @@ Unmetered secrets path for every stack's `op inject` pre-deploy; reads the `kdk-
 | Purpose | Local Connect API so stacks render `.env` from `op://` refs without metered SA calls |
 | Status | 🟢 Live — `/heartbeat` returns `.` |
 | Host | [[kdk-dkr-01]], bound `10.1.20.20:8080` (bearer token only) |
-| Images | `1password/connect-api:1.8.4`, `1password/connect-sync:1.8.4` |
+| Images | `1password/connect-api:1.8.5`, `1password/connect-sync:1.8.5` |
 | Deploy | Komodo stack `op-connect` (git-linked) |
 | Storage | credentials file + a `data` volume (encrypted vault replica) |
 | Blast radius | Secret-rendering stacks can't deploy; running containers unaffected |
