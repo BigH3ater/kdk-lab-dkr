@@ -24,7 +24,7 @@ dashboards). They live here, not on mon-01, to keep the alerting Pi lean.
 | Purpose | UniFi, AdGuard and SNMP metrics for the Grafana "Network" dashboards |
 | Host | [[kdk-dkr-01]] (metrics ports bound to `10.1.20.20`, VLAN 20 only) |
 | Stack | `stacks/net-exporters` (`unpoller` + `adguard-exporter` + `snmp-exporter`) |
-| Images | `ghcr.io/unpoller/unpoller:v5.10.2`, `ghcr.io/henrywhitaker3/adguard-exporter:v1.2.3`, `prom/snmp-exporter:v0.31.0` (digest-pinned) |
+| Images | `ghcr.io/unpoller/unpoller:v5.14.2`, `ghcr.io/henrywhitaker3/adguard-exporter:v1.2.3`, `prom/snmp-exporter:v0.31.0` (digest-pinned) |
 | Scraped by | Prometheus on [[kdk-mon-01]] (jobs `unpoller`/`adguard`/`snmp`) |
 | Deploy | Komodo stack `net-exporters` (`deploy = true`), `pre_deploy` `op inject`, webhook |
 | Blast radius | Network dashboards go stale, and the UniFi alerts (`stacks/monitoring/prometheus/rules/network.yml`) go blind. unpoller serves `/metrics` from a cache: when it cannot poll the controller it keeps answering with the last snapshot (`up` stays 1, so `NetExporterDown` stays quiet) and `unpoller_prometheus_cache_age_seconds` climbs (`UnifiExporterStale`, > 600 s or -1); only an unreachable unpoller trips `NetExporterDown` |
