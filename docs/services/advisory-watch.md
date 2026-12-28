@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [github-advisory-ro]
-updated: 2026-12-12
+updated: 2026-12-27
 tags: [homelab/stack, tier/infra, status/live, security]
 ---
 

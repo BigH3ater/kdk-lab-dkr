@@ -6,13 +6,13 @@ tier: dmz
 status: live
 storage: yes
 secrets: [jellyfin-oidc]
-updated: 2026-11-23
+updated: 2026-12-27
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
 # Jellyfin
 
-Media server on the DMZ node with Intel Arc A380 QSV transcode; **public again since 2026-11-07** through the Cloudflare tunnel (off it 2026-10-31 → 2026-11-07 during the Komodo-leak rotation), with its own login (LDAP plugin, plus Authelia SSO on the web UI via the SSO Authentication plugin), no ForwardAuth.
+Media server on the DMZ node with Intel Arc A380 QSV transcode; **public again since 2026-11-07** through the Cloudflare tunnel (off it 2026-10-31 → 2026-11-07 during the Komodo-leak rotation), with its own login (LDAP plugin, plus Authelia SSO on the web UI via the SSO Authentication plugin). No Authelia ForwardAuth; the only ForwardAuth is the [stream gate](#stream-gate), which asks Jellyfin itself whether a media request carries a valid token.
 
 **Related:** [[kdk-dkr-dmz-01]] · [[dmz-proxy]] · [[media]] · [[seerr]] · [[identity]] · [[jellyfin-sso]]
 
@@ -24,8 +24,8 @@ Media server on the DMZ node with Intel Arc A380 QSV transcode; **public again s
 | Status | 🟢 Live — login + playback work; plugins Active |
 | Host | [[kdk-dkr-dmz-01]], `/dev/dri` mapped (i915) |
 | Endpoint | `https://jellyfin.kmkdp.com` (public via the Cloudflare tunnel since 2026-11-07; LAN and Tailscale resolve straight to the DMZ Traefik) |
-| Edge | Published 2026-11-07: tunnel public hostname `jellyfin.kmkdp.com` → `https://traefik:8443`, Origin Server Name `jellyfin.kmkdp.com`. The five-rule WAF (admin-API block, anonymous-stream block, OIDC skip, bots, non-US) plus the credential-path rate limit gate it; `scripts/edge-probe.sh` passed 63/0 after publishing (admin paths 403 at the edge, client paths 200). Readiness review: vault note `jellyfin-public-readiness-2026-11-07` (10.Homelab/Security). Rollback = delete the public hostname (edge answers 530 again) |
-| Image | `ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls58` — 12.x line, pinned; server and plugins move together |
+| Edge | Published 2026-11-07: tunnel public hostname `jellyfin.kmkdp.com` → `https://traefik:8443`, Origin Server Name `jellyfin.kmkdp.com`. The five-rule WAF (admin-API block, anonymous-stream block, OIDC skip, bots, non-US) plus the credential-path rate limit gate it; `scripts/edge-probe.sh` passed 63/0 after publishing (admin paths 403 at the edge, client paths 200). Readiness review: vault note `jellyfin-public-readiness-2026-11-07` (10.Homelab/Security). Rollback = delete the public hostname (edge answers 530 again). The edge rule only checks that a credential is *present*; the origin [stream gate](#stream-gate) checks that it is *valid*, on both entrypoints |
+| Image | `ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls58` — 12.x line, pinned; server and plugins move together. Stream gate shim: `nginxinc/nginx-unprivileged:1.31.7-alpine` |
 | Hardening | compose baseline: `cap_drop: [ALL]` + `cap_add` CHOWN/SETUID/SETGID/DAC_OVERRIDE/FOWNER/KILL (s6 init), `no-new-privileges`, `mem_limit 10g` (includes the 6G transcode tmpfs), `pids_limit 2048`, `/health` healthcheck; exceptions `devices` (/dev/dri) and skip `read_only` (s6) |
 | Deploy | Komodo stack `jellyfin` (git-linked) |
 | Storage | `/opt/kdk-lab/jellyfin/config` on local disk (DB, cache, plugins; byte-for-byte from k3s); images/metadata on NFS `/mnt/appdata/jellyfin/metadata` → `/config/data/metadata`; library RO from `/mnt/media` (`tv`, `movies`, and since 2026-11-14 `exercise-days` → `/data/media/exercise-days`; the download folder `exercise` is not mounted) |
@@ -51,6 +51,10 @@ In the dashboard, an active transcode shows `(hw)`, watched state is present, al
 | SSO: Authelia `invalid_request` / redirect URI mismatch | provider name in the plugin is not `authelia`, or Jellyfin built an `http://` redirect | plugin Scheme Override = `https`; redirect must be exactly `https://jellyfin.kmkdp.com/sso/OID/redirect/authelia` |
 | SSO: "Error preparing login" / discovery error | Jellyfin cannot fetch `https://sso.kmkdp.com/.well-known/openid-configuration` (the DMZ resolves via public DNS, so this goes out through Cloudflare) or PAR not disabled | `docker exec jellyfin curl -s -o /dev/null -w '%{http_code}\n' https://sso.kmkdp.com/.well-known/openid-configuration` → 200; **Disable Pushed Authorization** ticked |
 | SSO: `invalid_client` in the Authelia log | plugin secret ≠ the digest in `jellyfin_client_secret`, or the file is missing/unreadable | re-run the hash step in [[jellyfin-sso]]; `sudo stat -c '%a %U' …/jellyfin_client_secret` → `400 8091` |
+| Playback fails with 401 (all clients, or one) | stream gate refused the token: no `Authorization: MediaBrowser … Token=` header and no `?ApiKey=`/`?api_key=`, a revoked token, or a client that sends no credential on stream URLs (some third-party players, "open in external player") | `sudo docker logs --since 10m jellyfin-stream-auth \| grep '"deny"'` → `cred` (`none`/`query`/`header`), `ua`, `path`, `cf_ip` |
+| Playback fails with 403 for one user, other users fine | Jellyfin refused that user on `/System/Endpoint`: the user has *Allow remote connections* off and the request came from outside the LAN networks (tunnel, Tailscale), or is outside an access schedule. At home too: the shim's `10.211.2.4/32` is missing from *Known proxies*, so Jellyfin judges the shim's address (not LAN) instead of the client | `sudo docker logs --since 10m jellyfin-stream-auth \| grep deny-policy` → `client` (the address Jellyfin judged). `deny-peer` lines are different: the shim refused a caller other than Traefik `10.211.2.3` (`peer`) and Jellyfin was not asked, so a container on proxy-dmz is calling the shim directly, or Traefik is no longer at `.3`; `sudo docker exec jellyfin grep -A4 KnownProxies /config/network.xml` lists `10.211.2.4/32`; if it was added after Jellyfin last started, restart Jellyfin (read at start only) |
+| Playback fails with 500 for everyone, images and browsing fine | stream gate shim down or cannot reach Jellyfin (fails closed) | `sudo docker ps --filter name=jellyfin-stream-auth`; `sudo docker logs --since 10m jellyfin-stream-auth 2>&1 \| grep -v notice` |
+| Direct play 404 for everyone, nothing in the shim log | Traefik could not load the `jellyfin-stream` router (bad rule or middleware option after an edit); the `jellyfin` router's complement rule then matches no media path (fails closed) | `sudo docker logs --since 10m traefik 2>&1 \| grep -i jellyfin-stream`; `python3 scripts/check-jellyfin-stream-gate.py` |
 | Plugins read "Restart"/broken after an image bump | plugin build targets an older ABI | reinstall the matching build from its repository (`stacks/jellyfin/plugins.yaml`) |
 | Trickplay: "Error creating trickplay images" / Read-only file system | library option *Save trickplay images next to media* on a RO mount | keep `SaveTrickplayWithMedia=false` in both library options |
 | Episode metadata: "Error in The Open Movie Database" JSON errors | OMDb episode endpoint returns malformed JSON | OMDb removed from the Shows library fetchers (movies keep it) |
@@ -63,6 +67,7 @@ In the dashboard, an active transcode shows `(hw)`, watched state is present, al
 | Direction | Thing | What breaks without it |
 |---|---|---|
 | Needs | [[dmz-proxy]] (websecure entrypoint) | LAN/tailnet ingress |
+| Needs | `jellyfin-stream-auth` (same stack) | direct play, remux and legacy HLS answer 500; browsing, images, HLS transcodes unaffected |
 | Needs | A380 `/dev/dri` | hardware transcode (falls back to CPU) |
 | Needs | `/mnt/media` (NFS, RO) | no library content |
 | Needed by | [[wger]] (`Video:` lines → exercise day-library items) | exercise video links in wger open nothing |
@@ -76,10 +81,36 @@ No dashboard. `jellyfin.kmkdp.com` probed by [[kdk-mon-01]]; alerts → Pushover
 
 Listens on `8096`, joins `proxy-dmz`. `/dev/dri` gives QSV. Library mounted read-only; transcode scratch is a 6G tmpfs at `/config/cache/transcodes` (Jellyfin's real transcode path), never backed up. In-container library paths match k3s (`/data/media/...`) so item ids stay attached. Ramdisk + Arc QSV tuning: see [[jellyfin-transcoding]].
 
+## Stream gate
+
+Jellyfin 12.4 serves the original file with **no authentication** on the direct-play routes (upstream [jellyfin#13984](https://github.com/jellyfin/jellyfin/issues/13984); opt-in fix still open in [#16664](https://github.com/jellyfin/jellyfin/pull/16664)): anyone with an item id could download it, and `?api_key=bogus` was enough to pass the edge rule. Since 2026-12 the DMZ Traefik checks those paths at the origin, on `websecure` and `tunnel` alike.
+
+| Piece | What it does |
+|---|---|
+| Router `jellyfin-stream` (labels on the `jellyfin` service) | priority 1000 (above the `jellyfin` router's default, its ~250-char rule length), same service; matches only `/(Videos\|Audio)/{id}/stream[.ext]`, `/(Videos\|Audio)/{id}/hls/…` (legacy HLS) and `/LiveTv/(LiveRecordings\|LiveStreamFiles)/…`, case-insensitive, any prefix, every method but `OPTIONS`. Everything else stays on the `jellyfin` router, whose rule is the exact complement (`Method(OPTIONS) \|\| !(<same paths>)`): if the gate router fails to load, media paths match nothing and get 404 instead of the file. `scripts/check-jellyfin-stream-gate.py` (CI) keeps the two copies identical |
+| Middleware `jellyfin-stream-auth` (ForwardAuth) | `http://jellyfin-stream-auth.:8080/auth`; sends only `Authorization`, `User-Agent`, `Cf-Connecting-Ip`; `trustForwardHeader=false`: Traefik drops every client `X-Forwarded-*` and sets `X-Forwarded-For` to the TCP peer only (the LAN/tailnet client on `websecure`, cloudflared `10.211.2.2` on `tunnel`), so no client can forge the URI or its address |
+| Service `jellyfin-stream-auth` (`stacks/jellyfin/stream-auth/stream-auth.conf`) | config-only nginx. Token = the `MediaBrowser … Token=` header as sent, else `ApiKey`/`api_key` (any case, alphanumerics only) from the original query. Asks `http://jellyfin:8096/System/Endpoint` (plain `[Authorize]`: 200 for user tokens and API keys) with that one client address as `X-Forwarded-For` → 2xx forward, 401/403 refuse, anything else 500. Pinned at `10.211.2.4` (in Jellyfin's *Known proxies*, so Jellyfin applies its LAN/remote rule to the real client); `/auth` answers only Traefik's `10.211.2.3`. 200s cached 60 s per client address + token, so a LAN 200 is never reused for the tunnel. No credential of its own, but validated tokens sit in the cache (cache keys on the RAM tmpfs, ~70 s) |
+
+- **Left open on purpose:** images, subtitles (`…/Subtitles/…/Stream.*`), attachments (fonts; the server hands them out with no token), `/web`, login, public info. HLS (`master.m3u8`, `hls1/`), Trickplay, `/Items/{id}/Download` and `/Audio/{id}/universal` are not on the gate router: Jellyfin answers 401 there itself.
+- **Clients:** jellyfin-web (`?api_key=`), Neptune (`?ApiKey=`), Roku (`Authorization` header) and API-key tools all carry a valid credential. A client that sends none on stream URLs gets 401.
+- **Effects:** a revoked token keeps streaming for up to 60 s (cache). A user with *Allow remote connections* off still direct-plays at home (LAN client address) and gets 403 from outside: the same rule Jellyfin applies to the rest of its API, now also on the stream routes. Requests relayed through the internal Traefiks (`10.1.20.20`, `10.1.30.21`) would be judged by that relay's (LAN) address; none of the 30-day stream traffic took that path. Live TV is unused here, so gating its stream files costs nothing.
+- **Decision log:** one JSON line per request on the shim's stdout (Loki `{container="jellyfin-stream-auth"}`): `decision` (`allow`; `deny`/`deny-policy` = Jellyfin's 401/403; `deny-peer` = the caller was not Traefik, Jellyfin not asked; `error`), `cred`, `method`, `path` (no query), `ua`, `client` (the address passed to Jellyfin), `peer` (who called the shim; always `10.211.2.3`), `cf_ip`, `jellyfin`, `cache`. It never holds a token or a query string.
+- **Editing the shim config:** nginx reads it at start only. The `kdk.config-rev` label is a hash of `stacks/jellyfin/stream-auth/`; run `python3 scripts/check-jellyfin-stream-gate.py --write` after an edit (CI fails on a stale label). The changed label is what makes the deploy recreate the shim.
+- **The Cloudflare rule stays:** "Block anonymous Jellyfin streams" still stops credential-less requests at the edge, so the gate is the second layer on the tunnel and the only one on the LAN.
+
+```bash
+# LAN (websecure): anonymous and bogus -> 401 from the gate
+curl -s -o /dev/null -w '%{http_code}\n' -I https://jellyfin.kmkdp.com/Videos/00000000000000000000000000000000/stream             # 401
+curl -s -o /dev/null -w '%{http_code}\n' -I 'https://jellyfin.kmkdp.com/Videos/00000000000000000000000000000000/stream?api_key=bogus'   # 401 (too short: refused without asking Jellyfin)
+curl -s -o /dev/null -w '%{http_code}\n' -I 'https://jellyfin.kmkdp.com/Videos/00000000000000000000000000000000/stream?ApiKey=00000000000000000000000000000000'   # 401 (Jellyfin rejected it)
+curl -s -o /dev/null -w '%{http_code}\n' -I 'https://jellyfin.kmkdp.com/Videos/00000000000000000000000000000000/stream?api_key=00000000000000000000000000000000'  # 401
+ssh kdkadmin@192.168.191.20 'sudo docker logs --since 5m jellyfin-stream-auth | tail -n 3'                                      # decision lines
+```
+
 ## Configuration
 | LDAP-Auth plugin (dashboard, host-managed) | Server `lldap.kmkdp.com`, port 6360, SSL on, **SkipSslVerify off** (LE wildcard via lldap's certs-dumper, 2026-10-27); the name resolves through the `lldap.kmkdp.com` alias on the internal `identity_ldap` network, which the jellyfin service joins (lldap left `proxy-dmz` on 2026-10-28; the network is created by [[identity]], so deploy identity first); base `ou=people,dc=kmkdp,dc=com`; filter `(memberof=cn=jellyfin-users,ou=groups,dc=kmkdp,dc=com)`; create users from LDAP on |
 | SSO Authentication plugin (dashboard, host-managed) | K0lin fork 5.1.1, provider `authelia` → `https://sso.kmkdp.com`, client `jellyfin` (secret `op://kdk-cluster/jellyfin-oidc/password`), scopes `groups`+`email`, role claim `groups`, roles `jellyfin-users`/`lldap_admin`, admin role `lldap_admin`, default provider = the LDAP plugin; full field list in [[jellyfin-sso]] |
-| Networking (dashboard, host-managed) | Known proxies `10.211.2.3/32` (the DMZ Traefik, pinned on proxy-dmz since 2026-10-28; was `10.211.2.0/24`, which let any proxy-dmz container forge `X-Forwarded-For` — set by the owner in Dashboard → Networking in the same window as the dmz-proxy redeploy; cloudflared `10.211.2.2` is not needed: the tunnel entrypoint passes Cloudflare's `X-Forwarded-For` through without appending its own hop); LAN networks `10.1.1.0/24, 10.1.3.0/24, 10.1.20.0/24, 10.1.30.0/24, 192.168.191.0/24` (Tailscale clients arrive un-masqueraded as 100.64.0.0/10 since 2026-10-26 and are therefore remote; before that 10.1.20.0/24 had to be left out); auto discovery off; Internet streaming bitrate limit applies to remote clients (set 2026-10-26, raise for more remote viewers) |
+| Networking (dashboard, host-managed) | Known proxies `10.211.2.3/32` and `10.211.2.4/32` (`.4` = the stream gate shim, added by the owner in Dashboard → Networking → Known proxies **before** the stream-gate deploy, whose Jellyfin recreate loads it (Jellyfin reads Known proxies at start only; added later, it needs a Jellyfin restart). Without it a user with *Allow remote connections* off gets 403 on direct play even at home; nothing fails open; `.3` = the DMZ Traefik, pinned on proxy-dmz since 2026-10-28; was `10.211.2.0/24`, which let any proxy-dmz container forge `X-Forwarded-For` — set by the owner in Dashboard → Networking in the same window as the dmz-proxy redeploy; cloudflared `10.211.2.2` is not needed: the tunnel entrypoint passes Cloudflare's `X-Forwarded-For` through without appending its own hop); LAN networks `10.1.1.0/24, 10.1.3.0/24, 10.1.20.0/24, 10.1.30.0/24, 192.168.191.0/24, 192.168.2.0/24` (live network.xml, 2026-12-27; proxy-dmz `10.211.2.0/24` is not LAN, so a tunnel request, judged by cloudflared's `10.211.2.2`, is always remote) (Tailscale clients arrive un-masqueraded as 100.64.0.0/10 since 2026-10-26 and are therefore remote; before that 10.1.20.0/24 had to be left out); auto discovery off; Internet streaming bitrate limit applies to remote clients (set 2026-10-26, raise for more remote viewers) |
 
 | Path / setting | What it is |
 |---|---|

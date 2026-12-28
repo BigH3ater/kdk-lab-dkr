@@ -111,8 +111,9 @@ LAN / tailnet ─► 192.168.191.20:443 (`websecure`; XFF trusted only from 10.1
 ```
 
 `proxy-dmz` is `10.211.2.0/24` with an explicit ipam block (`stacks/dmz-proxy/compose.yaml`):
-cloudflared `.2` and Traefik `.3` are pinned, other containers get `.128`–`.254`. Jellyfin known
-proxies and `IMMICH_TRUSTED_PROXIES` are `10.211.2.3/32`. See [[dmz-proxy]].
+cloudflared `.2`, Traefik `.3` and the Jellyfin stream gate shim `.4` are pinned, other containers
+get `.128`–`.254`. Jellyfin known proxies are `10.211.2.3/32` + `10.211.2.4/32`,
+`IMMICH_TRUSTED_PROXIES` is `10.211.2.3/32`. See [[dmz-proxy]].
 
 Public edge (Cloudflare tunnel: `sso`, `jellyfin`): `scripts/edge-probe.sh` checks the WAF rules,
 rate limit, HSTS, minimum TLS, apex and CAA from outside and prints a PASS/FAIL table

@@ -99,10 +99,93 @@ services:
       # images (baseline doc, LinuxServer note; posture M2).
       kdk.baseline.skip: "read_only"
       traefik.enable: "true"
-      traefik.http.routers.jellyfin.rule: "Host(`jellyfin.kmkdp.com`)"
+      # Everything EXCEPT the stream-gate paths (exact complement of the
+      # jellyfin-stream rule below; scripts/check-jellyfin-stream-gate.py keeps
+      # the two copies identical). If jellyfin-stream fails to load (bad regex,
+      # bad middleware option) Traefik drops only that router: with this rule
+      # the media paths then match nothing and get 404, never the file.
+      traefik.http.routers.jellyfin.rule: "Host(`jellyfin.kmkdp.com`) && (Method(`OPTIONS`) || !(PathRegexp(`(?i)^(/[^/]*)*/(videos|audio)/[^/]+/stream[^/]*/?$$`) || PathRegexp(`(?i)^(/[^/]*)*/(videos|audio)/[^/]+/hls/`) || PathRegexp(`(?i)^(/[^/]*)*/livetv/(liverecordings|livestreamfiles)/`)))"
       # Public: LAN entrypoint + the cloudflared-only `tunnel` entrypoint.
       traefik.http.routers.jellyfin.entrypoints: "websecure,tunnel"
       traefik.http.services.jellyfin.loadbalancer.server.port: "8096"
+      # ---- stream gate (docs/services/jellyfin.md, "Stream gate") ----
+      # Jellyfin 12.4 serves these without [Authorize]: anyone with an item id
+      # could download the file. This router matches only them (the rules are
+      # disjoint; the explicit priority 1000 also puts it above `jellyfin`,
+      # whose default priority is its ~250-char rule length), and runs ForwardAuth -> the
+      # jellyfin-stream-auth shim below, which asks Jellyfin whether the
+      # request's token (Authorization header or ?ApiKey=/?api_key=) is valid.
+      #   /(Videos|Audio)/{id}/stream[.ext]          direct play / remux
+      #   /(Videos|Audio)/{id}/hls/...               legacy HLS segments
+      #   /LiveTv/(LiveRecordings|LiveStreamFiles)/  Live TV files (unused here)
+      # (?i): Jellyfin routes case-insensitively (Roku sends /videos/...).
+      # `(/[^/]*)*` before the match: any prefix is gated too (BaseUrl is
+      # empty; Jellyfin 12 has no /emby alias, so this only over-matches).
+      # hls1/, master.m3u8, Trickplay, Subtitles, Attachments, Images, /web
+      # and login stay on the `jellyfin` router: Jellyfin answers 401 on the
+      # first ones itself; images, subtitles and fonts are fetched with no
+      # credential. OPTIONS (CORS preflight, never media) is left out too.
+      # Labels live HERE, not on the shim: with the shim stopped or removed the
+      # middleware still exists and the gate answers 500. If the router itself
+      # fails to load, the complement rule above turns its paths into 404.
+      # $$ = a literal $ after compose interpolation.
+      traefik.http.routers.jellyfin-stream.rule: "Host(`jellyfin.kmkdp.com`) && !Method(`OPTIONS`) && (PathRegexp(`(?i)^(/[^/]*)*/(videos|audio)/[^/]+/stream[^/]*/?$$`) || PathRegexp(`(?i)^(/[^/]*)*/(videos|audio)/[^/]+/hls/`) || PathRegexp(`(?i)^(/[^/]*)*/livetv/(liverecordings|livestreamfiles)/`))"
+      traefik.http.routers.jellyfin-stream.entrypoints: "websecure,tunnel"
+      traefik.http.routers.jellyfin-stream.priority: "1000"
+      traefik.http.routers.jellyfin-stream.service: "jellyfin"
+      traefik.http.routers.jellyfin-stream.middlewares: "jellyfin-stream-auth"
+      # Trailing dot = rooted name: no resolv.conf search domain is tried, so a
+      # stopped shim gives NXDOMAIN -> 500, never a *.kmkdp.com wildcard host
+      # (seen in the local test on a host with `search kmkdp.com`).
+      traefik.http.middlewares.jellyfin-stream-auth.forwardauth.address: "http://jellyfin-stream-auth.:8080/auth"
+      # Only what the shim reads; Traefik adds its own X-Forwarded-Method/
+      # -Uri/-For. trustForwardHeader false: a client's X-Forwarded-* never
+      # reaches the shim, also on `tunnel` where cloudflared is a trusted IP.
+      # Cf-Connecting-Ip is for the shim's decision log only (X-Forwarded-For
+      # is cloudflared there); strip-cf removes it on websecure first.
+      traefik.http.middlewares.jellyfin-stream-auth.forwardauth.authRequestHeaders: "Authorization,User-Agent,Cf-Connecting-Ip"
+      traefik.http.middlewares.jellyfin-stream-auth.forwardauth.trustForwardHeader: "false"
+      traefik.http.middlewares.jellyfin-stream-auth.forwardauth.maxResponseBodySize: "65536"
+
+  # Token check for the jellyfin-stream router (stream-auth/stream-auth.conf).
+  # Config-only nginx; no credential of its own (no API key). Never logs a
+  # token or a query; validated tokens do sit in its RAM-tmpfs cache (~70 s).
+  jellyfin-stream-auth:
+    <<: *hardened
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    container_name: jellyfin-stream-auth
+    read_only: true
+    # pid, temp paths and the 60 s positive-result cache (uid 101).
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    mem_limit: 64m
+    pids_limit: 64
+    volumes:
+      # Directory mount (a single-file bind keeps the old inode after git pull).
+      - ./stream-auth:/etc/nginx/conf.d:ro
+    healthcheck:
+      # The shim's own liveness only; it must not depend on Jellyfin.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      proxy-dmz:
+        # Pinned below the dynamic range (.128/25), next to cloudflared .2 and
+        # Traefik .3 (stacks/dmz-proxy). Jellyfin Known proxies lists this /32
+        # so it honours the client address the shim forwards (X-Forwarded-For
+        # = the TCP peer Traefik saw) and applies its LAN/remote rule to the
+        # real client, not to the shim. Owner hand step: docs/services/jellyfin.md.
+        ipv4_address: 10.211.2.4
+    labels:
+      # nginx reads its config at start only, so the container must be
+      # recreated when stream-auth/ changes. This label is a hash of that
+      # directory: a config edit changes it, and the changed label is what makes
+      # the Komodo deploy recreate the container. CI
+      # (scripts/check-jellyfin-stream-gate.py) fails if it is stale;
+      # `python3 scripts/check-jellyfin-stream-gate.py --write` updates it.
+      kdk.config-rev: "sha256-0df2efafc683da46"
 networks:
   proxy-dmz:
     external: true
