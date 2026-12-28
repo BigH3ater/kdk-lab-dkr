@@ -56,6 +56,9 @@ provider, set by `HERMES_DASHBOARD_OIDC_ISSUER`/`_CLIENT_ID` in compose.
   RS256 ID token against Authelia's JWKS (`iss` and `aud` pinned). The session is that ID
   token, so it lasts Authelia's `id_token` lifespan (1 hour); then the web app bounces
   through Authelia again (no refresh token: the client has no `offline_access`).
+- Authelia's ID token carries only `sub` (plus the standard `iss`/`aud`/`exp`), which is
+  all Hermes requires; the web app may show no e-mail or display name. Cosmetic only (an
+  Authelia claims policy would add them).
 - **Whoever signs in is the owner.** Hermes has one owner per instance: the same chats,
   memory, agent and terminal. It logs a warning at every start because it cannot see
   Authelia's policy; `hermes_access` (user `jmack`) is what keeps it to one account.
@@ -109,7 +112,8 @@ No hand step: the image's s6 boot runs `config/boot.sh` (mounted read-only) twic
    `config/managed.yaml` + `config/first-boot.yaml` (model
    `claude-subscription-directsdk-experimental` / `sonnet`, `security.allow_lazy_installs:
    false` so Hermes never tries to download anything).
-2. After it (`016`): copy the baked plugin into `/opt/data/plugins` if it is missing, then
+2. After it (`016`): copy the baked plugin into `/opt/data/plugins` when it is missing or
+   at another revision than the image's (so a `DIRECTSDK_REF` bump lands), then
    `hermes config set` every `managed.yaml` key whose value differs.
 
 `managed.yaml` (web app on `0.0.0.0:9120`, `public_url`, `trusted_proxies`, the plugin's
@@ -121,8 +125,10 @@ container (`HERMES_CONFIG_SHA`).
 The container starts as root because s6-overlay's `/init` must be PID 1 and its setup
 chowns `/opt/data`; every service then runs as `hermes` (uid/gid 1000, set in the image
 so the boot needs no `usermod` and the root filesystem stays read-only). Capabilities:
-`CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL`, each found missing in a local test
-(without KILL, `docker stop` waits the full 10 s). `compose-baseline-check.py` passes
+`CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL`. Each was dropped alone in a local
+test on a fresh data dir and each broke the boot (CHOWN, SETUID, SETGID: never healthy;
+DAC_OVERRIDE: no config written, Hermes on defaults; FOWNER: a cont-init step exits 1;
+KILL: `docker stop` waits the full 10 s). `compose-baseline-check.py` passes
 with no skip label.
 
 ## Hand steps
@@ -181,8 +187,10 @@ ssh kdkadmin@10.1.20.20 'gw=$(sudo docker network inspect proxy --format "{{rang
 ssh kdkadmin@10.1.20.20 'for n in hermes_agent-net hermes_web-net; do sudo docker network inspect $n --format "{{.Name}} {{json .Options}}"; done'   # both isolated
 # The relay passes only the OIDC paths
 ssh kdkadmin@10.1.20.20 'sudo docker exec -u hermes hermes curl -s --cacert /etc/kdk-hermes-ca/ca.pem -o /dev/null -w "%{http_code}\n" https://sso.kmkdp.com/'   # 403
-# From another container on proxy (searxng): no address of the gateway or of hermes answers
-ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes-gateway hermes --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do sudo docker exec searxng wget -q -T 5 -O /dev/null http://$ip:9120/; echo "$ip rc=$?"; done'   # all time out
+# From another container on proxy (searxng): nothing of the gateway or of hermes answers
+# (expect "timed out" or "unreachable", never an HTTP status or "refused")
+ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes-gateway --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do for p in 8443 443; do echo "gateway $ip:$p: $(sudo docker exec searxng wget -q -T 5 -O /dev/null --no-check-certificate https://$ip:$p/ 2>&1 | tail -1)"; done; done'
+ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do echo "hermes $ip:9120: $(sudo docker exec searxng wget -q -T 5 -O /dev/null http://$ip:9120/ 2>&1 | tail -1)"; done'
 ```
 
 ## Rotate a secret

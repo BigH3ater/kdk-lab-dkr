@@ -16,8 +16,9 @@ RUN npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claud
 
 # The Claude subscription model provider (official, experimental), installed at build time
 # into a seed home. config/boot.sh copies it into /opt/data/plugins on a boot where it is
-# missing. The pin is the commit Hermes v1.1.2's catalog names; the check fails the build if
-# the installer resolved anything else. Bump it together with the FROM line.
+# missing or at another revision, so a bump here reaches the running instance. The pin
+# is the commit Hermes v1.1.2's catalog names; the check fails the build if the installer
+# resolved anything else. Bump it together with the FROM line.
 ARG DIRECTSDK_REF=1b6b4148f3c6d11617caa9bca7b5ad634cba7df6
 RUN mkdir -p /opt/kdk-seed/home \
  && HERMES_HOME=/opt/kdk-seed/home /opt/hermes/.venv/bin/hermes plugins install claude-subscription-directsdk \
@@ -40,8 +41,9 @@ RUN usermod -u 1000 hermes && groupmod -g 1000 hermes \
 # read-only mounted config/boot.sh, so the logic lives in the repo next to compose.yaml.
 #   005: before 01, seeds config.yaml on the first boot (offline settings in place before
 #        01 tries to fetch the catalog's default plugins).
-#   016: after the UID remap, installs the baked plugin if missing and re-applies the lab's
-#        infrastructure keys (web app, trusted proxy, plugin upstream).
+#   016: after 01 has fixed ownership, installs the baked plugin when missing or at another
+#        revision, and re-applies the lab's infrastructure keys (web app, trusted proxy,
+#        plugin upstream).
 RUN printf '#!/command/with-contenv /bin/sh\n[ -f /etc/kdk-hermes/boot.sh ] || exit 0\nexec /bin/sh /etc/kdk-hermes/boot.sh %s\n' seed > /etc/cont-init.d/005-kdk-seed \
  && printf '#!/command/with-contenv /bin/sh\n[ -f /etc/kdk-hermes/boot.sh ] || exit 0\nexec /bin/sh /etc/kdk-hermes/boot.sh %s\n' apply > /etc/cont-init.d/016-kdk-apply \
  && chmod 755 /etc/cont-init.d/005-kdk-seed /etc/cont-init.d/016-kdk-apply

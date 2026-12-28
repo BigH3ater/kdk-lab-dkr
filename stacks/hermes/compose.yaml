@@ -75,10 +75,13 @@ services:
     # bootstrap above needs root).
     init: false
     user: "0:0"
-    # Root only for that bootstrap; each one was missed in a local test without it.
-    # CHOWN/FOWNER/DAC_OVERRIDE: chown/chmod in /opt/data and /run/hermes-service;
-    # SETUID/SETGID: s6-setuidgid; KILL: root s6-supervise signals the hermes-owned
-    # gateway on stop (without it `docker stop` waits the full 10 s, then SIGKILL).
+    # Root only for that bootstrap. Each cap was dropped alone on a fresh data dir:
+    # CHOWN: s6-svscan and 01-hermes-setup fail, config.yaml unreadable, never healthy;
+    # DAC_OVERRIDE: root cannot write the uid-1000 data dir (no config.yaml, no .env:
+    #   healthy but on default settings); FOWNER: chmod /run/hermes-service fails,
+    #   02-reconcile-profiles exits 1; SETUID/SETGID: s6-setuidgid fails, never healthy;
+    # KILL: root s6-supervise cannot signal the hermes-owned gateway, `docker stop`
+    #   waits the full 10 s, then SIGKILL.
     # Not a baseline item: `user:` is "reviewed, not machine-checked"
     # (docs/reference/compose-baseline.md); the exception is documented here and in
     # docs/services/hermes.md. read_only works: the uid is baked into the image.

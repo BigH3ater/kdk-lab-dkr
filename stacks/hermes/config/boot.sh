@@ -3,9 +3,10 @@
 #   boot.sh seed   005, before the image's 01-hermes-setup: on the first boot only, write
 #                  config.yaml from managed.yaml + first-boot.yaml, so the offline settings
 #                  are in place before 01 looks for the catalog's default plugins.
-#   boot.sh apply  016, after 01 (UID remap, ownership) and 015: install the baked Claude
-#                  plugin if /opt/data has none, then put back every managed.yaml key that
-#                  differs. Runs everything that writes /opt/data as the hermes user.
+#   boot.sh apply  016, after 01 (ownership) and 015: install the baked Claude plugin
+#                  when /opt/data has none or another revision, then put back every
+#                  managed.yaml key that differs. Everything that writes /opt/data runs as
+#                  the hermes user.
 # Never fails the boot: a problem is logged as "[kdk-boot] WARNING" and Hermes starts with
 # what it has (the web app fails closed without its settings).
 set -u
@@ -34,17 +35,43 @@ seed() {
 }
 
 install_plugin() {
-	if [ -e "$H/plugins/$PLUGIN" ] || [ -L "$H/plugins/$PLUGIN" ]; then
+	# The image's copy wins: this container is offline, so the only way a plugin changes is
+	# a new image (DIRECTSDK_REF). Re-copy when the installed revision differs from the
+	# seed's or is missing (a first boot, a bump, or an interrupted copy).
+	dest="$H/plugins/$PLUGIN"
+	if [ -L "$dest" ] || [ -L "$H/plugins" ]; then
+		log "WARNING: $dest or its parent is a link; not touching the plugin"
 		return 0
 	fi
+	state=$(as_hermes "$PY" -I -c '
+import json, os, sys
+seed, home, name = sys.argv[1:4]
+def rev(path):
+    try:
+        return json.load(open(path))[name].get("revision") or ""
+    except (OSError, ValueError, KeyError, AttributeError):
+        return ""
+want = rev(os.path.join(seed, ".install-metadata.json"))
+have = rev(os.path.join(home, "plugins", ".install-metadata.json"))
+ok = have == want and os.path.isfile(os.path.join(home, "plugins", name, "plugin.yaml"))
+print("current" if ok else "install " + want)
+' "$SEED" "$H" "$PLUGIN") || { log "WARNING: could not read the plugin revisions"; return 0; }
+	[ "$state" = current ] && return 0
+	tmp="$H/plugins/.kdk-$PLUGIN.new"
 	if as_hermes mkdir -p "$H/plugins" \
-		&& as_hermes cp -R "$SEED/$PLUGIN" "$H/plugins/$PLUGIN" \
+		&& as_hermes rm -rf "$tmp" \
+		&& as_hermes cp -R "$SEED/$PLUGIN" "$tmp" \
+		&& as_hermes rm -rf "$dest" \
+		&& as_hermes mv "$tmp" "$dest" \
 		&& as_hermes "$PY" -I -c '
 import json, os, sys
 seed, home, name = sys.argv[1:4]
 entry = json.load(open(os.path.join(seed, ".install-metadata.json")))[name]
 path = os.path.join(home, "plugins", ".install-metadata.json")
-meta = json.load(open(path)) if os.path.isfile(path) else {}
+try:
+    meta = json.load(open(path))
+except (OSError, ValueError):
+    meta = {}
 meta[name] = entry
 tmp = path + ".kdk-tmp"
 with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:

@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [github-advisory-ro]
-updated: 2026-12-27
+updated: 2026-12-28
 tags: [homelab/stack, tier/infra, status/live, security]
 ---
 
@@ -22,7 +22,7 @@ Weekly one-shot that compares every image tag pinned in `stacks/` with what its 
 |---|---|
 | Runs | Monday 07:03 America/Chicago, procedure `advisory-watch` → stack `advisory-watch` (deploy=false, destroy_before_deploy) on [[kdk-log-01]] |
 | Image | `python:3.12.16-alpine`, uid 1000, read-only, no caps, 256 MB |
-| Input | the repo clone (`../../` → `/repo:ro`), `stacks/advisory-watch/catalog.json` (81 image repositories, 13 marked `confirm`) |
+| Input | the repo clone (`../../` → `/repo:ro`), `stacks/advisory-watch/catalog.json` (100 image repositories, 10 marked `confirm`) |
 | Output | Loki `{job="advisory-watch"}` (`image tag severity id verdict fixed_in source stacks url title`), stdout |
 | State | `/opt/kdk-lab/advisory-watch/state.json` (`{source_id: last_success}`) |
 | Alerts | `AdvisoryPinnedImageVulnerable` (warning), `AdvisoryNeedsReview` (info), `AdvisoryWatchSilent` |
