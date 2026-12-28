@@ -86,7 +86,7 @@ services:
   # here. JWT secret is op-injected so sessions survive restarts.
   vikunja:
     <<: *hardened
-    image: vikunja/vikunja:2.8.0@sha256:35d937baf3b5d5803bed6b9e11d007448b7b536df9e4346dc35551e1072636c3
+    image: vikunja/vikunja:2.9.1@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
     container_name: vikunja
     # The image (FROM scratch) runs as 1000; pinned so a base change cannot make
     # it root. The two bind dirs are chowned 1000 by the Komodo pre_deploy.
