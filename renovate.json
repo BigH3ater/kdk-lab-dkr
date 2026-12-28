@@ -413,10 +413,11 @@
       "datasourceTemplate": "docker"
     },
     {
-      "description": "Claude Code in the OpenCode agent image (stacks/opencode-agent/agent/Dockerfile): the `npm install -g @anthropic-ai/claude-code@X.Y.Z` pin. Komodo rebuilds kdk/opencode-agent on merge (run_build); the Dockerfile's `claude --version` fails the build if the native binary is missing.",
+      "description": "Claude Code in the OpenCode agent and Hermes images (stacks/opencode-agent/agent/Dockerfile, stacks/hermes/image/Dockerfile): the `npm install -g ... @anthropic-ai/claude-code@X.Y.Z` pin. Komodo rebuilds kdk/opencode-agent and kdk/hermes on merge (run_build); each Dockerfile's `claude --version` fails the build if the native binary is missing.",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^stacks/opencode-agent/agent/Dockerfile$/"
+        "/^stacks/opencode-agent/agent/Dockerfile$/",
+        "/^stacks/hermes/image/Dockerfile$/"
       ],
       "matchStrings": [
         "@anthropic-ai/claude-code@(?<currentValue>\\d+\\.\\d+\\.\\d+)"

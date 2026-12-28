@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [authelia-app-secrets, authelia-postgres, authelia-redis, lldap-admin, lldap-authelia-bind, lldap-app-secrets, proton-bridge-smtp]
-updated: 2026-12-13
+updated: 2026-12-28
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -114,10 +114,11 @@ LLDAP serves **LDAPS on 6360** with the lab's **Let's Encrypt wildcard** (since 
 | `libreseerr` | `libreseerr_access` | `internal-users` | off (Authlib in v0.9.0 not confirmed to send a challenge) |
 | `jellyfin` | `jellyfin_access` | `jellyfin-users` or `lldap_admin` | S256 (the plugin's Duende OidcClient always sends it); secret stored as pbkdf2 digest; see [[jellyfin-sso]] |
 | `tandoor` | `two_factor` | none | S256 (enforced) |
+| `hermes` | `hermes_access` | user `jmack` only (no admins group; Hermes cannot tell accounts apart) | S256; **public client, no secret** (Hermes's self-hosted OIDC provider); see [[hermes]] |
 | `grafana` | `two_factor` | none | off (secret stored as pbkdf2 digest) |
 | `tailscale`, `cloudflare-access`, `vikunja`, `actual` | `two_factor` | none | off |
 
-The `netbox` client and the dead `learn-k3s`, `swagger`, `grafana-embed` rules were removed (no stack serves them). Every client secret file under `/secrets/authelia-app-secrets/` now holds a `$pbkdf2-sha512$` digest; the apps keep the plaintext.
+The `netbox` client and the dead `learn-k3s`, `swagger`, `grafana-embed` rules were removed (no stack serves them). Every client secret file under `/secrets/authelia-app-secrets/` now holds a `$pbkdf2-sha512$` digest; the apps keep the plaintext. The `hermes` client is public (`token_endpoint_auth_method: none`), so it has no secret file.
 
 **Wizarr's directory account (blast radius).** Wizarr's LDAP service account `uid=wizarr` and Authelia's `uid=authelia-bind` are both in `lldap_password_manager`. That group can create users and **reset the password of every directory user who is not in `lldap_admin`**: household SSO identities and service binds such as `jellyfin-bind`. A Wizarr compromise, a leak of its data directory, or the invite flow's existing-account overwrite (wizarr audit F1) can therefore take over any non-admin SSO identity. The owner keeps Wizarr's LDAP creation on. Mitigations: invite links go to trusted recipients only, with 24 h expiry. Members of `lldap_admin` cannot be reset by either account. The tripwire is the Loki alert `WizarrLdapExistingUserTouched` from the wizarr audit (§7, D3): it matches the log lines `already exists, updating attributes` / `Updated LDAP user password` at severity critical → Pushover. It is **not in the repo yet** and lands with the Loki ruler work. When it fires, check the named user's password and 2FA devices in `users.kmkdp.com`.
 

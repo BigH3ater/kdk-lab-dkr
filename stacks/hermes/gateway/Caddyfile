@@ -1,0 +1,90 @@
+# Credential gateway (stacks/hermes, service gateway). The ONLY container of this stack
+# that holds a secret (CLAUDE_UPSTREAM_TOKEN, from .env) and the only one with a way out.
+# - On agent-net (internal) plus egress. NEVER on `proxy` or web-net: its sites do not
+#   authenticate callers, so any container that can reach it can spend the owner's plan.
+# - TLS with the stack's own CA (/opt/kdk-lab/hermes/tls, made by gateway/make-tls.sh in
+#   the pre_deploy): the Claude plugin accepts only an https upstream for a non-loopback
+#   host, and the OIDC issuer must be https://sso.kmkdp.com.
+# - Allows only the paths listed here; everything else gets 403.
+# - Logs method, path and status, never headers.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+(nolog_headers) {
+	log {
+		output stdout
+		format filter {
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+		}
+	}
+}
+
+(sso_upstream) {
+	reverse_proxy https://192.168.191.20 {
+		header_up Host sso.kmkdp.com
+		header_up -Cookie
+		transport http {
+			tls_server_name sso.kmkdp.com
+		}
+	}
+}
+
+# Claude (owner's plan, via the Claude Code CLI that the Hermes plugin drives). Hermes sends
+# a placeholder token; the real one replaces it here. Claude Code calls
+# POST /v1/messages?beta=true; the query string is kept.
+https://gateway:8443 {
+	tls /tls/gw.pem /tls/gw.key
+	import nolog_headers
+	@claude path /v1/messages /v1/messages/count_tokens
+	handle @claude {
+		reverse_proxy https://api.anthropic.com {
+			header_up Host api.anthropic.com
+			header_up -X-Api-Key
+			header_up Authorization "Bearer {env.CLAUDE_UPSTREAM_TOKEN}"
+			flush_interval -1
+		}
+	}
+	handle {
+		respond "blocked by gateway" 403
+	}
+}
+
+# Authelia's OIDC back channel, for the web app's sign-in (Hermes fetches discovery and the
+# signing keys, then trades the code at the token endpoint; the browser talks to the real
+# sso.kmkdp.com). Hermes reaches this site because `sso.kmkdp.com` is a network alias of
+# this container on agent-net. No secret is added: Hermes is a public PKCE client.
+# Upstream by IP (the DMZ Traefik, allowed for dkr-01 containers by DOCKER-USER
+# `allow_dst 192.168.191.20 tcp 443`): the name would resolve to this container's own
+# alias. The real certificate is verified against sso.kmkdp.com.
+https://sso.kmkdp.com:443 {
+	tls /tls/gw.pem /tls/gw.key
+	import nolog_headers
+	@oidc_get {
+		method GET
+		path /.well-known/openid-configuration /jwks.json
+	}
+	@oidc_post {
+		method POST
+		path /api/oidc/token /api/oidc/revocation
+	}
+	handle @oidc_get {
+		import sso_upstream
+	}
+	handle @oidc_post {
+		import sso_upstream
+	}
+	handle {
+		respond "blocked by gateway" 403
+	}
+}
+
+# Healthcheck only: loopback, so nothing on the networks can reach it.
+:8081 {
+	bind 127.0.0.1
+	respond "ok" 200
+}

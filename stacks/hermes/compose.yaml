@@ -1,0 +1,220 @@
+# Hermes Agent (Nous Research) on kdk-dkr-01, LAN + tailnet only, never the tunnel.
+# docs/services/hermes.md.
+#
+# Reached at https://hermes.kmkdp.com through the internal Traefik (stacks/proxy),
+# entrypoint websecure only, behind admin-sources@file (VLAN 30, tailnet, WireGuard
+# break-glass; every other source gets 403). Then Hermes's own sign-in gate: self-hosted
+# OIDC against Authelia (client `hermes`, public PKCE, policy hermes_access = the owner
+# only, two_factor). No forwardauth@file: Hermes refuses a non-loopback web app without
+# its own sign-in provider anyway, and Hermes Desktop/Mobile cannot follow a ForwardAuth
+# redirect.
+# Whoever signs in drives the agent, including its terminal, as the hermes user in this
+# container. The container and the networks below are the boundary.
+#
+#   hermes            Hermes gateway + web app (port 9120) + the Claude Code CLI driven by
+#                     the claude-subscription-directsdk plugin (local build kdk/hermes).
+#                     Holds NO credential: Claude Code has a placeholder token and calls
+#                     the gateway. Only on agent-net and web-net (both internal, no host
+#                     gateway): no internet, no lab hosts, no host services.
+#   gateway           Credential gateway (Caddy). The only holder of the Claude token.
+#                     https://gateway:8443 forwards /v1/messages(+count_tokens) to
+#                     api.anthropic.com with the real token; https://sso.kmkdp.com (network
+#                     alias) relays Authelia's OIDC discovery, JWKS, token and revocation
+#                     calls. 403 for everything else. agent-net + egress. NEVER on `proxy`.
+#   hermes-web-proxy  Token-free Caddy: web-net + `proxy`. Only forwards to hermes:9120
+#                     and carries the Traefik labels.
+#
+# Secrets: .env is rendered from .env.tpl by the Komodo pre_deploy (op inject,
+# kdk-cluster vault), then the pre_deploy appends the config and TLS SHAs. The token
+# reaches only the gateway, by ${VAR} interpolation (no env_file).
+#
+# TLS for the internal hop: gateway/make-tls.sh (pre_deploy) keeps a CA certificate and a
+# gateway certificate under /opt/kdk-lab/hermes/tls. No key is in the repo, and the CA key
+# is deleted after signing.
+#
+# DNS: every service has dns_search ".". kdk-dkr-01 has `search kmkdp.com` and the
+# AdGuard *.kmkdp.com wildcard points at Traefik (10.1.20.20), so a short name that
+# fails to resolve (a stopped `gateway`) must never become gateway.kmkdp.com.
+#
+# State: /opt/kdk-lab/hermes/data (= /opt/data: config, sessions, memory, skills,
+# plugins, logs) and the wiki vault /opt/kdk-lab/obsidian/kodiak-wiki, both uid 1000,
+# created by the pre_deploy. NEVER point two Hermes containers at one data dir.
+name: hermes
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  restart: unless-stopped
+  init: true
+  user: "1000:1000"
+  dns_search: ["."]
+  pids_limit: 128
+  mem_limit: 256m
+  cpus: 0.5
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  hermes:
+    <<: *hardened
+    # Local build (Komodo run_build, auto_pull off). provenance off: stable image ID, so a
+    # cached rebuild on every gitops redeploy does not recreate the container.
+    build:
+      context: ./image
+      provenance: false
+    image: kdk/hermes:latest
+    container_name: hermes
+    # The image's s6-overlay /init must be PID 1 (it supervises the gateway and reaps
+    # orphans), so no docker init. It starts as root: the cont-init scripts fix /opt/data
+    # ownership and seed config, then every service and the main program drop to the
+    # hermes user (uid/gid 1000, set in image/Dockerfile) with s6-setuidgid. The image
+    # does not support a non-root `user:` (stage2 refuses any other uid, and the
+    # bootstrap above needs root).
+    init: false
+    user: "0:0"
+    # Root only for that bootstrap; each one was missed in a local test without it.
+    # CHOWN/FOWNER/DAC_OVERRIDE: chown/chmod in /opt/data and /run/hermes-service;
+    # SETUID/SETGID: s6-setuidgid; KILL: root s6-supervise signals the hermes-owned
+    # gateway on stop (without it `docker stop` waits the full 10 s, then SIGKILL).
+    # Not a baseline item: `user:` is "reviewed, not machine-checked"
+    # (docs/reference/compose-baseline.md); the exception is documented here and in
+    # docs/services/hermes.md. read_only works: the uid is baked into the image.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+    command: ["gateway", "run"]
+    pids_limit: 512
+    mem_limit: 4g
+    cpus: 2
+    shm_size: 1g
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+      # s6-overlay's runtime tree (service dirs, the per-agent gateway scandir); s6 runs
+      # its compiled service scripts from here, hence exec.
+      - /run:size=64m,mode=0755,exec
+    environment:
+      TZ: America/Chicago
+      # Placeholder only: the gateway replaces it with the real token. Never put a real token here.
+      CLAUDE_CODE_OAUTH_TOKEN: "placeholder-the-gateway-injects-the-real-token"
+      DISABLE_AUTOUPDATER: "1"
+      # Python's TLS roots = the stack CA only (httpx and urllib honour SSL_CERT_FILE).
+      # Hermes reaches nothing on the internet anyway; this makes the OIDC calls to
+      # https://sso.kmkdp.com (the gateway's alias) verify against the gateway certificate.
+      SSL_CERT_FILE: /etc/kdk-hermes-ca/ca.pem
+      # Web app sign-in: Authelia, public PKCE client (no secret). Callback
+      # https://hermes.kmkdp.com/auth/callback (webapp.public_url in config/managed.yaml).
+      HERMES_DASHBOARD_OIDC_ISSUER: https://sso.kmkdp.com
+      HERMES_DASHBOARD_OIDC_CLIENT_ID: hermes
+      # The wiki vault for the llm-wiki and obsidian skills.
+      WIKI_PATH: /vault/kodiak-wiki
+      OBSIDIAN_VAULT_PATH: /vault/kodiak-wiki
+    volumes:
+      - /opt/kdk-lab/hermes/data:/opt/data
+      - /opt/kdk-lab/obsidian/kodiak-wiki:/vault/kodiak-wiki
+      # Directory mounts (a single-file bind keeps the old inode after a git update or a
+      # certificate renewal). Read at start: the kdk.config-sha label recreates the
+      # container on a change. config/boot.sh runs as root at boot from here.
+      - ./config:/etc/kdk-hermes:ro
+      - /opt/kdk-lab/hermes/tls/ca:/etc/kdk-hermes-ca:ro
+    healthcheck:
+      # Public status endpoint of the web app (auth_required, providers; no data).
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "-m", "4", "http://127.0.0.1:9120/api/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    depends_on:
+      gateway: { condition: service_healthy }
+    networks:
+      agent-net: {}
+      web-net:
+        ipv4_address: 10.208.201.20   # = hermes-web-proxy's upstream; keep in sync
+    labels:
+      kdk.config-sha: "${HERMES_CONFIG_SHA:-unset}-${HERMES_TLS_SHA:-unset}"
+
+  gateway:
+    <<: *hardened
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: hermes-gateway
+    environment:
+      XDG_DATA_HOME: /tmp/caddy-data
+      XDG_CONFIG_HOME: /tmp/caddy-config
+      CLAUDE_UPSTREAM_TOKEN: ${CLAUDE_UPSTREAM_TOKEN}
+    volumes:
+      - ./gateway:/etc/caddy:ro
+      - /opt/kdk-lab/hermes/tls/gateway:/tls:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # No published port, no `proxy`, no web-net. egress is the only way out
+    # (api.anthropic.com:443 and the DMZ Traefik 192.168.191.20:443 for sso.kmkdp.com).
+    networks:
+      agent-net:
+        aliases: [sso.kmkdp.com]
+      egress: {}
+    labels:
+      kdk.config-sha: "${HERMES_GATEWAY_SHA:-unset}-${HERMES_TLS_SHA:-unset}"
+
+  hermes-web-proxy:
+    <<: *hardened
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: hermes-web-proxy
+    environment:
+      XDG_DATA_HOME: /tmp/caddy-data
+      XDG_CONFIG_HOME: /tmp/caddy-config
+    volumes:
+      - ./web-proxy:/etc/caddy:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      hermes: { condition: service_started }
+    networks:
+      web-net:
+        ipv4_address: 10.208.201.10   # = dashboard.trusted_proxies in config/managed.yaml
+      proxy: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.hermes.rule: "Host(`hermes.kmkdp.com`)"
+      traefik.http.routers.hermes.entrypoints: "websecure"
+      # Source allowlist (VLAN 30, tailnet, WireGuard; stacks/proxy/dynamic/
+      # middlewares.yml): anything else gets Traefik's 403. Hermes's own OIDC sign-in is
+      # the second gate (see the header).
+      traefik.http.routers.hermes.middlewares: "admin-sources@file"
+      traefik.http.services.hermes.loadbalancer.server.port: "9120"
+      kdk.config-sha: "${HERMES_WEB_PROXY_SHA:-unset}"
+
+networks:
+  # hermes + gateway. internal: no route out. isolated: no host address on the bridge, so
+  # containers cannot reach host services either (Docker 28+).
+  agent-net:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+  # hermes + hermes-web-proxy only, both at fixed addresses. Pinned (not pool-auto)
+  # because Hermes trusts X-Forwarded-* only from one exact address. kdk-dkr-01 owns
+  # 10.208.0.0/16 (docs/reference/docker-ipam.md); .201 is far above the pool's sequential
+  # auto-allocations, next to wger's pinned .200.
+  web-net:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+    ipam:
+      config:
+        - subnet: 10.208.201.0/24
+  # The gateway's way out. DOCKER-USER on kdk-dkr-01 drops RFC1918 destinations except
+  # its allow lines, so this reaches the internet (api.anthropic.com) and, by the existing
+  # allow_dst 192.168.191.20 tcp 443, the DMZ Traefik (sso.kmkdp.com), but not the lab.
+  egress: {}
+  proxy:
+    external: true

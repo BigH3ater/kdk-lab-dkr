@@ -1,0 +1,5 @@
+# Written once, into a new /opt/data/config.yaml only (config/boot.sh seed). After that
+# the model is the owner's choice (web app or `hermes model`); boot.sh never resets it.
+model:
+  provider: claude-subscription-directsdk-experimental
+  default: sonnet
