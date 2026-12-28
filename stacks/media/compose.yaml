@@ -226,7 +226,7 @@ services:
     # auth stays off (default-on applies to new installs only). Server and
     # node tags MUST move together. Rollback = pin both back to 2.86.01 and,
     # if needed, restore /opt/kdk-lab/media/tdarr/pre-v3-backup-2026-10-25.
-    image: ghcr.io/haveagitgat/tdarr:3.11.00@sha256:c6af95b1f9392d0590fbc7a0ff97f6c208ca1f3e5cc770d0c6fec5785c23caf9
+    image: ghcr.io/haveagitgat/tdarr:3.14.00@sha256:ed671e45a30d3d28ea0d29358953db17a61c7174990202015ee84f68dcbcdc34
     environment:
       <<: *env
       serverIP: 0.0.0.0
@@ -259,7 +259,7 @@ services:
 
   tdarr-node:
     <<: *common
-    image: ghcr.io/haveagitgat/tdarr_node:3.11.00@sha256:02fc2fc17c29165297111604de3a5c362d831f7f63061f65e9052eec1dbdf66d
+    image: ghcr.io/haveagitgat/tdarr_node:3.14.00@sha256:4487beb6578ebbdfdcc28e28320e5c02265af372356384df646a5a721f8f3c4b
     runtime: nvidia
     # Memory ceiling for the transcode node. Before any cap (pre-#192) a runaway
     # DEE/4K remux took the whole node down with a host-level OOM; #192 added a
