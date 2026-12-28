@@ -218,9 +218,10 @@ re-read upstream's LDAP create path:
    upgrade` at start. Note the old release's Alembic head (the newest
    `migrations/versions/*.py` `revision` of the running image) for the rollback, and
    take a copy of `/mnt/appdata/wizarr` before the merge, since the next sync may
-   redeploy: `sudo docker stop wizarr`, copy the directory, then **`sudo docker start
-   wizarr` straight away** (deploy-changed skips a stack whose state is stopped, so a
-   merge while it is stopped would not deploy).
+   redeploy: `sudo docker stop wizarr`, copy the directory to a target that does not
+   exist yet (`cp -a` into an existing one nests the copy), then **`sudo docker start
+   wizarr` straight away, even if the copy failed** (deploy-changed skips a stack whose
+   state is stopped, so a merge while it is stopped would not deploy).
 
 **Rollback** (v2026.12.2 → v2026.10.1). The old entrypoint runs `flask db upgrade` and
 exits on an unknown Alembic revision (`Can't locate revision identified by
@@ -251,3 +252,85 @@ ssh kdkadmin@192.168.191.20 'sudo docker inspect wizarr --format "{{.Config.Imag
 ssh kdkadmin@192.168.191.20 'sudo docker exec wizarr sha256sum /app/app/services/ldap/client.py'   # bf4ea414f23c... on v2026.12.2
 ```
 
+## Invitee guide (wizard steps)
+The pages an invitee sees after accepting live in Wizarr's database; their source text
+is `stacks/wizarr/wizard-steps/jellyfin/*.md` (welcome, sign-in at sso with 2FA, the
+approved apps per device with the server address, password reset via sso, "more to come"
+placeholders for Seerr / Libreseerr / Audiobookshelf, tips). Load and bundle them per
+`stacks/wizarr/wizard-steps/README.md`; attach the `household` bundle to every invite.
+
+## Automation: wizarr-sync
+
+`stacks/wizarr-sync/` is an idempotent one-shot (python:3.12-alpine, stdlib only) run by
+the `wizarr-sync` Komodo Procedure every 15 min (`:07,:22,:37,:52` America/Chicago) on
+kdk-dkr-dmz-01. For every Wizarr `user` row with `is_ldap_user=1` it:
+
+1. **lldap** — ensures membership in `jellyfin-users` (via GraphQL `addUserToGroup`), and
+   nothing else. (lldap admin password `op://kdk-cluster/lldap-admin/password`.)
+2. **Jellyfin** — sets `AuthenticationProviderId` to the LDAP plugin
+   (`Jellyfin.Plugin.LDAP_Auth.LdapAuthenticationProviderPlugin`) and the standard
+   invitee policy below, in one full `POST /Users/{id}/Policy` round-trip that is sent
+   only when a field differs (one log line per changed field). An account with
+   `IsAdministrator=true` is skipped outright, never demoted. (API key `op://kdk-cluster/jellyfin-api-wizarr-sync/api-key` — a dedicated per-consumer Jellyfin key, App=`wizarr-sync`.)
+3. **Seerr** — if no Seerr user has that Jellyfin user id, calls
+   `POST /api/v1/user/import-from-jellyfin` `{"jellyfinUserIds":[id]}`. (Seerr API key read
+   read-only from `/mnt/appdata/jellyseerr/settings.json` `main.apiKey`.)
+
+**Invitee policy** (`INVITEE_POLICY` in `sync.py`; source: vault
+`10.Homelab/Security/jellyfin-invitee-policy-and-plugins-2026-10-30.md`). Jellyfin's
+defaults leave lockout off, sessions unlimited and the first three toggles on:
+
+| Field | Value | Why it is set |
+|---|---|---|
+| `LoginAttemptsBeforeLockout` | `10` | Jellyfin default is no lockout |
+| `MaxActiveSessions` | `3` | default `0` = unlimited |
+| `EnableSyncTranscoding` | `false` | default on |
+| `EnableMediaConversion` | `false` | default on |
+| `EnableSharedDeviceControl` | `false` | default on |
+| `EnableRemoteAccess` | `true` | Wizarr default; asserted |
+| `EnableContentDownloading` | `false` | Wizarr default; asserted |
+| `EnableContentDeletion` | `false` | Wizarr default; asserted |
+| `EnableRemoteControlOfOtherUsers` | `false` | Wizarr default; asserted |
+| `EnableLiveTvManagement` | `false` | Wizarr default; asserted |
+
+`EnablePublicSharing`, library access and the playback/transcoding toggles are left as
+they are. To change the standard, edit `INVITEE_POLICY` and its tests
+(`stacks/wizarr-sync/tests`, CI workflow `wizarr-sync`); the next run reconciles every
+invitee. A hand change to one of these fields on an invitee is put back within 15 min.
+
+No other groups and no other policy fields. The Wizarr sqlite is mounted read-only; it is
+WAL mode, so the one-shot copies `database.db` + `-wal` + `-shm` into a writable tmp dir
+and opens the copy (a `?mode=ro` connection fails on a read-only WAL directory). It
+reaches `lldap:17170` on `identity_default` and
+`jellyfin:8096` / `seerr:5055` on `proxy-dmz`. One log line per action; `DRY_RUN=1`
+reports without changing anything; Pushover summary only when something changed or
+errored (creds `/etc/kdk/pushover.env`); exits 1 on errors.
+
+
+> [!warning] Which users the sync touches
+> Only users that came through a Wizarr **invitation** (`user` JOIN `invitation_user`) with
+> `is_ldap_user=1`, minus `EXCLUDE_USERS` (`admin,wizarr,jellyfin-bind`). Wizarr's own
+> "Sync all LDAP users" button imports *every* directory account into its `user` table with
+> the LDAP flag set and no invitation link; the first run (2026-10-27) selected those and
+> refused them at the Jellyfin step. The join is what keeps service accounts out.
+
+**Server URL on the DMZ:** kdk-dkr-dmz-01 resolves with public DNS (1.1.1.1/9.9.9.9), so
+`https://jellyfin.kmkdp.com` only works there while Jellyfin is published on the tunnel.
+Wizarr's media server is therefore `http://jellyfin:8096` (container name on `proxy-dmz`)
+and the wizard's **External URL** is `https://jellyfin.kmkdp.com` for what invitees see.
+
+## Secret Rotation
+
+| Secret (1P item) | Used for | Class | Rotate live? |
+|---|---|---|---|
+| `wizarr-ldap` (kdk-cluster) | Wizarr's lldap service account (invite creates) | 🟢 self-service | rotate in lldap + Wizarr Settings → LDAP |
+| `lldap-admin` (kdk-cluster) | `wizarr-sync` GraphQL (add to jellyfin-users) | 🔴 identity core | rotate carefully; shared with Authelia/lldap |
+| `jellyfin` → `api-key` (kdk-cluster) | `wizarr-sync` sets the Jellyfin LDAP provider + invitee policy | 🟢 self-service | regenerate in Jellyfin → Dashboard → API Keys, update 1P |
+
+## User Guide
+
+Admin: open `wizarr.kmkdp.com` (Authelia + Wizarr login), create an invite, send the
+`/j/<CODE>` link. The invitee opens the link, sets a username/password, and is onboarded
+to Jellyfin; within ~15 min `wizarr-sync` grants them LDAP/SSO login, applies the invitee policy
+(3 sessions, lockout after 10 failed logins) and gives them a Seerr account.
+Once synced, invitees sign in to the Jellyfin web UI either with **Sign in with SSO** (Authelia, `jellyfin-users`) or with the username/password they chose (LDAP); TVs and phone apps use Quick Connect or that password. See [[jellyfin]] § SSO.
