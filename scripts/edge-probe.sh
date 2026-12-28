@@ -133,24 +133,35 @@ expect "$JF" "client GET /web/" GET /web/ '200|301|302'
 expect "$JF" "client GET /Items (no token)" GET /Items 401
 expect "$JF" "client GET /Branding/Css" GET /Branding/Css '!403'
 expect "$JF" "client GET /Branding/Configuration (login disclaimer, SSO button)" GET /Branding/Configuration '200'
-expect "$JF" "client GET /Items/<id>/Images/Primary (anon image)" GET "/Items/$ZERO/Images/Primary" '!403'
+expect "$JF" "client GET /Items/<id>/Images/Primary (anon image)" GET "/Items/$ZERO/Images/Primary" '400|404'
 expect "$JF" "client POST /QuickConnect/Initiate" POST /QuickConnect/Initiate '!403'
 expect "$JF" "client DELETE /Users/<id>/FavoriteItems/<id> (unfav)" DELETE "/Users/$ZERO/FavoriteItems/$ZERO" '!403'
-expect "$JF" "client GET subtitles .../Subtitles/0/Stream.vtt" GET "/Videos/$ZERO/$ZERO/Subtitles/0/Stream.vtt" '!403'
+# Subtitles and images stay outside the origin stream gate (Traefik router
+# jellyfin-stream): a 401 here means the gate's path rule caught them.
+expect "$JF" "client GET subtitles .../Subtitles/0/Stream.vtt (not gated)" GET "/Videos/$ZERO/$ZERO/Subtitles/0/Stream.vtt" '400|404'
 
 # --- 4. anonymous stream rule ("Block anonymous Jellyfin streams") -----------
 expect "$JF" "stream HEAD /Videos/<zero>/stream (anon)" HEAD "/Videos/$ZERO/stream" 403
 expect "$JF" "stream HEAD /Videos/<zero>/master.m3u8 (anon)" HEAD "/Videos/$ZERO/master.m3u8" 403
 expect "$JF" "stream HEAD /Audio/<zero>/stream.mp3 (anon)" HEAD "/Audio/$ZERO/stream.mp3" 403
 expect "$JF" "stream HEAD /Videos/<zero>/Trickplay/320/0.jpg (anon)" HEAD "/Videos/$ZERO/Trickplay/320/0.jpg" 403
-expect "$JF" "stream HEAD /Videos/<zero>/stream?ApiKey=bogus" HEAD "/Videos/$ZERO/stream?ApiKey=bogus" '!403'
-expect "$JF" "stream HEAD /Videos/<zero>/stream + MediaBrowser hdr" HEAD "/Videos/$ZERO/stream" '!403' \
-  -H 'Authorization: MediaBrowser Client="edge-probe", Token="bogus"'
+# A bogus credential passes the edge rule (it only checks that one is present)
+# and must then get 401 from the origin stream gate: Traefik router
+# jellyfin-stream -> ForwardAuth -> jellyfin-stream-auth, which asks Jellyfin
+# whether the token is valid (docs/services/jellyfin.md, "Stream gate").
+# 404/400 here = the request reached Jellyfin ungated.
+expect "$JF" "stream HEAD /Videos/<zero>/stream?ApiKey=bogus (origin gate)" HEAD "/Videos/$ZERO/stream?ApiKey=bogus" 401
+expect "$JF" "stream HEAD /Videos/<zero>/stream?api_key=bogus (origin gate)" HEAD "/Videos/$ZERO/stream?api_key=bogus" 401
+expect "$JF" "stream HEAD /videos/<zero>/STREAM.mkv?ApiKey=bogus (case)" HEAD "/videos/$ZERO/STREAM.mkv?ApiKey=bogus" 401
+expect "$JF" "stream HEAD /Audio/<zero>/stream.mp3?api_key=bogus" HEAD "/Audio/$ZERO/stream.mp3?api_key=bogus" 401
+expect "$JF" "stream GET /Videos/<zero>/hls/x/0.ts?api_key=bogus (legacy HLS)" GET "/Videos/$ZERO/hls/x/0.ts?api_key=bogus" 401
+expect "$JF" "stream HEAD /Videos/<zero>/stream + bogus MediaBrowser hdr" HEAD "/Videos/$ZERO/stream" 401 \
+  -H 'Authorization: MediaBrowser Client="edge-probe", Token="00000000000000000000000000000000"'
 if [ -n "${JF_STREAM_ID:-}" ]; then
   expect "$JF" "stream HEAD /Videos/\$JF_STREAM_ID/stream (anon)" HEAD "/Videos/$JF_STREAM_ID/stream" 403
-  expect "$JF" "stream HEAD /Videos/\$JF_STREAM_ID/stream?api_key=bogus" HEAD "/Videos/$JF_STREAM_ID/stream?api_key=bogus" '!403'
-  # 200 here means Jellyfin serves the file to any key, valid or not: the edge
-  # rule only stops credential-less requests (see the vault note, rule 2).
+  # 200 here means Jellyfin served a real file to a bogus key: the origin
+  # stream gate is not in front of the path.
+  expect "$JF" "stream HEAD /Videos/\$JF_STREAM_ID/stream?api_key=bogus" HEAD "/Videos/$JF_STREAM_ID/stream?api_key=bogus" 401
 else
   row SKIP "stream real item (JF_STREAM_ID)" "JF_STREAM_ID not set"
 fi

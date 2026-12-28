@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [cloudflare-dns-acme-hosts, cloudflare-tunnel-credentials]
-updated: 2026-12-03
+updated: 2026-12-27
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -81,9 +81,9 @@ Two HTTPS entrypoints, split by who may set client-IP headers (2026-10-28, edge 
 | Entrypoint | Listens | Trusts `X-Forwarded-*` from | `Cf-*` headers | Routers |
 |---|---|---|---|---|
 | `websecure` | `:443`, published | `10.1.20.20/32` (internal Traefik), `10.1.30.21/32` (Pi Traefik, ForwardAuth) | **stripped** (`strip-cf@file`) | every DMZ router (the only default entrypoint) |
-| `tunnel` | `:8443`, `proxy-dmz` only | `10.211.2.2/32` (cloudflared); `notAppendXForwardedFor` so backends see the visitor IP one hop behind Traefik | kept (real visitor IP/geo) | only routers labelled `entrypoints=websecure,tunnel`: `authelia` (sso), `jellyfin`, `wizarr-public`, `tandoor` (recipes) and `audiobookshelf`; each is public only once its tunnel hostname exists |
+| `tunnel` | `:8443`, `proxy-dmz` only | `10.211.2.2/32` (cloudflared); `notAppendXForwardedFor` so backends see the visitor IP one hop behind Traefik | kept (real visitor IP/geo) | only routers labelled `entrypoints=websecure,tunnel`: `authelia` (sso), `jellyfin` + `jellyfin-stream`, `wizarr-public`, `tandoor` (recipes) and `audiobookshelf`; each is public only once its tunnel hostname exists |
 
-Both entrypoints delete alias-named request headers (`aliasHeadersStrategy=delete`, e.g. `Cf_Connecting_Ip`), so WSGI-style backends cannot be fed a header that strip-cf did not see. Every DMZ router carries an explicit `entrypoints` label; a Cloudflare hostname accidentally pointed at an internal-only host (immich, users …) gets Traefik's 404 on the tunnel entrypoint, not the app. Tunnel traffic in Loki: `entryPointName="tunnel"` or `ClientAddr=~"10\\.211\\.2\\.2:.*"`. The tunnel's public hostnames are dashboard-managed (operator-owned); Traefik host-routes what arrives. Most public services carry their own auth; the one exception is [[wizarr]], whose **admin** router declares a label-defined `wizarr-auth` ForwardAuth middleware (→ `http://authelia:9091/api/authz/forward-auth`) while its invitee paths stay open on a higher-priority public router.
+Both entrypoints delete alias-named request headers (`aliasHeadersStrategy=delete`, e.g. `Cf_Connecting_Ip`), so WSGI-style backends cannot be fed a header that strip-cf did not see. Every DMZ router carries an explicit `entrypoints` label; a Cloudflare hostname accidentally pointed at an internal-only host (immich, users …) gets Traefik's 404 on the tunnel entrypoint, not the app. Tunnel traffic in Loki: `entryPointName="tunnel"` or `ClientAddr=~"10\\.211\\.2\\.2:.*"`. The tunnel's public hostnames are dashboard-managed (operator-owned); Traefik host-routes what arrives. Most public services carry their own auth; the one exception is [[wizarr]], whose **admin** router declares a label-defined `wizarr-auth` ForwardAuth middleware (→ `http://authelia:9091/api/authz/forward-auth`) while its invitee paths stay open on a higher-priority public router. The other ForwardAuth is [[jellyfin]]'s stream gate: router `jellyfin-stream` (priority 100, media paths only) runs `jellyfin-stream-auth` → `http://jellyfin-stream-auth.:8080/auth`, a shim that asks Jellyfin whether the request's token is valid; `trustForwardHeader=false`, so on `tunnel` (cloudflared is trusted) a visitor's `X-Forwarded-Uri` still never reaches it. Both middlewares are declared on the app container, not the auth container: a stopped auth container then fails closed (500) instead of dropping the router.
 
 ## Configuration
 
