@@ -36,7 +36,7 @@ x-hardened: &hardened
 services:
   nexroll:
     <<: *hardened
-    image: ghcr.io/jflxcloud/nexroll:2.6.0@sha256:57a453aff5ca48873187aaf9cdbea7fa0b6dfea594337bcdb044f54338cd4a48
+    image: ghcr.io/jflxcloud/nexroll:2.6.1@sha256:9ac886047eede4899f430a138ba54b11440285b936ee9e7b40836ecb56079641
     container_name: nexroll
     # The image runs as root unless told otherwise; nothing in it needs root.
     # 1000:1000 (kdkadmin) owns /opt/kdk-lab/nexroll (Komodo pre_deploy). With

@@ -40,7 +40,7 @@ services:
       start_period: 30s
 
   adguardhome-sync:
-    image: ghcr.io/bakito/adguardhome-sync:v0.10.2@sha256:825786a2ff8fa70cbcb54dff7d4b7e1d40295c94175035e961ce0fc6a71441ed
+    image: ghcr.io/bakito/adguardhome-sync:v0.10.4@sha256:9d75a47a977f45f19602ceb6a0c739541100d4c9d33b2663f8b0609a84b21d73
     container_name: adguardhome-sync
     restart: unless-stopped
     command: run

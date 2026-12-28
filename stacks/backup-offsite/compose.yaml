@@ -17,7 +17,7 @@ services:
   # recorded in scripts/compose-baseline-known-gaps.txt. No /config mount: pack
   # must never see the Proton creds. Best-effort; always exits 0.
   pack:
-    image: alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     restart: "no"
     entrypoint: ["/bin/sh", "/pack.sh"]
     security_opt: ["no-new-privileges:true"]
@@ -35,7 +35,7 @@ services:
       # archive; see docs/runbooks/cad-library.md.
       - /mnt/3d-prints:/src/3d-prints:ro
   offsite:
-    image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
     restart: "no"
     entrypoint: ["/bin/sh", "/offsite.sh"]
     # Pack the archives before the rclone passes read /data/offsite/.
@@ -49,7 +49,7 @@ services:
   # verify stage runs AFTER .offsite-status is written (offsite.sh always exits
   # 0). Without this, verify runs while rclone is still uploading and false-fails.
   gate:
-    image: busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+    image: busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
     restart: "no"
     depends_on:
       offsite: { condition: service_completed_successfully }
