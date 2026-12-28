@@ -200,6 +200,9 @@ networks:
     # docs/reference/docker-ipam.md); now explicit so the two ingress containers
     # can be pinned. Dynamic addresses come from ip_range (.128-.254), so no
     # other container can take .2/.3 while cloudflared/traefik are recreated.
+    # Pins: .2 cloudflared, .3 traefik (this file), .4 jellyfin-stream-auth
+    # (stacks/jellyfin; Jellyfin Known proxies trusts it, its /auth accepts
+    # only .3). Pick new pins below .128 and list them here.
     ipam:
       config:
         - subnet: 10.211.2.0/24

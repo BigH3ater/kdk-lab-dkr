@@ -150,8 +150,13 @@ expect "$JF" "stream HEAD /Videos/<zero>/Trickplay/320/0.jpg (anon)" HEAD "/Vide
 # jellyfin-stream -> ForwardAuth -> jellyfin-stream-auth, which asks Jellyfin
 # whether the token is valid (docs/services/jellyfin.md, "Stream gate").
 # 404/400 here = the request reached Jellyfin ungated.
+# "bogus" is shorter than the gate's 16-character token minimum, so it is
+# refused without asking Jellyfin; the 32-zero rows are well-formed tokens that
+# Jellyfin itself must reject (the full validation path).
 expect "$JF" "stream HEAD /Videos/<zero>/stream?ApiKey=bogus (origin gate)" HEAD "/Videos/$ZERO/stream?ApiKey=bogus" 401
 expect "$JF" "stream HEAD /Videos/<zero>/stream?api_key=bogus (origin gate)" HEAD "/Videos/$ZERO/stream?api_key=bogus" 401
+expect "$JF" "stream HEAD /Videos/<zero>/stream?ApiKey=<32 zeros> (validated)" HEAD "/Videos/$ZERO/stream?ApiKey=$ZERO" 401
+expect "$JF" "stream HEAD /Videos/<zero>/stream?api_key=<32 zeros> (validated)" HEAD "/Videos/$ZERO/stream?api_key=$ZERO" 401
 expect "$JF" "stream HEAD /videos/<zero>/STREAM.mkv?ApiKey=bogus (case)" HEAD "/videos/$ZERO/STREAM.mkv?ApiKey=bogus" 401
 expect "$JF" "stream HEAD /Audio/<zero>/stream.mp3?api_key=bogus" HEAD "/Audio/$ZERO/stream.mp3?api_key=bogus" 401
 expect "$JF" "stream GET /Videos/<zero>/hls/x/0.ts?api_key=bogus (legacy HLS)" GET "/Videos/$ZERO/hls/x/0.ts?api_key=bogus" 401

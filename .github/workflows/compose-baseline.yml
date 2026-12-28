@@ -7,7 +7,9 @@
 #   host-files     -- scripts/check-host-files-sync.py: the two VM cloud-init
 #                     files carry the same host baseline files as hosts/ (a
 #                     hosts/ edit without --write would otherwise ship a rebuilt
-#                     VM without it; #146 slipped through this way).
+#                     VM without it; #146 slipped through this way). Also
+#                     the Komodo redaction wrapper and the Jellyfin stream
+#                     gate consistency (scripts/check-jellyfin-stream-gate.py).
 name: compose-baseline
 
 on:
@@ -90,3 +92,9 @@ jobs:
         run: python scripts/check-host-files-sync.py
       - name: Every Komodo stack redacts its Compose Config log
         run: python scripts/check-komodo-redact-wrapper.py
+      # The open jellyfin router must stay the exact complement of the stream
+      # gate (else a media path can reach Jellyfin ungated), and the shim's
+      # kdk.config-rev label must hash its config dir (else a deploy keeps the
+      # old nginx config running).
+      - name: Jellyfin stream gate rules and shim config-rev
+        run: python scripts/check-jellyfin-stream-gate.py
