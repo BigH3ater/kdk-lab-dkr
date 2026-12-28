@@ -362,6 +362,11 @@
       "github": "nginx/nginx",
       "nvd_cpe": "cpe:2.3:a:f5:nginx"
     },
+    "nginxinc/nginx-unprivileged": {
+      "github": "nginx/nginx",
+      "nvd_cpe": "cpe:2.3:a:f5:nginx",
+      "note": "the nginx build as a non-root image (stacks/jellyfin stream gate); tag = the nginx version"
+    },
     "node": {
       "github": "nodejs/node",
       "feed": "https://nodejs.org/en/feed/vulnerability.xml"
