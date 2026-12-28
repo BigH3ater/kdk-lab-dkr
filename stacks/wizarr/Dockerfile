@@ -3,7 +3,7 @@
 # bumping it (dmz patch group). The image has no `patch`/`git`, so patches/apply.py
 # applies each patch with zero fuzz: if a bump changes the patched code, the build
 # FAILS here and the old container keeps running until the patch is re-based.
-FROM ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379021ca881dc519c702aad0ddafbdc67a
+FROM ghcr.io/wizarrrr/wizarr:v2026.12.2@sha256:078d754c15b2f0ea64c0930884e7c183da81df7a104d84e2d9029902805dacef
 
 # Alpine security fixes upstream has not shipped yet (Trivy 2026-11-30: brotli-libs
 # CVE-2026-111497, curl, musl, zlib). Runs as root (upstream has no USER; the

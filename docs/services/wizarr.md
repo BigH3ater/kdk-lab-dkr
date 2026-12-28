@@ -28,7 +28,7 @@ the invitee paths are reachable without auth; the admin portal is behind Autheli
 | Status | 🟢 Live — invitee paths open; admin = Authelia login only (`DISABLE_BUILTIN_AUTH=true`, group `wizarr-admin`, 2FA); Wizarr's native OIDC is still "Planned" upstream (V4) |
 | Host | [[kdk-dkr-dmz-01]] (192.168.191.20) |
 | Endpoint | `https://wizarr.kmkdp.com` (public invitee paths; admin behind Authelia) |
-| Image | `kdk/wizarr:v2026.10.1-kdk2`, built on the host from `ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379021ca881dc519c702aad0ddafbdc67a` + one LDAP patch ([Local image (patched)](#local-image-patched)); lldap create needs ≥ 2026.10.0 (sends cn/sn, lowercases uids) |
+| Image | `kdk/wizarr:v2026.10.1-kdk2`, built on the host from `ghcr.io/wizarrrr/wizarr:v2026.12.2@sha256:078d754c15b2f0ea64c0930884e7c183da81df7a104d84e2d9029902805dacef` + one LDAP patch ([Local image (patched)](#local-image-patched)); lldap create needs ≥ 2026.10.0 (sends cn/sn, lowercases uids) |
 | Deploy | Komodo stack `wizarr` (git-linked, `run_build = true`, `auto_pull = false`) on kdk-dkr-dmz-01 |
 | Storage | `/mnt/appdata/wizarr` → `/data/database` (sqlite `database.db` + `secrets.json` + `sessions/`, ~6.6 MB) |
 | Blast radius | No new invites / onboarding; existing Jellyfin/Seerr users unaffected |
