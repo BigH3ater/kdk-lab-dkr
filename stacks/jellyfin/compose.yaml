@@ -185,7 +185,7 @@ services:
       # the Komodo deploy recreate the container. CI
       # (scripts/check-jellyfin-stream-gate.py) fails if it is stale;
       # `python3 scripts/check-jellyfin-stream-gate.py --write` updates it.
-      kdk.config-rev: "sha256-2c374eed49a6022c"
+      kdk.config-rev: "sha256-0df2efafc683da46"
 networks:
   proxy-dmz:
     external: true
