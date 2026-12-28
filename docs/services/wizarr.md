@@ -30,7 +30,7 @@ the invitee paths are reachable without auth; the admin portal is behind Autheli
 | Endpoint | `https://wizarr.kmkdp.com` (public invitee paths; admin behind Authelia) |
 | Image | `kdk/wizarr:v2026.12.2-kdk1`, built on the host from `ghcr.io/wizarrrr/wizarr:v2026.12.2@sha256:078d754c15b2f0ea64c0930884e7c183da81df7a104d84e2d9029902805dacef` + an `apk upgrade` ([Local image](#local-image)); lldap create needs ≥ 2026.10.0 (sends cn/sn, lowercases uids), the existing-user refusal ≥ 2026.12.0 |
 | Deploy | Komodo stack `wizarr` (git-linked, `run_build = true`, `auto_pull = false`) on kdk-dkr-dmz-01 |
-| Storage | `/mnt/appdata/wizarr` → `/data/database` (sqlite `database.db` + `secrets.json` + `sessions/`, ~6.6 MB) |
+| Storage | `/mnt/appdata/wizarr` → `/data/database` (sqlite `database.db` + `secrets.json` + `sessions/`, ~2.2 MB) |
 | Blast radius | No new invites / onboarding; existing Jellyfin/Seerr users unaffected |
 
 ## Public-path allowlist (why these paths are open)
@@ -94,7 +94,8 @@ stack's server — moving the stack moved the record).
 | Invited user cannot log in via LDAP/SSO | invite not yet reconciled (no jellyfin-users group / default Jellyfin provider / not in Seerr) | wait for the next `:07/:22/:37/:52` `wizarr-sync` run, or run the Procedure now |
 | lldap create fails on invite | Wizarr < 2026.10.0 (no cn/sn, mixed-case uid) | image is `v2026.12.2`; check Wizarr logs for the lldap error |
 | Invitee sees "This username is already taken. Choose another username." | the name already exists in lldap (any branch under the user base, any letter case); Wizarr refused it and changed nothing | expected: they pick another name. A refusal inside `create_user()` (race with the pre-check) logs the DN: `ssh kdkadmin@192.168.191.20 'sudo docker logs wizarr 2>&1 \| grep "Not creating LDAP user"'` |
-| Komodo deploy fails at the build step | a base-image bump lost upstream's existing-user fix (the Dockerfile's `grep` check), or `apk upgrade` could not reach `dl-cdn.alpinelinux.org` | the old container keeps running; see [Local image](#local-image) |
+| Komodo deploy fails at the build step | a base-image bump changed upstream's LDAP client (the Dockerfile's `sha256sum -c` of `client.py` against the reviewed fixture), or `apk upgrade` could not reach `dl-cdn.alpinelinux.org` | the old container keeps running; see [Local image](#local-image) |
+| Invitees get "Too many attempts. Wait N seconds" (429) | Wizarr's own rate limits (on since v2026.12.0) count every visitor as Traefik's IP while `TRUST_PROXY_HEADERS` is unset: 20/min per route on `/join`, `/invitation/process`, `/j/<code>/password`, 50/min on `/j/<code>`, 10/min on `/reset/<code>`, shared by everyone | wait for the window; `ssh kdkadmin@192.168.191.20 'sudo docker logs wizarr 2>&1 \| grep -c TRUST_PROXY_HEADERS'` shows the shared-IP warning; see the PR #712 owner decision |
 | 530/502 from the tunnel | CF public hostname missing/origin-server-name wrong | add `wizarr.kmkdp.com` → `https://traefik:8443` (the `tunnel` entrypoint; only the `wizarr-public` router listens there, admin paths 404 off-LAN), TLS origin server name = `wizarr.kmkdp.com` |
 
 ## Dependencies
@@ -177,8 +178,9 @@ tripwire: the lines it matches are no longer in upstream's code.
 `apk upgrade --no-cache` as root (Alpine fixes upstream has not shipped yet; added
 2026-11-30 for brotli-libs, still needed on v2026.12.2: Trivy 2026-12-28 found 17
 fixable HIGH in busybox, ssl_client, libssl3/libcrypto3 and sqlite-libs, all fixed by
-the upgrade). It then `grep`s the shipped `client.py`: `_existing_user_dn` must be there
-and `_update_existing_user` must not, or the build exits non-zero.
+the upgrade). It then runs `sha256sum -c` on the shipped `client.py` against the hash
+of the reviewed fixture (`tests/fixtures/client_<version>.py`), so the image carries
+exactly the upstream code that was read for F1, or the build exits non-zero.
 The upgrade layer is cached on the host: a plain redeploy, a comment edit or a tag
 bump alone does not re-run it. To pull new Alpine fixes, bump `ARG APK_REFRESH` in the
 Dockerfile (and the `-kdkN` tag in compose + the Image row); a `FROM` bump or a builder
@@ -194,7 +196,8 @@ Komodo builds it on deploy (`run_build = true`, `auto_pull = false`) and tags it
 `kdk/wizarr:v2026.12.2-kdk1`; user, entrypoint and command are upstream's.
 `stacks/wizarr/tests/test_image.py` (CI: `wizarr-patch` workflow) reads a byte-for-byte
 copy of the upstream `client.py`, named for the `FROM` version, checks that
-`create_user()` still refuses existing entries, and checks the pins agree.
+`create_user()` still refuses existing entries, that the Dockerfile's hash is the
+fixture's, and that the pins agree.
 
 **Upgrade.** Renovate bumps the `FROM` line (dmz patch group); `kdk/**` tags are not
 looked up. The bump PR is red in CI until the fixture for the new version, the compose
@@ -202,7 +205,9 @@ tag (`kdk/wizarr:<new>-kdk1`) and the Image row above move with it; that is the 
 re-read upstream's LDAP create path:
 
 1. Copy the new upstream file into `stacks/wizarr/tests/fixtures/client_<new-tag>.py`
-   (delete the old one, update `FIXTURE_SHA256` in the test). Read it from the new image:
+   (delete the old one). Put its `sha256sum` in **both** `FIXTURE_SHA256` in the test and
+   the `sha256sum -c` line of the Dockerfile (the test fails if they differ). Read it
+   from the new image:
    ```bash
    ssh kdkadmin@192.168.191.20 'sudo docker run --rm --entrypoint cat ghcr.io/wizarrrr/wizarr:<new-tag> /app/app/services/ldap/client.py' > client_<new-tag>.py
    ```
@@ -210,100 +215,39 @@ re-read upstream's LDAP create path:
    If upstream brought the overwrite back, the test and the build fail: carry a patch
    again (git history of `stacks/wizarr/patches/`, removed 2026-12-28).
 3. Check the release notes for database migrations: the entrypoint runs `flask db
-   upgrade` at start and the migrations are forward-only, so take a copy of
-   `/mnt/appdata/wizarr` with the container stopped (or sqlite `.backup`) before the
-   merge, since the next sync may redeploy (Rollback below).
+   upgrade` at start. Note the old release's Alembic head (the newest
+   `migrations/versions/*.py` `revision` of the running image) for the rollback, and
+   take a copy of `/mnt/appdata/wizarr` before the merge, since the next sync may
+   redeploy: `sudo docker stop wizarr`, copy the directory, then **`sudo docker start
+   wizarr` straight away** (deploy-changed skips a stack whose state is stopped, so a
+   merge while it is stopped would not deploy).
 
-**Rollback.** Revert the PR **and** restore the database copy taken before the deploy:
-an older image runs `flask db upgrade` at start, cannot find the newer Alembic revision,
-and exits. Stop the stack, delete the current `database.db-wal` and `-shm` (a newer WAL
-next to an older database can corrupt it), put the copied directory back (`database.db`
-+ its `-wal`/`-shm`, `secrets.json`, `sessions/`), then deploy the old tag. Going back below v2026.12.0 re-opens F1 (only with trusted-recipient invites).
+**Rollback** (v2026.12.2 → v2026.10.1). The old entrypoint runs `flask db upgrade` and
+exits on an unknown Alembic revision (`Can't locate revision identified by
+'20261221_admin_whats_new_seen'`), so the schema must go back first. Every revision
+v2026.12.x added has a `downgrade()`; `20261011_ldap_user_sync_filter` is v2026.10.1's
+head. Downgrade with the **new** image, then revert:
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker stop wizarr'
+ssh kdkadmin@192.168.191.20 'sudo docker run --rm -e PUID=1000 -e PGID=1000 -e FLASK_SKIP_SCHEDULER=true -v /mnt/appdata/wizarr:/data/database kdk/wizarr:v2026.12.2-kdk1 uv run --frozen --no-dev flask db downgrade 20261011_ldap_user_sync_filter'
+```
+The entrypoint drops to PUID/PGID and runs a no-op `flask db upgrade` before the
+downgrade. Then revert the PR and deploy `kdk/wizarr:v2026.10.1-kdk2` by hand (Komodo →
+Stacks → `wizarr` → Deploy): deploy-changed skips a stopped stack. Komodo rebuilds
+it (`run_build`): if the host's build cache was pruned, that needs the old base from
+ghcr.io and `dl-cdn.alpinelinux.org`. The downgrade keeps users and invites; it drops
+the v2026.12 columns and puts an empty legacy `admin_password` row back (harmless with
+`DISABLE_BUILTIN_AUTH`); the scrubbed artwork URLs stay scrubbed. Tested 2026-12-28 only
+on a near-empty scratch DB (old image healthy afterwards).
+Restore the pre-merge copy **only if the downgrade fails**: it loses every invite
+accepted after the upgrade (their Wizarr `user` / `invitation_user` rows go, while the
+lldap and Jellyfin accounts stay, so `wizarr-sync` never finishes them). To restore:
+stop the stack, delete the current `database.db-wal` and `-shm` (a newer WAL next to an
+older database can corrupt it), put the copied directory back, deploy the old tag.
+Going back below v2026.12.0 also needs the old patch, which the revert restores.
 Check what is running:
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker inspect wizarr --format "{{.Config.Image}}"'
-ssh kdkadmin@192.168.191.20 'sudo docker exec wizarr grep -c "def _existing_user_dn" /app/app/services/ldap/client.py'
+ssh kdkadmin@192.168.191.20 'sudo docker exec wizarr sha256sum /app/app/services/ldap/client.py'   # bf4ea414f23c... on v2026.12.2
 ```
 
-## Invitee guide (wizard steps)
-The pages an invitee sees after accepting live in Wizarr's database; their source text
-is `stacks/wizarr/wizard-steps/jellyfin/*.md` (welcome, sign-in at sso with 2FA, the
-approved apps per device with the server address, password reset via sso, "more to come"
-placeholders for Seerr / Libreseerr / Audiobookshelf, tips). Load and bundle them per
-`stacks/wizarr/wizard-steps/README.md`; attach the `household` bundle to every invite.
-
-## Automation: wizarr-sync
-
-`stacks/wizarr-sync/` is an idempotent one-shot (python:3.12-alpine, stdlib only) run by
-the `wizarr-sync` Komodo Procedure every 15 min (`:07,:22,:37,:52` America/Chicago) on
-kdk-dkr-dmz-01. For every Wizarr `user` row with `is_ldap_user=1` it:
-
-1. **lldap** — ensures membership in `jellyfin-users` (via GraphQL `addUserToGroup`), and
-   nothing else. (lldap admin password `op://kdk-cluster/lldap-admin/password`.)
-2. **Jellyfin** — sets `AuthenticationProviderId` to the LDAP plugin
-   (`Jellyfin.Plugin.LDAP_Auth.LdapAuthenticationProviderPlugin`) and the standard
-   invitee policy below, in one full `POST /Users/{id}/Policy` round-trip that is sent
-   only when a field differs (one log line per changed field). An account with
-   `IsAdministrator=true` is skipped outright, never demoted. (API key `op://kdk-cluster/jellyfin-api-wizarr-sync/api-key` — a dedicated per-consumer Jellyfin key, App=`wizarr-sync`.)
-3. **Seerr** — if no Seerr user has that Jellyfin user id, calls
-   `POST /api/v1/user/import-from-jellyfin` `{"jellyfinUserIds":[id]}`. (Seerr API key read
-   read-only from `/mnt/appdata/jellyseerr/settings.json` `main.apiKey`.)
-
-**Invitee policy** (`INVITEE_POLICY` in `sync.py`; source: vault
-`10.Homelab/Security/jellyfin-invitee-policy-and-plugins-2026-10-30.md`). Jellyfin's
-defaults leave lockout off, sessions unlimited and the first three toggles on:
-
-| Field | Value | Why it is set |
-|---|---|---|
-| `LoginAttemptsBeforeLockout` | `10` | Jellyfin default is no lockout |
-| `MaxActiveSessions` | `3` | default `0` = unlimited |
-| `EnableSyncTranscoding` | `false` | default on |
-| `EnableMediaConversion` | `false` | default on |
-| `EnableSharedDeviceControl` | `false` | default on |
-| `EnableRemoteAccess` | `true` | Wizarr default; asserted |
-| `EnableContentDownloading` | `false` | Wizarr default; asserted |
-| `EnableContentDeletion` | `false` | Wizarr default; asserted |
-| `EnableRemoteControlOfOtherUsers` | `false` | Wizarr default; asserted |
-| `EnableLiveTvManagement` | `false` | Wizarr default; asserted |
-
-`EnablePublicSharing`, library access and the playback/transcoding toggles are left as
-they are. To change the standard, edit `INVITEE_POLICY` and its tests
-(`stacks/wizarr-sync/tests`, CI workflow `wizarr-sync`); the next run reconciles every
-invitee. A hand change to one of these fields on an invitee is put back within 15 min.
-
-No other groups and no other policy fields. The Wizarr sqlite is mounted read-only; it is
-WAL mode, so the one-shot copies `database.db` + `-wal` + `-shm` into a writable tmp dir
-and opens the copy (a `?mode=ro` connection fails on a read-only WAL directory). It
-reaches `lldap:17170` on `identity_default` and
-`jellyfin:8096` / `seerr:5055` on `proxy-dmz`. One log line per action; `DRY_RUN=1`
-reports without changing anything; Pushover summary only when something changed or
-errored (creds `/etc/kdk/pushover.env`); exits 1 on errors.
-
-
-> [!warning] Which users the sync touches
-> Only users that came through a Wizarr **invitation** (`user` JOIN `invitation_user`) with
-> `is_ldap_user=1`, minus `EXCLUDE_USERS` (`admin,wizarr,jellyfin-bind`). Wizarr's own
-> "Sync all LDAP users" button imports *every* directory account into its `user` table with
-> the LDAP flag set and no invitation link; the first run (2026-10-27) selected those and
-> refused them at the Jellyfin step. The join is what keeps service accounts out.
-
-**Server URL on the DMZ:** kdk-dkr-dmz-01 resolves with public DNS (1.1.1.1/9.9.9.9), so
-`https://jellyfin.kmkdp.com` only works there while Jellyfin is published on the tunnel.
-Wizarr's media server is therefore `http://jellyfin:8096` (container name on `proxy-dmz`)
-and the wizard's **External URL** is `https://jellyfin.kmkdp.com` for what invitees see.
-
-## Secret Rotation
-
-| Secret (1P item) | Used for | Class | Rotate live? |
-|---|---|---|---|
-| `wizarr-ldap` (kdk-cluster) | Wizarr's lldap service account (invite creates) | 🟢 self-service | rotate in lldap + Wizarr Settings → LDAP |
-| `lldap-admin` (kdk-cluster) | `wizarr-sync` GraphQL (add to jellyfin-users) | 🔴 identity core | rotate carefully; shared with Authelia/lldap |
-| `jellyfin` → `api-key` (kdk-cluster) | `wizarr-sync` sets the Jellyfin LDAP provider + invitee policy | 🟢 self-service | regenerate in Jellyfin → Dashboard → API Keys, update 1P |
-
-## User Guide
-
-Admin: open `wizarr.kmkdp.com` (Authelia + Wizarr login), create an invite, send the
-`/j/<CODE>` link. The invitee opens the link, sets a username/password, and is onboarded
-to Jellyfin; within ~15 min `wizarr-sync` grants them LDAP/SSO login, applies the invitee policy
-(3 sessions, lockout after 10 failed logins) and gives them a Seerr account.
-Once synced, invitees sign in to the Jellyfin web UI either with **Sign in with SSO** (Authelia, `jellyfin-users`) or with the username/password they chose (LDAP); TVs and phone apps use Quick Connect or that password. See [[jellyfin]] § SSO.

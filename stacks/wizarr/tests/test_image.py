@@ -86,10 +86,15 @@ def test_dockerfile_from_is_digest_pinned_upstream():
     assert re.fullmatch(r"ghcr\.io/wizarrrr/wizarr:v[\d.]+@sha256:[0-9a-f]{64}", _from_ref())
 
 
-def test_dockerfile_checks_the_upstream_fix_at_build():
+def test_dockerfile_pins_the_shipped_client_to_the_fixture():
+    # The build checks the image's client.py against the reviewed fixture's hash,
+    # so the two can never drift: same hash here, in the Dockerfile, and on disk.
     dockerfile = (STACK / "Dockerfile").read_text()
-    assert 'grep -q "def _existing_user_dn" /app/app/services/ldap/client.py' in dockerfile
-    assert '! grep -q "_update_existing_user" /app/app/services/ldap/client.py' in dockerfile
+    pinned = re.findall(
+        r'^RUN echo "([0-9a-f]{64})  /app/app/services/ldap/client\.py" \\\n\s+\| sha256sum -c -$',
+        dockerfile, re.M)
+    assert pinned == [FIXTURE_SHA256]
+    assert hashlib.sha256(_fixture().read_bytes()).hexdigest() == pinned[0]
 
 
 def test_local_tag_and_docs_match_the_from_pin():

@@ -10,8 +10,10 @@ groups:
   - name: wizarr
     interval: 1m
     rules:
-      # D1: invite-code guessing burst on /j or /join, per client. Wizarr has no
-      # rate limit of its own. `client` is Cf-Connecting-Ip on the tunnel (set by
+      # D1: invite-code guessing burst on /j or /join, per client. Wizarr has had its
+      # own rate limits since v2026.12.0, but with TRUST_PROXY_HEADERS unset they count
+      # every visitor as one IP (Traefik's), so they say nothing per client; this rule
+      # does. `client` is Cf-Connecting-Ip on the tunnel (set by
       # Cloudflare, not forgeable) and ClientHost on the LAN.
       # Synthetic test: 31 x GET https://wizarr.kmkdp.com/j/x from the LAN.
       - alert: WizarrInviteGuessBurst
