@@ -1,8 +1,9 @@
-# Wizarr local image (docs/services/wizarr.md, "Local image (patched)"):
-#   - patches/0001 applies with zero fuzz to the vendored upstream client.py and
-#     makes create_user() refuse an existing LDAP entry (stacks/wizarr/tests);
+# Wizarr local image (docs/services/wizarr.md, "Local image"):
+#   - the vendored upstream client.py (named for the FROM version) still has
+#     upstream's fix: create_user() refuses an existing LDAP entry
+#     (stacks/wizarr/tests; the kdk patch it replaced was dropped at v2026.12.2);
 #   - the Dockerfile FROM pin, the compose kdk/wizarr tag and the docs Image row
-#     agree, so a Renovate FROM bump stays red until the patch is re-checked.
+#     agree, so a Renovate FROM bump stays red until upstream's file is re-checked.
 name: wizarr-patch
 
 on:

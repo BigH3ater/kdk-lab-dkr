@@ -1,4 +1,3 @@
-# Build context = the Dockerfile + patches only (wizard-images/steps and tests stay out).
+# Build context = the Dockerfile only (wizard-images/steps and tests stay out).
 *
 !Dockerfile
-!patches/

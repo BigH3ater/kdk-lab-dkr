@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [wizarr-ldap, lldap-admin, jellyfin]
-updated: 2026-11-07
+updated: 2026-12-28
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -28,9 +28,9 @@ the invitee paths are reachable without auth; the admin portal is behind Autheli
 | Status | 🟢 Live — invitee paths open; admin = Authelia login only (`DISABLE_BUILTIN_AUTH=true`, group `wizarr-admin`, 2FA); Wizarr's native OIDC is still "Planned" upstream (V4) |
 | Host | [[kdk-dkr-dmz-01]] (192.168.191.20) |
 | Endpoint | `https://wizarr.kmkdp.com` (public invitee paths; admin behind Authelia) |
-| Image | `kdk/wizarr:v2026.10.1-kdk2`, built on the host from `ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379021ca881dc519c702aad0ddafbdc67a` + one LDAP patch ([Local image (patched)](#local-image-patched)); lldap create needs ≥ 2026.10.0 (sends cn/sn, lowercases uids) |
+| Image | `kdk/wizarr:v2026.12.2-kdk1`, built on the host from `ghcr.io/wizarrrr/wizarr:v2026.12.2@sha256:078d754c15b2f0ea64c0930884e7c183da81df7a104d84e2d9029902805dacef` + an `apk upgrade` ([Local image](#local-image)); lldap create needs ≥ 2026.10.0 (sends cn/sn, lowercases uids), the existing-user refusal ≥ 2026.12.0 |
 | Deploy | Komodo stack `wizarr` (git-linked, `run_build = true`, `auto_pull = false`) on kdk-dkr-dmz-01 |
-| Storage | `/mnt/appdata/wizarr` → `/data/database` (sqlite `database.db` + `secrets.json` + `sessions/`, ~6.6 MB) |
+| Storage | `/mnt/appdata/wizarr` → `/data/database` (sqlite `database.db` + `secrets.json` + `sessions/`, ~2.2 MB) |
 | Blast radius | No new invites / onboarding; existing Jellyfin/Seerr users unaffected |
 
 ## Public-path allowlist (why these paths are open)
@@ -92,9 +92,10 @@ stack's server — moving the stack moved the record).
 | Invite link 302s to SSO | path not in the public allowlist (or admin router won priority) | `docker inspect wizarr` labels — public router priority `100`, rule has the `PathRegexp` for `/j` |
 | Admin portal reachable without login | public allowlist too broad / forwardauth missing | admin router has `middlewares=wizarr-auth` → `http://authelia:9091/api/authz/forward-auth` |
 | Invited user cannot log in via LDAP/SSO | invite not yet reconciled (no jellyfin-users group / default Jellyfin provider / not in Seerr) | wait for the next `:07/:22/:37/:52` `wizarr-sync` run, or run the Procedure now |
-| lldap create fails on invite | Wizarr < 2026.10.0 (no cn/sn, mixed-case uid) | image is `v2026.10.1`; check Wizarr logs for the lldap error |
-| Invitee sees "Failed to create LDAP user: That username is already taken" | the uid already exists in lldap; the patch refused it and changed nothing | expected: they pick another name. `ssh kdkadmin@192.168.191.20 'sudo docker logs wizarr 2>&1 \| grep "Refusing LDAP create"'` shows the DN |
-| Komodo deploy fails at the build step | a base-image bump changed the patched code (`apply.py`: "expected the old lines exactly once") | the old container keeps running; re-base the patch ([Local image (patched)](#local-image-patched)) |
+| lldap create fails on invite | Wizarr < 2026.10.0 (no cn/sn, mixed-case uid) | image is `v2026.12.2`; check Wizarr logs for the lldap error |
+| Invitee sees "This username is already taken. Choose another username." | the name already exists in lldap (any branch under the user base, any letter case); Wizarr refused it and changed nothing | expected: they pick another name. A refusal inside `create_user()` (race with the pre-check) logs the DN: `ssh kdkadmin@192.168.191.20 'sudo docker logs wizarr 2>&1 \| grep "Not creating LDAP user"'` |
+| Komodo deploy fails at the build step | a base-image bump changed upstream's LDAP client (the Dockerfile's `sha256sum -c` of `client.py` against the reviewed fixture), or `apk upgrade` could not reach `dl-cdn.alpinelinux.org` | the old container keeps running; see [Local image](#local-image) |
+| Invitees get "Too many attempts. Wait N seconds" (429) | Wizarr's own rate limits (on since v2026.12.0) count every visitor as Traefik's IP while `TRUST_PROXY_HEADERS` is unset: 20/min per route on `/join`, `/invitation/process`, `/j/<code>/password`, 50/min on `/j/<code>`, 10/min on `/reset/<code>`, shared by everyone | wait for the window; `ssh kdkadmin@192.168.191.20 'sudo docker logs wizarr 2>&1 \| grep -c TRUST_PROXY_HEADERS'` shows the shared-IP warning; see the PR #712 owner decision |
 | 530/502 from the tunnel | CF public hostname missing/origin-server-name wrong | add `wizarr.kmkdp.com` → `https://traefik:8443` (the `tunnel` entrypoint; only the `wizarr-public` router listens there, admin paths 404 off-LAN), TLS origin server name = `wizarr.kmkdp.com` |
 
 ## Dependencies
@@ -125,7 +126,7 @@ own admin login as a second layer behind Authelia. Data on `/mnt/appdata/wizarr`
 | Path / setting | What it is |
 |---|---|
 | `stacks/wizarr/compose.yaml` | local build + tag, volume, both Traefik routers + `wizarr-auth` middleware |
-| `stacks/wizarr/Dockerfile` + `patches/` | upstream pin (`FROM`), the LDAP patch and its zero-fuzz applier |
+| `stacks/wizarr/Dockerfile` | upstream pin (`FROM`), the `apk upgrade` layer and the build-time check of upstream's LDAP fix |
 | `DISABLE_BUILTIN_AUTH=true` | proxy SSO: Authelia (group `wizarr-admin`, 2FA) is the admin login; Wizarr runs on the Traefik-only `wizarr-ingress` network so nothing else can reach `/login` |
 | Wizarr → Settings → LDAP | stored in Wizarr's DB (not git); see the table below |
 | `stacks/wizarr-sync/` | the invite-reconcile one-shot (below) |
@@ -139,7 +140,7 @@ Settings → LDAP (stored in Wizarr's own DB, not in git):
 |---|---|
 | Server URL | `ldaps://lldap.kmkdp.com:6360` (Use TLS on, Verify certificate **on**: LE wildcard; name via the `identity_ldap` network alias) |
 | Base DN | `dc=kmkdp,dc=com` |
-| Service account DN | `uid=wizarr,ou=people,dc=kmkdp,dc=com` (member of **`lldap_admin`** since 2026-10-29, because lldap's `lldap_password_manager` cannot create users; password `op://kdk-cluster/wizarr-ldap/password`). An admin bind can rewrite any account, which is why the local patch stops invites touching existing entries |
+| Service account DN | `uid=wizarr,ou=people,dc=kmkdp,dc=com` (member of **`lldap_admin`** since 2026-10-29, because lldap's `lldap_password_manager` cannot create users; password `op://kdk-cluster/wizarr-ldap/password`). An admin bind can rewrite any account, which is why the image must keep upstream's refusal of existing entries (≥ 2026.12.0, checked at build) |
 | User base DN / filter / attrs | `ou=people,dc=kmkdp,dc=com` · `(uid={username})` · `uid` · `mail` · object class `person` |
 | Group base DN / class / member attr | `ou=groups,dc=kmkdp,dc=com` · `groupOfUniqueNames` · `uniqueMember` |
 | Admin LDAP bind | off (Wizarr admin stays local) |
@@ -149,94 +150,107 @@ Settings → LDAP (stored in Wizarr's own DB, not in git):
 they are added. This is now reconciled automatically by `wizarr-sync` (below) — no manual
 `users.kmkdp.com` step.
 
-## Local image (patched)
+## Local image
 
-**Why.** Upstream `LDAPClient.create_user()` (`app/services/ldap/client.py`, v2026.10.1)
-looks up the invitee's DN and, if it already exists, calls `_update_existing_user()`:
-the entry's `mail` is replaced and its password reset (RFC 3062) to what the invitee
-typed. Our bind is `lldap_admin`, so anyone with a valid invite code could reset any
-directory password by typing that username on the join form (security review
-2026-11-07, finding F1, in the vault).
+**Why it is a local build.** Until v2026.12.0, upstream `LDAPClient.create_user()`
+(`app/services/ldap/client.py`) looked up the invitee's DN and, if it already existed,
+called `_update_existing_user()`: the entry's `mail` was replaced and its password reset
+(RFC 3062) to what the invitee typed. Our bind is `lldap_admin`, so anyone with a valid
+invite code could reset any directory password (security review 2026-11-07, finding
+F1, in the vault). The lab carried a local patch (`patches/0001`) from 2026-11-07 to
+2026-12-28. Upstream fixed the same thing in v2026.12.0
+([GHSA-6hqr-cjjg-c9v7](https://github.com/wizarrrr/wizarr/security/advisories/GHSA-6hqr-cjjg-c9v7)),
+so the patch was dropped at v2026.12.2. The build stays local for the `apk upgrade`
+layer below.
 
-**What the patch does.** `stacks/wizarr/patches/0001-refuse-existing-ldap-user.patch`
-changes that one branch: it logs `Refusing LDAP create: <dn> already exists (left
-unchanged)` at WARNING and returns `(False, "That username is already taken")`. Both
-callers stop on it: the invite flow shows "Failed to create LDAP user: That username is
-already taken" before any Jellyfin account is made, and the admin "link to LDAP, create
-in LDAP" action fails rather than setting a random password on the existing account.
-`_update_existing_user()` stays in the file, unused, so the diff stays small. The
-`WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`) now means
-"the patch is missing": the lines it matches can no longer be logged.
+**Upstream's fix (what the build checks).** `create_user()` now calls
+`_existing_user_dn()`, which searches the whole user base (SUBTREE) for the username
+attribute and the login filter, as typed and in lowercase. On a hit it logs `Not
+creating LDAP user <name>: entry <dn> already exists` at WARNING and returns `False`;
+`_update_existing_user()` is gone. The invite flow checks the name before that and shows
+"This username is already taken. Choose another username." before any Jellyfin account
+is made. The admin "link to LDAP, create in LDAP" action (`user_sync.py`) refuses an
+existing entry too, rather than setting a random password on it. The
+`WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`) is kept as a
+tripwire: the lines it matches are no longer in upstream's code.
 
-**Build.** `stacks/wizarr/Dockerfile` is `FROM` the upstream digest pin, runs
+**Build.** `stacks/wizarr/Dockerfile` is `FROM` the upstream digest pin and runs
 `apk upgrade --no-cache` as root (Alpine fixes upstream has not shipped yet; added
-2026-11-30 for brotli-libs CVE-2026-111497, tag `-kdk2`), copies `patches/` in and
-runs `patches/apply.py` (the Alpine image has no `patch` or `git`).
+2026-11-30 for brotli-libs, still needed on v2026.12.2: Trivy 2026-12-28 found 17
+fixable HIGH in busybox, ssl_client, libssl3/libcrypto3 and sqlite-libs, all fixed by
+the upgrade). It then runs `sha256sum -c` on the shipped `client.py` against the hash
+of the reviewed fixture (`tests/fixtures/client_<version>.py`), so the image carries
+exactly the upstream code that was read for F1, or the build exits non-zero.
 The upgrade layer is cached on the host: a plain redeploy, a comment edit or a tag
 bump alone does not re-run it. To pull new Alpine fixes, bump `ARG APK_REFRESH` in the
 Dockerfile (and the `-kdkN` tag in compose + the Image row); a `FROM` bump or a builder
 prune also re-runs it. The build needs `dl-cdn.alpinelinux.org` (DMZ egress,
 [network](../network.md)).
 Python wheels in `/app/.venv` are not upgraded: `uv run --frozen` re-syncs them to
-upstream's `uv.lock` at start. **Owner decision 2026-11-30:** the remaining Python
-criticals (`brotli` 1.2.0 CVE-2026-111497, `certifi` GHSA-6q48-6c7w-9gw2) are accepted
-until upstream ships a release; no lockfile overrides at build time.
-The applier is zero-fuzz: every hunk's old lines must occur exactly once or the build
-exits non-zero. Komodo builds it on deploy (`run_build = true`, `auto_pull = false`)
-and tags it `kdk/wizarr:v2026.10.1-kdk2`; user, entrypoint and command are upstream's.
-`stacks/wizarr/tests/test_patch.py` (CI: `wizarr-patch` workflow) applies the patch to
-a byte-for-byte copy of the upstream file and checks the pins agree.
+upstream's `uv.lock` at start. The Python criticals the owner accepted on 2026-11-30
+(`brotli`, `certifi`) are fixed upstream in v2026.12.x (Trivy 2026-12-28: no CRITICAL
+in the venv). The HIGH findings left are in pip's own vendored copies under
+`/usr/local/lib/python3.13/site-packages/pip/_vendor` (msgpack, urllib3, setuptools),
+not in the app's venv. No lockfile overrides at build time.
+Komodo builds it on deploy (`run_build = true`, `auto_pull = false`) and tags it
+`kdk/wizarr:v2026.12.2-kdk1`; user, entrypoint and command are upstream's.
+`stacks/wizarr/tests/test_image.py` (CI: `wizarr-patch` workflow) reads a byte-for-byte
+copy of the upstream `client.py`, named for the `FROM` version, checks that
+`create_user()` still refuses existing entries, that the Dockerfile's hash is the
+fixture's, and that the pins agree.
 
 **Upgrade.** Renovate bumps the `FROM` line (dmz patch group); `kdk/**` tags are not
-looked up. The bump PR is red in CI until the compose tag (`kdk/wizarr:<new>-kdk1`) and
-the Image row above move with it; that is the cue to re-check the patch:
+looked up. The bump PR is red in CI until the fixture for the new version, the compose
+tag (`kdk/wizarr:<new>-kdk1`) and the Image row above move with it; that is the cue to
+re-read upstream's LDAP create path:
 
-1. Copy the new upstream file into `stacks/wizarr/tests/fixtures/` (rename it for the
-   new version, update `FIXTURE_SHA256` in the test). Read it from the new image:
+1. Copy the new upstream file into `stacks/wizarr/tests/fixtures/client_<new-tag>.py`
+   (delete the old one). Put its `sha256sum` in **both** `FIXTURE_SHA256` in the test and
+   the `sha256sum -c` line of the Dockerfile (the test fails if they differ). Read it
+   from the new image:
    ```bash
    ssh kdkadmin@192.168.191.20 'sudo docker run --rm --entrypoint cat ghcr.io/wizarrrr/wizarr:<new-tag> /app/app/services/ldap/client.py' > client_<new-tag>.py
    ```
-2. If upstream fixed the issue, drop the patch and go back to `image:` (rollback below).
-   Otherwise re-base the hunk (`diff -u` old/new copies), run the stack test, push.
-3. If the build step fails on the host instead, the old container keeps running; the
-   applier's message names the hunk that no longer matches.
+2. `diff -u` the old and new copies around `create_user()`, run the stack test, push.
+   If upstream brought the overwrite back, the test and the build fail: carry a patch
+   again (git history of `stacks/wizarr/patches/`, removed 2026-12-28).
+3. Check the release notes for database migrations: the entrypoint runs `flask db
+   upgrade` at start. Note the old release's Alembic head (the newest
+   `migrations/versions/*.py` `revision` of the running image) for the rollback, and
+   take a copy of `/mnt/appdata/wizarr` before the merge, since the next sync may
+   redeploy: `sudo docker stop wizarr`, copy the directory to a target that does not
+   exist yet (`cp -a` into an existing one nests the copy), then **`sudo docker start
+   wizarr` straight away, even if the copy failed** (deploy-changed skips a stack whose
+   state is stopped, so a merge while it is stopped would not deploy).
 
-**Rollback** (re-opens F1: only with trusted-recipient invites). In
-`stacks/wizarr/compose.yaml` replace the `build:` block and the `kdk/` tag with
-`image: ghcr.io/wizarrrr/wizarr:v2026.10.1@sha256:08f2c6de534ec7d36d39a4f55b7c5c379021ca881dc519c702aad0ddafbdc67a`,
-drop `auto_pull = false` / `run_build = true` from the `wizarr` stack in
-`komodo/resources.toml`, merge, and deploy. Check what is running:
+**Rollback** (v2026.12.2 → v2026.10.1). The old entrypoint runs `flask db upgrade` and
+exits on an unknown Alembic revision (`Can't locate revision identified by
+'20261221_admin_whats_new_seen'`), so the schema must go back first. Every revision
+v2026.12.x added has a `downgrade()`; `20261011_ldap_user_sync_filter` is v2026.10.1's
+head. Downgrade with the **new** image, then revert:
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker stop wizarr'
+ssh kdkadmin@192.168.191.20 'sudo docker run --rm -e PUID=1000 -e PGID=1000 -e FLASK_SKIP_SCHEDULER=true -v /mnt/appdata/wizarr:/data/database kdk/wizarr:v2026.12.2-kdk1 uv run --frozen --no-dev flask db downgrade 20261011_ldap_user_sync_filter'
+```
+The entrypoint drops to PUID/PGID and runs a no-op `flask db upgrade` before the
+downgrade. Then revert the PR and deploy `kdk/wizarr:v2026.10.1-kdk2` by hand (Komodo →
+Stacks → `wizarr` → Deploy): deploy-changed skips a stopped stack. Komodo rebuilds
+it (`run_build`): if the host's build cache was pruned, that needs the old base from
+ghcr.io and `dl-cdn.alpinelinux.org`. The downgrade keeps users and invites; it drops
+the v2026.12 columns and puts an empty legacy `admin_password` row back (harmless with
+`DISABLE_BUILTIN_AUTH`); the scrubbed artwork URLs stay scrubbed. Tested 2026-12-28 only
+on a near-empty scratch DB (old image healthy afterwards).
+Restore the pre-merge copy **only if the downgrade fails**: it loses every invite
+accepted after the upgrade (their Wizarr `user` / `invitation_user` rows go, while the
+lldap and Jellyfin accounts stay, so `wizarr-sync` never finishes them). To restore:
+stop the stack, delete the current `database.db-wal` and `-shm` (a newer WAL next to an
+older database can corrupt it), put the copied directory back, deploy the old tag.
+Going back below v2026.12.0 also needs the old patch, which the revert restores.
+Check what is running:
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker inspect wizarr --format "{{.Config.Image}}"'
-ssh kdkadmin@192.168.191.20 'sudo docker exec wizarr grep -n "already taken" /app/app/services/ldap/client.py'
+ssh kdkadmin@192.168.191.20 'sudo docker exec wizarr sha256sum /app/app/services/ldap/client.py'   # bf4ea414f23c... on v2026.12.2
 ```
-
-**Upstream issue (owner files it; paste as is).**
-
-> **Title:** LDAP: invite flow overwrites mail and password of an existing directory user
->
-> **Version:** v2026.10.1 (same code on `main` as of 2026-11-07)
->
-> **Where:** `app/services/ldap/client.py`, `LDAPClient.create_user()`. After
-> `build_user_dn(username)` it runs a BASE search on that DN, and `if conn.entries:` it
-> returns `self._update_existing_user(conn, user_dn, email, password)`.
-> `_update_existing_user()` does a `MODIFY_REPLACE` of the email attribute and then
-> `conn.extend.standard.modify_password(user_dn, None, password)`.
->
-> **Effect:** on an invitation with "create LDAP user" enabled, the username, email and
-> password come from the public join form. If the username matches an existing
-> directory entry, that entry's email and password are replaced with the invitee's
-> values. With LLDAP the service account has to be in `lldap_admin` to create users at
-> all, so this succeeds for every account, administrators included: anyone holding a
-> valid invite code can take over any directory account. The same path is used by the
-> "link to LDAP / create in LDAP" user action (`app/services/ldap/user_sync.py`), which
-> sets a random password on the existing entry.
->
-> **Suggested fix:** when the DN already exists, return an error ("username already
-> taken") and do not modify the entry. If updating an existing entry is a wanted
-> feature, make it an explicit admin-side option, never reachable from the invite flow.
-> We carry that change as a local patch: in the `if conn.entries:` branch, log a
-> warning and return `(False, "That username is already taken")`.
 
 ## Invitee guide (wizard steps)
 The pages an invitee sees after accepting live in Wizarr's database; their source text
