@@ -110,8 +110,9 @@ services:
       traefik.http.services.jellyfin.loadbalancer.server.port: "8096"
       # ---- stream gate (docs/services/jellyfin.md, "Stream gate") ----
       # Jellyfin 12.4 serves these without [Authorize]: anyone with an item id
-      # could download the file. This router matches only them, wins on
-      # priority over `jellyfin` above, and runs ForwardAuth -> the
+      # could download the file. This router matches only them (the rules are
+      # disjoint; the explicit priority 1000 also puts it above `jellyfin`,
+      # whose default priority is its ~250-char rule length), and runs ForwardAuth -> the
       # jellyfin-stream-auth shim below, which asks Jellyfin whether the
       # request's token (Authorization header or ?ApiKey=/?api_key=) is valid.
       #   /(Videos|Audio)/{id}/stream[.ext]          direct play / remux
@@ -130,7 +131,7 @@ services:
       # $$ = a literal $ after compose interpolation.
       traefik.http.routers.jellyfin-stream.rule: "Host(`jellyfin.kmkdp.com`) && !Method(`OPTIONS`) && (PathRegexp(`(?i)^(/[^/]*)*/(videos|audio)/[^/]+/stream[^/]*/?$$`) || PathRegexp(`(?i)^(/[^/]*)*/(videos|audio)/[^/]+/hls/`) || PathRegexp(`(?i)^(/[^/]*)*/livetv/(liverecordings|livestreamfiles)/`))"
       traefik.http.routers.jellyfin-stream.entrypoints: "websecure,tunnel"
-      traefik.http.routers.jellyfin-stream.priority: "100"
+      traefik.http.routers.jellyfin-stream.priority: "1000"
       traefik.http.routers.jellyfin-stream.service: "jellyfin"
       traefik.http.routers.jellyfin-stream.middlewares: "jellyfin-stream-auth"
       # Trailing dot = rooted name: no resolv.conf search domain is tried, so a

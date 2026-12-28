@@ -4,7 +4,8 @@
 1. The open `jellyfin` router's rule is the exact complement of the gate router
    `jellyfin-stream`: both carry the same media-path expression. If the copies
    drift, a media path can land on the open router (the file, no token check),
-   or a normal path on the gate.
+   or a normal path on the gate. The gate's explicit priority must also beat
+   the open router's default priority (Traefik: the rule's length).
 2. The `kdk.config-rev` label on jellyfin-stream-auth equals the hash of
    stacks/jellyfin/stream-auth/. nginx reads its config at start only; the label
    change is what makes a deploy recreate the container, so a stale label would
@@ -56,6 +57,11 @@ def main():
         errors.append("the media-path expression differs between jellyfin-stream.rule and jellyfin.rule")
     if g and "PathRegexp(" not in g.group("p"):
         errors.append("jellyfin-stream.rule has no PathRegexp")
+    prio = label(text, "traefik.http.routers.jellyfin-stream.priority")
+    open_len = len((open_ or "").replace("$$", "$"))
+    if not (prio or "").isdigit() or int(prio) <= open_len:
+        errors.append(f"jellyfin-stream.priority ({prio!r}) must be a number above the jellyfin "
+                      f"router's default priority (its rule length, {open_len})")
 
     want = conf_hash()
     revs = list(REV_RE.finditer(text))
