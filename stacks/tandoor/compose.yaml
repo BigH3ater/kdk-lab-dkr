@@ -25,7 +25,7 @@ x-logging: &logging
 
 services:
   db:
-    image: docker.io/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f   # PG18->19 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
+    image: docker.io/postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8   # PG18->19 major: dump/restore per docs/runbooks/postgres-major-upgrade.md; attended window only
     container_name: tandoor-db
     restart: unless-stopped
     # Data dir /opt/kdk-lab/tandoor/postgres is already owned by uid 70 (the image's
@@ -73,7 +73,7 @@ services:
     networks: [default]
 
   web:
-    image: ghcr.io/tandoorrecipes/recipes:2.7.9@sha256:a131a8a43fa3811c1e5127f73059c95324c0fd6208564f29f2109fd5b2b84424
+    image: ghcr.io/tandoorrecipes/recipes:2.7.12@sha256:03b17d8e70b94ea940df0e2d4ce39eacf25f89e8e1d15faeab44d69db6aea2d4
     container_name: tandoor-web
     restart: unless-stopped
     env_file: [.env]
