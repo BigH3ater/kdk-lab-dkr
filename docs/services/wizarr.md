@@ -187,8 +187,9 @@ prune also re-runs it. The build needs `dl-cdn.alpinelinux.org` (DMZ egress,
 Python wheels in `/app/.venv` are not upgraded: `uv run --frozen` re-syncs them to
 upstream's `uv.lock` at start. The Python criticals the owner accepted on 2026-11-30
 (`brotli`, `certifi`) are fixed upstream in v2026.12.x (Trivy 2026-12-28: no CRITICAL
-in the venv); HIGH findings in `msgpack`, `setuptools` and `urllib3` remain until
-upstream bumps them. No lockfile overrides at build time.
+in the venv). The HIGH findings left are in pip's own vendored copies under
+`/usr/local/lib/python3.13/site-packages/pip/_vendor` (msgpack, urllib3, setuptools),
+not in the app's venv. No lockfile overrides at build time.
 Komodo builds it on deploy (`run_build = true`, `auto_pull = false`) and tags it
 `kdk/wizarr:v2026.12.2-kdk1`; user, entrypoint and command are upstream's.
 `stacks/wizarr/tests/test_image.py` (CI: `wizarr-patch` workflow) reads a byte-for-byte
@@ -210,12 +211,14 @@ re-read upstream's LDAP create path:
    again (git history of `stacks/wizarr/patches/`, removed 2026-12-28).
 3. Check the release notes for database migrations: the entrypoint runs `flask db
    upgrade` at start and the migrations are forward-only, so take a copy of
-   `/mnt/appdata/wizarr` before the deploy (Rollback below).
+   `/mnt/appdata/wizarr` with the container stopped (or sqlite `.backup`) before the
+   merge, since the next sync may redeploy (Rollback below).
 
 **Rollback.** Revert the PR **and** restore the database copy taken before the deploy:
 an older image runs `flask db upgrade` at start, cannot find the newer Alembic revision,
-and exits. Stop the stack, put `database.db` (+ `-wal`/`-shm`) back, then deploy the old
-tag. Going back below v2026.12.0 re-opens F1 (only with trusted-recipient invites).
+and exits. Stop the stack, delete the current `database.db-wal` and `-shm` (a newer WAL
+next to an older database can corrupt it), put the copied directory back (`database.db`
++ its `-wal`/`-shm`, `secrets.json`, `sessions/`), then deploy the old tag. Going back below v2026.12.0 re-opens F1 (only with trusted-recipient invites).
 Check what is running:
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker inspect wizarr --format "{{.Config.Image}}"'
