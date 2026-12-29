@@ -8,8 +8,8 @@ tags: [homelab/process, komodo]
 
 > **Progress (2026-12-29).** Steps 1–6 and 7.1 are done: Core 2.4.0, all 7
 > peripheries on 2.4.0 with `core_public_keys = "file:/etc/komodo/keys/core.pub"`
-> and no `passkeys` line. The step 6 follow-up PR and step 7.2 are the PR
-> `chore/komodo-2.4-followup`; 7.2 needs the step 5 hand deploy after merge
+> and no `passkeys` line. The step 6 follow-up PR and step 7.2 are PR #720;
+> 7.2 needs the step 5 hand deploy after merge
 > (`komodo` is `deploy = false`). Still open, owner steps: 7.3 (archive
 > `komodo-passkey`, only after the 7.2 deploy shows the count `0`), 7.4, and
 > 7.5 a few days later (rollback copies and the hold containers).
@@ -584,8 +584,7 @@ ssh kdkadmin@<ip> 'curl -fsSL -o /tmp/setup-periphery.py https://raw.githubuserc
 Then, in the UI, accept the Server's key. The dialog drops the post-quantum key
 that Core keeps for it.
 
-After the last host, open a follow-up PR (done: `chore/komodo-2.4-followup`,
-with step 7.2):
+After the last host, open a follow-up PR (done: #720, with step 7.2):
 
 - Bump both cloud-init installs (`kdk-dkr-04-user-data.yaml`,
   `kdk-log-01-vendor-data.yaml`) to `v2.4.0` at the pinned commit, with
@@ -602,8 +601,7 @@ with step 7.2):
 All 7 peripheries are on 2.4, and step 2's `core_public_keys` is in place. On
 2.4, `passkeys` is ignored.
 
-Status 2026-12-29: 1 done; 2 is the PR `chore/komodo-2.4-followup`, deploy
-pending; 3–5 open.
+Status 2026-12-29: 1 done; 2 is PR #720, deploy pending; 3–5 open.
 
 1. On each host, in VS Code, delete the `passkeys` line. Run the parse check
    from step 2, restart (timing rule), and run the step 2 journal checks. Check
