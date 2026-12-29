@@ -185,8 +185,9 @@ tracks the app repo's `release` branch, not `main`, so a merge to the app's main
 moves neither `latest_hash` (the other-repo check above) nor the compose
 contents RunSync compares, and deploys nothing. The owner releases by pushing a
 `vX.Y.Z` tag; the app repo's `release` workflow moves `release` to it (tag on
-main, CI passed, fast-forward only) and the next tick deploys it. Komodo 2.3.4
-has no tag tracking of its own: a stack has only `branch` and `commit`. Rolling
+main, CI passed, fast-forward only) and the next tick deploys it. Komodo has no
+tag tracking of its own (checked in 2.3.4 and 2.4.0): a stack has only `branch`
+and `commit`. Rolling
 back = a revert on the app's main plus a new tag. Setting `branch` back to
 `main` here deploys main's tip, unreleased commits included.
 
@@ -201,11 +202,13 @@ back = a revert on the app's main plus a new tag. Setting `branch` back to
   is no longer on main, so `git pull` fails): `cd /opt/kdk-lab/stacks/komodo &&
   sudo git fetch -q origin main && sudo git reset -q --hard origin/main`.
   **Version guard:** run `grep -n 'komodo-core:' stacks/komodo/compose.yaml` and
-  read the tag before going on. Main may already carry a Renovate Core bump. A
-  2.4.x tag before step 5 of the
-  [Komodo 2.4 upgrade](runbooks/komodo-2.4-upgrade.md) means STOP: 2.4 cannot
-  reach passkey-only peripheries, and going back needs a DB restore. Also, the
-  UI Deploy pulls main, so it has the same risk. Then
+  compare the tag with the running version (`/version`, [[komodo]] § Verify)
+  before going on. Main may already carry a Renovate Core bump. A new minor
+  (2.4 → 2.5) means STOP until its release notes are read and, if it changes
+  Core↔periphery auth or the DB, a runbook like the
+  [Komodo 2.4 upgrade](runbooks/komodo-2.4-upgrade.md) exists: a Core
+  downgrade can need a DB restore. Also, the UI Deploy pulls main, so it has
+  the same risk. Then
   `cd stacks/komodo && sudo docker compose up -d --no-deps core` (the pre_deploy
   `op inject` has already rendered `.env` there, and it is gitignored). Or Deploy
   the stack from the Komodo UI while nothing else runs. Core's keys live in
