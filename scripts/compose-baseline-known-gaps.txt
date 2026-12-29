@@ -62,7 +62,7 @@ monitoring/prometheus: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit
 net-exporters/adguard-exporter: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,healthcheck
 net-exporters/snmp-exporter: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,healthcheck
 net-exporters/unpoller: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,healthcheck
-node-exporter/node-exporter: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,healthcheck,host-net
+node-exporter/node-exporter: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,healthcheck,host-net,docker-sock
 nut/upsd: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,logging
 observability-agent/alloy: no-new-privileges,cap_drop,read_only,pids_limit,mem_limit,healthcheck
 observability-agent/cadvisor: pids_limit,mem_limit,healthcheck

@@ -16,6 +16,7 @@ import argparse
 import glob
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -89,17 +90,48 @@ def waivers(lbl):
 
 
 def bind_mounts(svc):
-    """Yield (source, read_only) for every bind mount, short or long syntax."""
+    """Yield (source, read_only, target) for every bind mount, short or long syntax."""
     for v in svc.get("volumes") or []:
         if isinstance(v, str):
-            parts = v.split(":")
+            # split on ':' outside ${...} (a ${VAR:-default} source has its own ':')
+            parts = re.findall(r"(?:\$\{[^}]*\}|[^:])+", v)
             if len(parts) < 2:
                 continue                                  # anonymous volume
             src, ro = parts[0], len(parts) > 2 and "ro" in parts[2].split(",")
             if src.startswith(("/", ".", "~", "$")):
-                yield src, ro
+                yield src, ro, parts[1]
         elif v.get("type") == "bind":
-            yield str(v.get("source") or ""), bool(v.get("read_only"))
+            yield (str(v.get("source") or ""), bool(v.get("read_only")),
+                   str(v.get("target") or ""))
+
+
+# Paths that ARE a container-runtime socket or a directory holding one.
+SOCK_DIRS = ("/", "/run", "/var/run")
+SOCK_NAMES = ("docker.sock", "containerd.sock")
+CONTAINERD_DIRS = ("/run/containerd", "/var/run/containerd")
+
+
+def norm_path(p):
+    """Normalise a bind path: ${VAR:-default} -> default, then posix normpath
+    (/run/., /var/../run, //run and a trailing slash all become /run)."""
+    p = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}]*)\}", r"\1", str(p))
+    if p.startswith("/"):
+        p = "/" + posixpath.normpath(p).lstrip("/")
+    return p
+
+
+def exposes_runtime_socket(src, target=""):
+    """True when a bind gives the container docker.sock/containerd.sock: the
+    socket itself, the directory that holds it (/run, /var/run, or / as a
+    rootfs mount), or anything under /run/containerd. A bare ${VAR} source
+    cannot be resolved, so its target is checked for the socket name too."""
+    s = norm_path(src)
+    base = s.rsplit("/", 1)[-1]
+    if s in SOCK_DIRS or base in SOCK_NAMES:
+        return True
+    if any(s == d or s.startswith(d + "/") for d in CONTAINERD_DIRS):
+        return True
+    return norm_path(target).rsplit("/", 1)[-1] in SOCK_NAMES
 
 
 def image_pinned(svc, built=()):
@@ -153,13 +185,13 @@ def evaluate(svc, built=()):
         "privileged": svc.get("privileged") is not True,
         "host-net": svc.get("network_mode") != "host",
         "devices": not svc.get("devices") and not reserved,
-        "docker-sock": not any(s.endswith("docker.sock") for s, _ in mounts),
+        "docker-sock": not any(exposes_runtime_socket(s, t) for s, _, t in mounts),
     }
     missing = [i for i in REQUIRED + GATED if not ok[i] and i not in waived]
     if bad:
         missing.append("bad-label")
     warns = [] if WARN in waived else [
-        f"{WARN} {s}" for s, ro in mounts if not ro and is_secretish(s)]
+        f"{WARN} {s}" for s, ro, _ in mounts if not ro and is_secretish(s)]
     warns += [f"bad-label {b!r}: exception needs '<{'|'.join(GATED + [WARN])}>: <why>', "
               f"skip takes {','.join(REQUIRED)}" for b in bad]
     used = {i: r for i, r in waived.items()
