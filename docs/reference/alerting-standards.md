@@ -127,12 +127,18 @@ Live examples (`alertmanager.yml`):
   `LokiRulerNoAlertmanager` — if the published `:9093` is down, the ruler
   obviously cannot deliver, so that is the same incident; but
   `LokiRulerConfigReloadFailed` (a bad rule file) is **not** inhibited, because
-  it is unrelated.
+  it is unrelated. It also inhibits `LokiRulerNotificationsDropped` (the ruler
+  drops alerts it cannot hand to the missing `:9093`).
+- `InstanceDown` for kdk-log-01 (`instance="10.1.20.21:9100"`; node-external has
+  no `host` label) inhibits `LokiDown`: a host down takes Loki with it.
+  `LokiDown` waits `7m` against `InstanceDown`'s `5m` so the source is already
+  firing; if Loki stays down after the host is back, the inhibit lifts and
+  `LokiDown` pages.
 - `MonitoringBlackout` (service.yml `availability` group; fires when
   `count(up==0) + count(probe_success==0) >= 10`) inhibits `InstanceDown`,
   `EndpointDown`, `SmartHomeEndpointDown`, `CadvisorDown`, `NetExporterDown`,
   `SmartHomeProbeExporterDown`, `IdracExporterDown` and the Komodo-side
-  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, so a correlated reachability loss pages **once** instead of 15+ times (the
+  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable` and `LokiDown`, so a correlated reachability loss pages **once** instead of 15+ times (the
   2026-10-27 02:10–02:50 blackout, ~18 targets down across 4 hosts/subnets). The
   per-target detail stays visible in the Alertmanager UI.
 

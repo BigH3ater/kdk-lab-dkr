@@ -193,7 +193,17 @@ receivers:
 # unrelated bad-rule fault that must still surface during an AM outage.
 inhibit_rules:
   - source_matchers: ['alertname="AlertmanagerDown"']
-    target_matchers: ['alertname=~"LokiRulerCannotNotify|LokiRulerNoAlertmanager"']
+    target_matchers: ['alertname=~"LokiRulerCannotNotify|LokiRulerNoAlertmanager|LokiRulerNotificationsDropped"']
+  # kdk-log-01 itself is down (12-28: an ~11 min reboot): Loki is down with it,
+  # so the host page is the one incident. node-external carries no host label,
+  # hence the instance matcher. LokiDown waits 7m against InstanceDown's 5m so
+  # the source is already firing; if Loki stays down after the host is back,
+  # the inhibit lifts and LokiDown pages. Nothing inhibits LokiDown otherwise:
+  # AlertmanagerDown does not (a dead Loki is a separate fault), and LokiDown
+  # inhibits nothing (the LokiRuler* rules read loki_* series that vanish
+  # with it, so they cannot fire at the same time).
+  - source_matchers: ['alertname="InstanceDown"', 'instance="10.1.20.21:9100"']
+    target_matchers: ['alertname="LokiDown"']
   # A correlated monitoring blackout (MonitoringBlackout, service.yml) explains
   # every individual reachability alert firing at once -- the 2026-10-27 shape
   # (~18 targets down across 4 hosts/subnets = 15+ pages). While it fires,
@@ -205,5 +215,6 @@ inhibit_rules:
   # KomodoServerUnreachable / KomodoServerDockerUnavailable (Loki rules on
   # Komodo's own alerts, stacks/loki/rules/komodo.yml) added 2026-12-29: a
   # blackout also cuts Core off from the peripheries, the same incident.
+  # LokiDown (an up==0 target the blackout counts) added 2026-12-29.
   - source_matchers: ['alertname="MonitoringBlackout"']
-    target_matchers: ['alertname=~"InstanceDown|EndpointDown|SmartHomeEndpointDown|CadvisorDown|NetExporterDown|SmartHomeProbeExporterDown|IdracExporterDown|KomodoServerUnreachable|KomodoServerDockerUnavailable"']
+    target_matchers: ['alertname=~"InstanceDown|EndpointDown|SmartHomeEndpointDown|CadvisorDown|NetExporterDown|SmartHomeProbeExporterDown|IdracExporterDown|KomodoServerUnreachable|KomodoServerDockerUnavailable|LokiDown"']
