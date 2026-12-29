@@ -147,23 +147,28 @@ GiB, `cpu_mode HOST-MODEL`, UEFI, autostart, RTC `UTC`) with a DISK, two VIRTIO 
 (`br20` MAC `00:a0:98:dd:04:20`, `br0` MAC `00:a0:98:dd:04:52`) and the seed
 CDROM, then starts it.
 
-Periphery needs no auth hand step. cloud-init runs the pinned v2.4.0
-`setup-periphery.py` (sha256 checked) with `--core-public-keys=<Core key>`: it
-writes Core's public key to `/etc/komodo/keys/core.pub` before periphery first
-starts, then the unit is enabled. That file is Periphery 2.4's default pin, so
-the config has **no** `core_public_keys` line, unlike the hosts pinned by hand
-in the [Komodo 2.4 upgrade](../runbooks/komodo-2.4-upgrade.md) step 2. Its
-journal check prints `core_public_keys: None` here, which is expected: the pin
-is the file. If Core's key ever changes, update the key in both cloud-init
-files ([[komodo]] § Secret Rotation).
+Periphery needs no auth hand step. cloud-init writes Core's pin exactly as on
+the seven live hosts: `core_public_keys = "file:/etc/komodo/keys/core.pub"` in
+the config, plus `/etc/komodo/keys/core.pub` and `core.pq` (Core's public key
+and its post-quantum fingerprint; public, byte-identical to the live files,
+0600 root). With the explicit line, a missing or empty `core.pub` stops
+periphery instead of trusting the first caller. It then runs the pinned
+v2.4.0 `setup-periphery.py` (sha256 checked) **without** `--core-public-keys`,
+which leaves the config and both files alone, and enables the unit. If any of
+that fails, runcmd stops and disables periphery, logs
+`kdk-cloud-init periphery v2.4.0 install FAILED` (journal tag
+`kdk-cloud-init`), exits 1, and never touches `/var/lib/cloud/kdk-dkr-04-ready`;
+`cloud-init status` then reports an error. If Core's key ever changes, update
+`core.pub`/`core.pq` in both cloud-init files ([[komodo]] § Secret Rotation).
 
 Hand steps after the VM is up:
 
 1. Check the pin and the version:
    ```sh
+   ssh kdkadmin@10.1.20.22 'cloud-init status; ls /var/lib/cloud/kdk-dkr-04-ready'   # status: done; the marker exists
    ssh kdkadmin@10.1.20.22 '/usr/local/bin/periphery --version; systemctl is-enabled periphery; systemctl is-active periphery'   # periphery 2.4.0, enabled, active
-   ssh kdkadmin@10.1.20.22 'sudo sed -n 2p /etc/komodo/keys/core.pub'   # MCowBQYDK2VuAyEAJbYLCywY6awc9Rcq3kguzuN6TY2nmDXICPvelDp/O2E=
-   ssh kdkadmin@10.1.20.22 'sudo stat -c "%a %U" /etc/komodo/periphery.config.toml'   # 600 root
+   ssh kdkadmin@10.1.20.22 'sudo sed -n 2p /etc/komodo/keys/core.pub; sudo grep -c "^core_public_keys = " /etc/komodo/periphery.config.toml'   # MCowBQYDK2VuAyEAJbYLCywY6awc9Rcq3kguzuN6TY2nmDXICPvelDp/O2E= and 1
+   ssh kdkadmin@10.1.20.22 'sudo stat -c "%a %U %n" /etc/komodo/periphery.config.toml /etc/komodo/keys/core.pub /etc/komodo/keys/core.pq'   # 600 root x3
    ```
 2. Stage Pushover creds for `docker-event-watch` before the agents deploy:
    ```sh
@@ -173,11 +178,14 @@ Hand steps after the VM is up:
    (or copy kdk-dkr-01's `/etc/kdk/pushover.env` 1:1).
 3. Accept the new periphery key. A rebuild makes a new `periphery.key`, and
    Core 2.4 has the old one pinned for the Server `kdk-dkr-04`, so the Server
-   shows **Invalid Pubkey**. Compare the key in the dialog with
-   `ssh kdkadmin@10.1.20.22 'sudo sed -n 2p /etc/komodo/keys/periphery.pub'`,
-   then accept it. Accepting lets deploys start, so do step 2 first. The
-   Server then turns green, and `ls /etc/komodo/keys` gains `core.pq` (the
-   post-quantum pin, written at Core's first login).
+   shows **Invalid Pubkey**. The dialog shows `<key>.<fingerprint>`, so
+   compare it, in full, with the startup line of the running periphery (not
+   `periphery.pub`, which holds the key without the fingerprint):
+   ```sh
+   ssh kdkadmin@10.1.20.22 'I=$(systemctl show -p InvocationID --value periphery); sudo journalctl -u periphery _SYSTEMD_INVOCATION_ID=$I -o cat | sed "s/\x1b\[[0-9;]*m//g" | grep -m1 "PeripheryStartup: Public Key:" | sed "s/.*Public Key: //"'
+   ```
+   Then accept it. Accepting lets deploys start, so do step 2 first. The
+   Server then turns green.
 
 RTC: the VM was built with `"time": "LOCAL"`; it was switched to `UTC` on 2026-12-12
 (`vm.update 24 '{"time": "UTC"}'`) and takes effect at its next start from TrueNAS
