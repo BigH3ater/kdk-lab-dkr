@@ -61,16 +61,18 @@ groups:
       # LDAPClient.create_user() refuses an existing entry and logs, at
       # WARNING (so it reaches Loki at Wizarr's default LOG_LEVEL=WARNING):
       #   Not creating LDAP user <name>: entry <dn> already exists
-      # (stacks/wizarr/tests/fixtures/client_v2026.12.2.py). Both callers, the
-      # invite flow (workflows.py, "This username is already taken") and the
-      # admin "create in LDAP" action (user_sync.py), search for the name
-      # first with the same query, so this line means the pre-check was
-      # raced or bypassed: the guard held, nothing was modified, but someone
-      # got past the UI check. Critical because it should never happen. One
-      # benign path: the invite pre-check (InvitationLDAPHandler.user_exists)
-      # fails open when its search errors ("Cannot look up LDAP user" logged
-      # just before), so a plain name clash during an LDAP hiccup also lands
-      # here.
+      # (stacks/wizarr/tests/fixtures/client_v2026.12.2.py). create_user() has
+      # two callers in v2026.12.2, the invite flow (InvitationLDAPHandler,
+      # "This username is already taken") and the admin action
+      # user_sync.convert_user_to_ldap; both search for the name first with
+      # the same query, so this line means the pre-check was raced or
+      # bypassed: the guard held, nothing was modified. Critical because it
+      # should not happen. Two benign paths still page: (1) the invite
+      # pre-check (InvitationLDAPHandler.user_exists) fails open when its
+      # search errors ("Cannot look up LDAP user" is logged just before), so a
+      # plain name clash during an LDAP hiccup lands here; (2) a double submit
+      # of the same invite form, where both requests pass the pre-check and
+      # the second one is refused.
       # The two older strings are the pre-v2026.12.0 update path (attribute
       # update + password reset of the existing account, the F1 takeover).
       # They are no longer in upstream's code; they stay as the tripwire for

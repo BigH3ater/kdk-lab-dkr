@@ -140,7 +140,7 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `HostUnknownImageOnDmz` | `hosts.yml` | warning | Unknown image … pulled or run on kdk-dkr-dmz-01 | [hosts](../runbooks/security-alerts.md#hosts) |
 | `AdvisoryPinnedImageVulnerable` | `advisories.yml` | warning | …:… is affected by … (…) | [advisories](../runbooks/security-alerts.md#advisories) |
 | `AdvisoryNeedsReview` | `advisories.yml` | info | … (…) for …: pinned tag … not comparable, check by hand | [advisories](../runbooks/security-alerts.md#advisories) |
-| `TrivyFixableCritical` | `advisories.yml` | warning | A new fixable CRITICAL: (host, image repository, top CVE) not reported in the previous 15 days of scans | [advisories](../runbooks/security-alerts.md#advisories) |
+| `TrivyFixableCritical` | `advisories.yml` | warning | A new fixable CRITICAL: (host, image repository, top CVE) not reported in the previous 15 days, or that repository's fixable_critical count above its 15-day high | [advisories](../runbooks/security-alerts.md#advisories) |
 | `AdvisoryWatchSilent` | `advisories.yml` | warning | No advisory-watch output in Loki for 8 days | [advisories](../runbooks/security-alerts.md#advisories) |
 | `TrivyScanSilent` | `advisories.yml` | warning | No trivy-scan output from a host in Loki for 8 days (per host, 7 hosts) | [advisories](../runbooks/security-alerts.md#advisories) |
 | `LokiShippingStalled` | `shipping.yml` | warning | No log line from a host for 30m (one rule per host) | [shipping](../runbooks/security-alerts.md#shipping) |

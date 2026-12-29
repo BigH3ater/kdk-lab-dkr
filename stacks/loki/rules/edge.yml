@@ -184,8 +184,8 @@ groups:
       # when the affected range cannot be compared), not this rule's.
       - alert: CloudflaredOutdated
         expr: |
-          sum by (version, latest) (count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated"
-            | regexp `Your version (?P<version>\S+) is outdated\. We recommend upgrading it to (?P<latest>\S+)` [25h])) > 0
+          sum by (version) (count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated"
+            | regexp `Your version (?P<version>\S+) is outdated` [25h])) > 0
           and on (version)
           sum by (version) (count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated"
             | regexp `Your version (?P<version>\S+) is outdated` [49h] offset 14d)) > 0
@@ -195,8 +195,8 @@ groups:
           source: loki
           scope: edge
         annotations:
-          summary: "cloudflared {{ $labels.version }} has been outdated for 14+ days (latest {{ $labels.latest }}): merge the Renovate PR for stacks/dmz-proxy"
-          description: "cloudflared on kdk-dkr-dmz-01 has reported its running version {{ $labels.version }} as outdated for at least 14 days (latest {{ $labels.latest }}). Merge the open Renovate PR for cloudflare/cloudflared (its own PR for a month bump, the dmz patch group for a same-month patch; dmz-proxy is a quiet-evening deploy). If there is no such PR, check the Renovate Dependency Dashboard for why it is not raised."
+          summary: "cloudflared {{ $labels.version }} has been outdated for 14+ days: merge the Renovate PR for stacks/dmz-proxy"
+          description: "cloudflared on kdk-dkr-dmz-01 has reported its running version {{ $labels.version }} as outdated for at least 14 days (the newest release is named in its 'is outdated' line). Merge the open Renovate PR for cloudflare/cloudflared (its own PR for a month bump, the dmz patch group for a same-month patch; dmz-proxy is a quiet-evening deploy). If there is no such PR, check the Renovate Dependency Dashboard for why it is not raised."
           runbook: docs/runbooks/security-alerts.md#edge
 
       # Health/state rule: for: 5m debounce per alerting-standards §5.

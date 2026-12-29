@@ -173,9 +173,12 @@ creating LDAP user <name>: entry <dn> already exists` at WARNING and returns `Fa
 is made. The admin "link to LDAP, create in LDAP" action (`user_sync.py`) refuses an
 existing entry too, rather than setting a random password on it. The
 `WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`, critical) is
-the tripwire: it matches that WARNING refusal line, which both callers should never reach
-because they search for the name first (so it means the pre-check was raced or bypassed;
-nothing was changed), and still matches the two pre-v2026.12.0 update lines, should a
+the tripwire: it matches that WARNING refusal line. `create_user()` has two callers, the
+invite flow (`InvitationLDAPHandler`) and `user_sync.convert_user_to_ldap`, and both search
+for the name first, so the line means the pre-check was raced or bypassed and nothing was
+changed. Two benign paths still page: the invite pre-check fails open on an LDAP search
+error (`Cannot look up LDAP user` just before), and a double submit of one invite form
+(the second request is refused). The rule still matches the two pre-v2026.12.0 update lines, should a
 build bring that path back. Wizarr runs at its default `LOG_LEVEL=WARNING`, so its own
 INFO line "Created LDAP user with password" never reaches Loki; `WizarrLdapUserCreated`
 reads lldap's log of the LDAP add instead. Raising Wizarr to INFO is not an option: its

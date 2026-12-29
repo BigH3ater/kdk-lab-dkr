@@ -111,9 +111,12 @@ groups:
       # reporting. It pushes exactly one check=rule_drift line per run (5 lines
       # in the 30d to 2026-12-29, one each Monday), so 8 days = one missed
       # Monday. Without this, a dead weekly run also silences CloudflareRuleDrift.
+      # job="cloudflare-watch" selects the job's own push: Alloy may also ship
+      # the container's stdout as job="docker", which must not keep this quiet
+      # while the push is broken.
       - alert: CloudflareWatchWeeklyMissing
         expr: |
-          absent_over_time({container="cloudflare-watch-weekly"}[8d])
+          absent_over_time({job="cloudflare-watch", container="cloudflare-watch-weekly"}[8d])
         for: 1h
         labels:
           severity: warning
@@ -121,5 +124,5 @@ groups:
           scope: cloudflare-watch
         annotations:
           summary: "No cloudflare-watch-weekly output in Loki for 8 days (weekly rule/DNS drift check silent)"
-          description: "No {container=cloudflare-watch-weekly} line in Loki for 8 days, so the Monday rule_drift check did not report and CloudflareRuleDrift cannot fire. Check Komodo Procedures cloudflare-watch-weekly history, docker logs cloudflare-watch-weekly on kdk-log-01 and /etc/kdk/cloudflare-watch.env."
+          description: "No {job=cloudflare-watch, container=cloudflare-watch-weekly} line (the job's own push) in Loki for 8 days, so the Monday rule_drift check did not report and CloudflareRuleDrift cannot fire. Check Komodo Procedures cloudflare-watch-weekly history, docker logs cloudflare-watch-weekly on kdk-log-01 and /etc/kdk/cloudflare-watch.env."
           runbook: docs/runbooks/security-alerts.md#cloudflare-watch
