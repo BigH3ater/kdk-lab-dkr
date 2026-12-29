@@ -10,6 +10,8 @@ tags: [homelab/process, komodo]
 > step 5.** A 2.4 Core cannot log in to a periphery that has only `passkeys`.
 > An early 2.4 start turns **all 7 servers red at once**, and going back needs
 > the DB restore in step 5.
+> Suggested (owner): convert #711 to a draft in GitHub until step 5, so it
+> cannot be merged by accident.
 
 Komodo 2.4 removes **passkey** auth between Core and Periphery, adds a
 post-quantum key to every key file, and **encrypts secrets on the database with
@@ -241,7 +243,8 @@ sudo install -d -o root -g root -m 0700 /opt/kdk-lab/komodo/pre-2.4 /root/komodo
 sudo cp -a "/opt/kdk-lab/komodo/backups/$D" /opt/kdk-lab/komodo/backups/Stats.gz /opt/kdk-lab/komodo/pre-2.4/
 sudo cp -a /opt/kdk-lab/komodo/keys/. /root/komodo-pre-2.4-keys/   # pre-2.4 core.key, which 2.3 can still read
 # documents per collection in the dump (one JSON document per line); the rollback compares against this
-for f in /opt/kdk-lab/komodo/pre-2.4/"$D"/*.gz /opt/kdk-lab/komodo/pre-2.4/Stats.gz; do printf '%s %s\n' "$(basename "$f" .gz)" "$(sudo zcat "$f" | grep -c .)"; done | awk '$2 > 0' | sort | sudo tee /opt/kdk-lab/komodo/pre-2.4/expected-counts.txt
+# (the glob runs as root: the folder is 0700 root)
+sudo bash -c 'for f in /opt/kdk-lab/komodo/pre-2.4/"$1"/*.gz /opt/kdk-lab/komodo/pre-2.4/Stats.gz; do printf "%s %s\n" "$(basename "$f" .gz)" "$(zcat "$f" | grep -c .)"; done | awk "\$2 > 0" | sort > /opt/kdk-lab/komodo/pre-2.4/expected-counts.txt; cat /opt/kdk-lab/komodo/pre-2.4/expected-counts.txt' _ "$D"   # one line per non-empty collection, Stats included
 ```
 
 **3c. Periphery copies.** On every host, run
@@ -250,8 +253,15 @@ for f in /opt/kdk-lab/komodo/pre-2.4/"$D"/*.gz /opt/kdk-lab/komodo/pre-2.4/Stats
 Then confirm step 2 is done everywhere: on each host,
 `sudo grep -c '^core_public_keys' /etc/komodo/periphery.config.toml` returns `1`.
 
-**3d. Pre-pull everything the upgrade and the rollback need** on kdk-dkr-01. Do
-the same on kdk-dkr-04 for the rehearsal, adding the two DB images:
+**3d. Pull everything the upgrade and the rollback need, on the same day.**
+Every server has `auto_prune = true`, read from the 2026-12-28 dump for all 7.
+Core 2.3.4 then runs `docker image prune -a -f` on each one once a day at the
+UTC day boundary (`helpers/prune.rs`, periphery `api/docker.rs`). Any image
+that no container uses is deleted.
+
+So pull right before the rehearsal (on kdk-dkr-04, adding the two DB images)
+and again right before step 5 (on kdk-dkr-01). Step 5 then keeps the rollback
+images alive with stopped hold containers.
 
 ```bash
 for i in ghcr.io/moghtech/komodo-core:2.4.0@sha256:696ccc8a657c7ebb1020ef3adfd4c02e360f11bd9f58867b01adc36c6bd871aa \
@@ -276,9 +286,18 @@ ssh kdkadmin@10.1.20.20 'sudo tar -C /opt/kdk-lab/komodo/pre-2.4 -cf - .' \
   | ssh kdkadmin@10.1.20.22 'sudo install -d -o root -g root -m 0700 /root/komodo-rehearsal /root/komodo-rehearsal/dump && sudo tar -C /root/komodo-rehearsal/dump -xf -'
 ```
 
-Then run the rest in a root shell on kdk-dkr-04 (`sudo -i`). The rehearsal DB
-password is generated here, lives only in the root-only rehearsal directory and
-is deleted with it. It protects nothing real, so it is not put in 1Password.
+Then run the rest in a root shell on kdk-dkr-04 (`sudo -i`), right after
+pulling the 3d images and the two DB images there.
+
+**Throwaway secrets (owner to confirm).** These are deliberately **not** saved
+to 1Password, as an exception to the same-step rule:
+
+- the rehearsal DB password
+- the JWT secret
+- the Core key pair and encryption key the rehearsal Core generates
+
+They exist only in this root shell and in `/root/komodo-rehearsal`, guard
+nothing real, and are deleted in the cleanup below.
 
 ```bash
 R=/root/komodo-rehearsal; cd $R; D=$(ls -1 dump | grep -E '^[0-9]{4}-' | tail -1); echo "$D"
@@ -302,15 +321,19 @@ rh_mongo() { docker run --rm --network kdk-rehearsal -e U -e P $MONGO mongosh --
 rh_counts() { rh_mongo 'db.getCollectionNames().sort().forEach(c => { const n = db.getCollection(c).countDocuments({}); if (n > 0) print(c + " " + n) })' | sort > "$1"; diff dump/expected-counts.txt "$1" && echo "counts match ($1)"; }
 # 1. restore the dump, as production is today
 rh_restore restore-1.log; rh_counts counts-1.txt
-# 2. first start of Core 2.4 on it (generates the throwaway keys, encrypts the data)
+# 2. a 2.3.4 start first makes the pre-2.4 key pair, as production has; save it like step 3b does
+docker run -d --name kdk-rh-core --label komodo.skip= --network kdk-rehearsal -v $R/keys:/config/keys -e KOMODO_DATABASE_URI -e KOMODO_JWT_SECRET -e KOMODO_HOST=https://komodo-rehearsal.invalid $C234   # no-sudo-ok (root shell)
+sleep 20; docker logs kdk-rh-core 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'Public Key:' | tail -1   # no-sudo-ok (root shell); note this key
+docker stop kdk-rh-core && docker rm kdk-rh-core && cp -a keys keys-pre-2.4   # no-sudo-ok (root shell)
+# 3. first start of Core 2.4 on the same keys (adds the post-quantum key, makes the throwaway encryption key, encrypts the data)
 docker run -d --name kdk-rh-core --label komodo.skip= --network kdk-rehearsal -v $R/keys:/config/keys -e KOMODO_DATABASE_URI -e KOMODO_JWT_SECRET -e KOMODO_HOST=https://komodo-rehearsal.invalid $C240   # no-sudo-ok (root shell)
 sleep 60; docker logs kdk-rh-core 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -iE 'version|public key|encryption key|encrypt|error|panic' | tail -20   # no-sudo-ok (root shell)
 docker run --rm --network container:kdk-rh-core curlimages/curl:8.10.1 -s http://127.0.0.1:9120/version; echo   # no-sudo-ok (root shell); 2.4.0
-# 3. the full rollback: stop 2.4, drop, restore, compare, downgrade the key file, start 2.3.4
+# 4. the full rollback, as in step 5: stop 2.4, drop, restore, compare, put back the saved pre-2.4 core.key, start 2.3.4
 docker stop kdk-rh-core && docker rm kdk-rh-core   # no-sudo-ok (root shell)
 rh_mongo 'printjson(db.dropDatabase())'
 rh_restore restore-2.log; rh_counts counts-2.txt
-openssl pkey -in keys/core.key -out keys/core.key.plain && cp keys/core.key.plain keys/core.key && rm keys/core.key.plain
+install -m 600 -o root -g root keys-pre-2.4/core.key keys/core.key
 docker run -d --name kdk-rh-core --label komodo.skip= --network kdk-rehearsal -v $R/keys:/config/keys -e KOMODO_DATABASE_URI -e KOMODO_JWT_SECRET -e KOMODO_HOST=https://komodo-rehearsal.invalid $C234   # no-sudo-ok (root shell)
 sleep 30; docker logs kdk-rh-core 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -iE 'version|public key|error|panic' | tail -10   # no-sudo-ok (root shell)
 docker run --rm --network container:kdk-rh-core curlimages/curl:8.10.1 -s http://127.0.0.1:9120/version; echo   # no-sudo-ok (root shell); 2.3.4
@@ -321,18 +344,25 @@ docker run --rm --network container:kdk-rh-core curlimages/curl:8.10.1 -s http:/
 - `restore clean` and `counts match` for both runs.
 - Core 2.4 serves `2.4.0`, logs an `Encryption key id` and a public key with a
   `.<fingerprint>`, and logs no `panic`.
-- After the rollback, Core 2.3.4 serves `2.3.4`. It logs the same public key
+- Core 2.4 logs the **same** public key as the first 2.3.4 start, plus the
+  `.<fingerprint>`.
+- After the rollback, Core 2.3.4 serves `2.3.4`. It logs that same public key
   without the fingerprint, and no error about reading the DB.
 - Errors about unreachable servers, git fetches and alerters are expected: the
   network has no egress.
 
-The whole sequence was dry-run on 2026-12-28 on a workstation with a synthetic
-two-document dump and the same images. All of these held:
+The whole sequence, as written here, was dry-run twice on 2026-12-28 on a
+workstation, with a synthetic two-document dump and the same images. The second
+run included the saved-key rollback and the `rm -f -v` cleanup, which also
+removed FerretDB's anonymous `/state` volume. All of these held:
+
+- the same public key across the 2.3.4 start, the 2.4 start (with the
+  fingerprint) and the 2.3.4 start after the rollback
 
 - restore, counts, the 2.4 first start (`Generated a new encryption key`, a
   44-byte key, a fingerprinted public key), the drop and the second restore
-- `openssl pkey` took `core.key` from 189 to 119 bytes, and 2.3.4 then started
-  with the same public key
+- the `openssl pkey` fallback (step 5) took `core.key` from 189 to 119 bytes,
+  and 2.3.4 then started with the same public key
 - `curl https://github.com` from the Core's network namespace failed (`000`)
 - Without the key rewrite, 2.3.4 panics at start with `Private key must be 32
   characters or less, or pkcs8 encoded`
@@ -344,11 +374,12 @@ Note the counts and the time each phase took. Then clean up only what the
 rehearsal made, and exit the root shell:
 
 ```bash
-docker rm -f kdk-rh-core kdk-rh-ferretdb kdk-rh-postgres; docker network rm kdk-rehearsal   # no-sudo-ok (root shell)
+docker rm -f -v kdk-rh-core kdk-rh-ferretdb kdk-rh-postgres; docker network rm kdk-rehearsal   # no-sudo-ok (root shell); -v: FerretDB declares VOLUME /state
 cd / && rm -r /root/komodo-rehearsal; unset U P POSTGRES_PASSWORD FERRETDB_POSTGRESQL_URL KOMODO_CLI_DATABASE_TARGET_PASSWORD KOMODO_DATABASE_URI KOMODO_JWT_SECRET; exit
 ```
 
-The pulled images can stay.
+The pulled images can stay. The daily prune removes them unless something uses
+them.
 
 **Optional canary.** The rehearsal cannot prove that 2.4 Core logs in to a
 2.3.4 periphery, because it has no egress. After step 5, kdk-log-01 (the first
@@ -367,12 +398,12 @@ this form was checked on 2026-12-28.
 ```bash
 openssl rand -base64 32 | tr -d '\n' \
   | jq -Rs '{title: "komodo-encryption-key", category: "PASSWORD", fields: [{id: "password", type: "CONCEALED", purpose: "PASSWORD", label: "password", value: .}]}' \
-  | env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-cluster -
+  | env -u OP_SERVICE_ACCOUNT_TOKEN op item create --vault kdk-cluster --format json - | jq -r .id   # prints only the item id
 op read -n "op://kdk-cluster/komodo-encryption-key/password" \
   | ssh kdkadmin@10.1.20.20 'sudo install -m 600 -o root -g root /dev/stdin /opt/kdk-lab/komodo/keys/encryption.key'
-ssh kdkadmin@10.1.20.20 'sudo wc -c < /opt/kdk-lab/komodo/keys/encryption.key'   # 44
+ssh kdkadmin@10.1.20.20 'sudo stat -c %s /opt/kdk-lab/komodo/keys/encryption.key'   # 44
 [ "$(op read -n 'op://kdk-cluster/komodo-encryption-key/password' | sha256sum | cut -d' ' -f1)" = \
-  "$(ssh kdkadmin@10.1.20.20 'sudo sha256sum < /opt/kdk-lab/komodo/keys/encryption.key' | cut -d' ' -f1)" ] && echo key-matches-1p
+  "$(ssh kdkadmin@10.1.20.20 'sudo sha256sum /opt/kdk-lab/komodo/keys/encryption.key' | cut -d' ' -f1)" ] && echo key-matches-1p
 ```
 
 Core 2.3.4 ignores the file. **Rollback:** delete the file. Nothing has used the
@@ -391,16 +422,29 @@ The merge deploys nothing: `komodo` is `deploy = false` and is skipped by
 
 ```bash
 # laptop: key on the host == 1Password, immediately before the start
-ssh kdkadmin@10.1.20.20 'sudo wc -c < /opt/kdk-lab/komodo/keys/encryption.key'   # 44
+ssh kdkadmin@10.1.20.20 'sudo stat -c %s /opt/kdk-lab/komodo/keys/encryption.key'   # 44
 [ "$(op read -n 'op://kdk-cluster/komodo-encryption-key/password' | sha256sum | cut -d' ' -f1)" = \
-  "$(ssh kdkadmin@10.1.20.20 'sudo sha256sum < /opt/kdk-lab/komodo/keys/encryption.key' | cut -d' ' -f1)" ] && echo key-matches-1p
-# kdk-dkr-01
+  "$(ssh kdkadmin@10.1.20.20 'sudo sha256sum /opt/kdk-lab/komodo/keys/encryption.key' | cut -d' ' -f1)" ] && echo key-matches-1p
+# kdk-dkr-01: same-day pull of the 3d images (the daily prune removes unused ones)
+for i in ghcr.io/moghtech/komodo-core:2.4.0@sha256:696ccc8a657c7ebb1020ef3adfd4c02e360f11bd9f58867b01adc36c6bd871aa \
+         ghcr.io/moghtech/komodo-core:2.3.4@sha256:91b2afd7b3bb2abea0ebd3046d65ec457eb1f3d505868d1d60cb0f8562490ef9 \
+         docker.io/library/mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c; do sudo docker pull -q "$i"; done
 cd /opt/kdk-lab/stacks/komodo
 sudo git fetch -q origin main && sudo git reset -q --hard origin/main
 grep -n 'komodo-core:' stacks/komodo/compose.yaml   # 2.4.0@sha256:696ccc8a...
 cd stacks/komodo
-sudo docker compose pull core && sudo docker compose up -d --no-deps core
+sudo docker compose up -d --no-deps core
 sudo docker logs -f komodo-core-1 2>&1 | grep -iE 'public key|encryption key|generated a new|encrypt|error'
+```
+
+Right after the start, keep the rollback images from the daily prune with
+stopped hold containers. A stopped container keeps its image, and these
+containers never run. They are removed in step 7:
+
+```bash
+sudo docker create --name komodo-core-234-hold --label komodo.skip= ghcr.io/moghtech/komodo-core:2.3.4@sha256:91b2afd7b3bb2abea0ebd3046d65ec457eb1f3d505868d1d60cb0f8562490ef9 >/dev/null
+sudo docker create --name komodo-mongo-hold --label komodo.skip= docker.io/library/mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c >/dev/null
+sudo docker ps -a --filter name=-hold --format '{{.Names}} {{.Status}}'   # both Created
 ```
 
 **Validate:**
@@ -417,21 +461,21 @@ sudo docker logs -f komodo-core-1 2>&1 | grep -iE 'public key|encryption key|gen
   ```bash
   env -u OP_SERVICE_ACCOUNT_TOKEN op item get komodo-encryption-key --vault kdk-cluster --format json \
     | jq --rawfile k <(ssh kdkadmin@10.1.20.20 'sudo cat /opt/kdk-lab/komodo/keys/encryption.key') '(.fields[] | select(.id == "password") | .value) = $k' \
-    | env -u OP_SERVICE_ACCOUNT_TOKEN op item edit komodo-encryption-key --vault kdk-cluster
+    | env -u OP_SERVICE_ACCOUNT_TOKEN op item edit komodo-encryption-key --vault kdk-cluster --format json | jq -r .id
   ```
 
   Then rerun the hash compare.
 - Record the non-secret id:
-  `env -u OP_SERVICE_ACCOUNT_TOKEN op item edit komodo-encryption-key --vault kdk-cluster 'key-id[text]=<id>'`.
+  `env -u OP_SERVICE_ACCOUNT_TOKEN op item edit komodo-encryption-key --vault kdk-cluster 'key-id[text]=<id>' --format json | jq -r .id`.
 - **Required, in the same step:** save the new `core.key` to 1Password. 2.4
   added a post-quantum secret to it in place, and from step 6 every periphery
   pins that secret:
 
   ```bash
   ssh kdkadmin@10.1.20.20 'sudo cat /opt/kdk-lab/komodo/keys/core.key' \
-    | env -u OP_SERVICE_ACCOUNT_TOKEN op document create - --vault kdk-cluster --title komodo-core-key --file-name core.key
+    | env -u OP_SERVICE_ACCOUNT_TOKEN op document create - --vault kdk-cluster --title komodo-core-key --file-name core.key > /dev/null && echo stored
   [ "$(env -u OP_SERVICE_ACCOUNT_TOKEN op document get komodo-core-key --vault kdk-cluster | sha256sum | cut -d' ' -f1)" = \
-    "$(ssh kdkadmin@10.1.20.20 'sudo sha256sum < /opt/kdk-lab/komodo/keys/core.key' | cut -d' ' -f1)" ] && echo core-key-in-1p
+    "$(ssh kdkadmin@10.1.20.20 'sudo sha256sum /opt/kdk-lab/komodo/keys/core.key' | cut -d' ' -f1)" ] && echo core-key-in-1p
   ```
 
 - `/version` returns `2.4.0`.
@@ -446,7 +490,7 @@ sudo docker logs -f komodo-core-1 2>&1 | grep -iE 'public key|encryption key|gen
 - After any `RotateEncryptionKey` (Komodo writes a new `encryption.key`), re-save
   it with the `op item get | jq | op item edit` pipe above, in the same step.
 - After a `core.key` change, use
-  `ssh … 'sudo cat /opt/kdk-lab/komodo/keys/core.key' | env -u OP_SERVICE_ACCOUNT_TOKEN op document edit komodo-core-key --vault kdk-cluster -`.
+  `ssh … 'sudo cat /opt/kdk-lab/komodo/keys/core.key' | env -u OP_SERVICE_ACCOUNT_TOKEN op document edit komodo-core-key --vault kdk-cluster - > /dev/null && echo stored`.
 
 **Lockout points:**
 
@@ -477,6 +521,9 @@ docker run --rm --network komodo_default -e U -e P $MONGO mongosh --quiet --nodb
 diff /opt/kdk-lab/komodo/pre-2.4/expected-counts.txt /root/komodo-restore-counts.txt && echo counts-match
 # 4. the pre-2.4 core.key (same public key, no post-quantum part; 2.3.4 panics on the 2.4 file)
 install -m 600 -o root -g root /root/komodo-pre-2.4-keys/core.key /opt/kdk-lab/komodo/keys/core.key
+#    fallback ONLY if that saved copy is missing: strip the post-quantum key in place (upstream "Downgrading private key files")
+#    K=/opt/kdk-lab/komodo/keys/core.key; openssl pkey -in $K -out $K.plain && cp $K.plain $K && rm $K.plain
+openssl pkey -in /opt/kdk-lab/komodo/keys/core.key -pubout | cmp - /opt/kdk-lab/komodo/keys/core.pub && echo pair-ok
 unset U P KOMODO_CLI_DATABASE_TARGET_USERNAME KOMODO_CLI_DATABASE_TARGET_PASSWORD; exit
 ```
 
@@ -560,6 +607,7 @@ All 7 peripheries are on 2.4, and step 2's `core_public_keys` is in place. On
    night:
    - on kdk-dkr-01: `sudo rm -r /opt/kdk-lab/komodo/pre-2.4 /root/komodo-pre-2.4-keys`
    - on every host: `sudo rm -r /root/periphery-keys.pre-2.4 /root/periphery-keys.2.4-failed /root/periphery.config.toml.pre-2.4`
+   - the image hold containers from step 5, on kdk-dkr-01: `sudo docker rm komodo-core-234-hold komodo-mongo-hold`
 
 **Rollback:** put the `passkeys` line back. It is unused on 2.4, so there is
 nothing to restore.
