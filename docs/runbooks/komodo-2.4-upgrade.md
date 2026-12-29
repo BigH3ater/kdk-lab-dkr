@@ -140,8 +140,18 @@ ssh kdkadmin@<ip> 'sudo journalctl -u periphery --since "-3min" --no-pager | gre
 Pass when the server is green in the UI and the journal shows `Logged in to
 Komodo Core` with **no** `Authenticating using Passkeys` warning.
 
-**Lockout point:** if `core.pub` is missing, periphery 2.3.4 exits at start. If
-it holds the wrong key, periphery rejects Core. Either way the server shows red.
+**Lockout points:**
+
+- Periphery side: if `core.pub` is missing, periphery 2.3.4 exits at start. If
+  it holds the wrong key, periphery rejects Core. Either way the server shows red.
+- Core side: the passkey login never checks the Server's stored periphery key
+  (`info.public_key`). The key login does. If a value is stored and differs, Core
+  logs `Core failed to validate Periphery public key`, and the server shows
+  **Invalid Pubkey**. Fix: confirm the key in the UI after checking it against
+  `sudo sed -n 2p /etc/komodo/keys/periphery.pub` on the host. On 2026-12-28 the
+  value was empty for all 7 servers (from the nightly `Server.gz`), so Core
+  accepts the key and pins it.
+
 **Rollback:** in VS Code, delete the `core_public_keys` line, then
 `sudo systemctl restart periphery`. The passkey login returns.
 
@@ -161,13 +171,17 @@ for v in KOMODO_JWT_SECRET KOMODO_WEBHOOK_SECRET; do sudo docker exec komodo-cor
    ```bash
    D=$(sudo ls -1 /opt/kdk-lab/komodo/backups | grep -E '^[0-9]{4}-' | tail -1); echo "$D"
    sudo install -d -o root -g root -m 0700 /opt/kdk-lab/komodo/pre-2.4 /root/komodo-pre-2.4-keys
-   sudo cp -a "/opt/kdk-lab/komodo/backups/$D" /opt/kdk-lab/komodo/pre-2.4/
+   sudo cp -a "/opt/kdk-lab/komodo/backups/$D" /opt/kdk-lab/komodo/backups/Stats.gz /opt/kdk-lab/komodo/pre-2.4/
    sudo cp -a /opt/kdk-lab/komodo/keys/. /root/komodo-pre-2.4-keys/
    ```
 
 3. On every periphery host: `ssh kdkadmin@<ip> 'sudo cp -a /etc/komodo/keys /root/periphery-keys.pre-2.4 && sudo cp -a /etc/komodo/periphery.config.toml /root/periphery.config.toml.pre-2.4'`.
 4. Confirm step 2 is done everywhere: on each host, `sudo grep -c '^core_public_keys' /etc/komodo/periphery.config.toml` returns `1`.
-5. Check that the 2.3.4 `km` in the image takes the restore flags used in the step 5 rollback: `sudo docker exec komodo-core-1 km database restore --help`.
+5. The step 5 rollback uses the 2.3.4 `km`. Checked on 2026-12-28 against
+   `km database restore --help` and the v2.3.4 source, but never run:
+   `-y`, `--restore-folder <dated folder>`, a backups folder of `/backups`, the
+   `KOMODO_CLI_DATABASE_TARGET_{ADDRESS,USERNAME,PASSWORD,DB_NAME}` variables, and
+   a top-level `Stats.gz` that is restored too (hence the copy above).
 
 ## Step 4 — create the encryption key in 1Password, then write it to the host
 
@@ -272,14 +286,16 @@ config it cannot parse, or an invalid `core_public_keys`. Read
 - Server **Invalid Pubkey**: check that the key in the dialog matches the
   periphery's startup log, then confirm it.
 
-**Rollback (one host):**
+**Rollback (one host).** Swap the whole keys directory back. A copy over the
+top would leave the 2.4 `core.pq` and post-quantum `periphery.key` in place:
 
-1. `sudo systemctl stop periphery`.
-2. Restore `/root/periphery-keys.pre-2.4` over `/etc/komodo/keys`. This also
-   removes `core.pq`.
-3. Re-run the installer from the `v2.3.4` tag with `--version v2.3.4`.
-4. In the UI, accept the Server's key. The dialog drops the post-quantum key
-   that Core keeps for it.
+```bash
+ssh kdkadmin@<ip> 'sudo systemctl stop periphery && sudo mv /etc/komodo/keys /root/periphery-keys.2.4-failed && sudo cp -a /root/periphery-keys.pre-2.4 /etc/komodo/keys && sudo ls -la /etc/komodo/keys'   # periphery.key/.pub + core.pub, no core.pq
+ssh kdkadmin@<ip> 'curl -fsSL https://raw.githubusercontent.com/moghtech/komodo/v2.3.4/scripts/setup-periphery.py | sudo HOME=/root python3 - --version v2.3.4'
+```
+
+Then, in the UI, accept the Server's key. The dialog drops the post-quantum key
+that Core keeps for it.
 
 After the last host, open a follow-up PR:
 
@@ -305,6 +321,11 @@ All 7 peripheries are on 2.4, and step 2's `core_public_keys` is in place. On 2.
    as git and registry tokens and secret Variables. Rotate them if that matters
    ([rotate a secret](rotate-a-secret.md)).
 
+5. A few days after the last step, delete the rollback copies. They hold
+   plaintext secrets, and `pre-2.4/` also goes to the NAS and offsite every night:
+   on kdk-dkr-01, `sudo rm -r /opt/kdk-lab/komodo/pre-2.4 /root/komodo-pre-2.4-keys`;
+   on every host, `sudo rm -r /root/periphery-keys.pre-2.4 /root/periphery-keys.2.4-failed /root/periphery.config.toml.pre-2.4`.
+
 **Rollback:** put the `passkeys` line back. It is unused on 2.4, so there is
 nothing to restore.
 
@@ -321,5 +342,9 @@ nothing to restore.
   deploy.
 - **DB backup files become `0600` root.** `backup-dkr-01`'s rsync runs as root,
   and the NAS keeps uid 0, so the copy still works.
+- 2.4 refuses to deploy a Stack into a compose project that another Stack
+  deployed on the same server. No clash today: the only `project_name` is
+  `monitoring-ext` → `monitoring` on kdk-mon-01, and the compose `name:` values
+  are unique.
 - The dashboard's `ListUpdates` query filters on `start_ts` only. That is still
   allowed: text queries are what 2.4 rejects.
