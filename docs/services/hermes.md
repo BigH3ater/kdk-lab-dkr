@@ -419,8 +419,9 @@ Gold lives beside the vault, in a directory the agent cannot reach, and compose 
 it read-only on the vault's own `wiki/` directory. That directory is only the mount
 point: from the host it looks empty. **The owner's script syncs gold into
 `/opt/kdk-lab/obsidian/kodiak-wiki-gold` and never touches the vault's `wiki/`
-directory.** It copies files, not symlinks: a symlink in gold resolves inside the
-container, so one that points into the vault would show content the agent can change.
+directory.** It copies regular files only: it skips symlinks without following them,
+and never hard-links or moves files out of the vault, because the agent can write the
+vault and a link would let it change what gold shows.
 
 Nothing in the container can write through the read-only mount, root and its
 capabilities included. Tested locally with the stack's capability set, as root and as
@@ -453,10 +454,9 @@ restarts: it fails closed.
 **The mount point.** The agent can write the vault, and the only part of the lock inside
 the vault is its `wiki/` entry. While the lock is in place that entry is busy and cannot
 be changed from inside (above). If it is not a plain directory when the container
-starts, Docker mounts gold somewhere else inside the container, possibly over the
-stack's own config or data directories, or refuses to start; it never mounts any other
-host path. So `vault-guard.sh` (pre_deploy, as root, before the build) does, on every
-deploy:
+starts, the container either fails to start or comes up with gold in the wrong place
+(never another host path). So `vault-guard.sh` (pre_deploy, as root, before the build)
+does, on every deploy:
 
 1. If `hermes` is running without the read-only gold mount (its mountinfo, read from the
    host), stop it first, so nothing can change the vault between the checks and the
@@ -467,7 +467,14 @@ deploy:
    as root. A symlink or a file there is refused.
 3. Create the vault and the gold directory when missing (uid 1000, mode 750); refuse
    either if it is a symlink. Anything left inside the vault's `wiki/` is hidden under
-   the mount and logged as a `note:`.
+   the mount and logged as a `note:`. Never move or copy it into gold; rebuild gold from
+   approved silver items with the owner's script.
+
+The guard reads the container's mountinfo from the host, which works because Periphery
+runs on the host (systemd, [[komodo]]). If it cannot read it, it logs `cannot read the
+mountinfo` and stops hermes too. If the guard stops hermes and then refuses, or a later
+pre_deploy or build step fails, hermes stays down until the cause is fixed and the stack
+is deployed again.
 
 **Never remove or replace the vault's `wiki/` directory on the host.** In a local test,
 removing it while the container ran detached the gold mount at once: the `ro` line left
@@ -550,7 +557,9 @@ ssh kdkadmin@10.1.20.20 'sudo docker logs --since 1h hermes-gateway 2>&1 | grep 
 
 The wiki gold lock ([Wiki vault](#wiki-vault)). The mountinfo line is the check that
 counts; a failed write and matching listings alone are not enough, because gold mounted
-in the wrong place is read-only too and lists the same files.
+in the wrong place is read-only too and lists the same files. In Komodo's deploy log, a
+redeploy with the lock in place shows `[vault-guard] hermes is running with the gold lock
+in place; leaving it running`.
 
 ```bash
 # Authoritative: the read-only mount sits exactly at /vault/kodiak-wiki/wiki and its source is the gold directory (read from the host)

@@ -146,7 +146,7 @@ services:
       # Docker-events watcher pages), then the public status endpoint of the web app
       # (auth_required, providers; no data). Detection only: the web proxy does not wait
       # for it.
-      test: ["CMD-SHELL", "grep -qF ' /vault/kodiak-wiki/wiki ro,' /proc/self/mountinfo && curl -fsS -o /dev/null -m 4 http://127.0.0.1:9120/api/status"]
+      test: ["CMD-SHELL", "/usr/bin/grep -qF ' /vault/kodiak-wiki/wiki ro,' /proc/self/mountinfo && /usr/bin/curl -fsS -o /dev/null -m 4 http://127.0.0.1:9120/api/status"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -32,10 +32,15 @@ absent) log "no $NAME container" ;;
 "false false "*) log "$NAME is not running" ;;
 *)
 	pid=${state##* }
-	if [ "${state%% *}" = true ] && [ "$pid" -gt 0 ] && grep -qF "$LOCK" "/proc/$pid/mountinfo" 2>/dev/null; then
-		log "$NAME is running with the gold lock in place; leaving it running"
+	if [ "${state%% *}" = true ] && [ "$pid" -gt 0 ] && [ -r "/proc/$pid/mountinfo" ]; then
+		if grep -qF "$LOCK" "/proc/$pid/mountinfo"; then
+			log "$NAME is running with the gold lock in place; leaving it running"
+		else
+			log "$NAME is running without the gold lock; stopping it before the checks"
+			docker stop "$NAME" >/dev/null
+		fi
 	else
-		log "$NAME is running without the gold lock; stopping it before the checks"
+		log "cannot read the mountinfo of $NAME (state: $state); stopping it before the checks"
 		docker stop "$NAME" >/dev/null
 	fi
 	;;
