@@ -170,7 +170,12 @@ Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, and the
 `DeeEncoderDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
 was ~18 targets down → 15+ pages without this). `DnsServiceDown` is not
 inhibited: kdk-mon-01 resolves through the AdGuard VIPs, so a full DNS outage
-can fire the blackout too, and the DNS page is the cause.
+can fire the blackout too, and the DNS page is the cause. It is delivered only
+while `.54` (or any resolver) still answers: kdk-mon-01 and the Alertmanager
+container resolve only through `10.1.1.53`/`.54`, and the mail bridge host only
+through `.53`. With every replica or both VIPs down, the Pushover API cannot be
+resolved and nothing is delivered until DNS returns; a non-AdGuard fallback
+resolver for Alertmanager is a separate follow-up.
 
 | Alert | First checks |
 |---|---|
@@ -190,17 +195,19 @@ down together) is `MonitoringBlackout`'s.
 |---|---|
 | `DnsServiceDown` (critical) | The VIP `10.1.1.53` (clients use `.53`/`.54`; only `.53` is probed), or all three AdGuard replicas, failed the `scrypted.kmkdp.com` lookup for 3m while at least one resolver host answers its node scrape. Clients on `.53` fail or wait for the `.54` fallback. `dig @10.1.1.53 scrypted.kmkdp.com` and the same against `.54` and `.120`/`.121`/`.122`; then keepalived on the replica holding the VIP. Inhibits `DnsResolverDown` |
 | `DnsResolverDown` | One replica (`10.1.1.120`–`.122`) failed the lookup for 5m while its host is up; the VIP still serves. Check that host's AdGuard container, and adguardhome-sync if it answers with the wrong address (the probe needs a `10.1.30.x` A record) |
-| `PingTargetDown` | No ICMP reply for 5m from a target with no node_exporter: the gateway `10.1.1.1`, the UniFi console `10.1.3.1` (both kdk-gw-01) or a BMC (`10.1.3.86` hyp-01, `10.1.3.25` nas-01). A BMC's `IdracExporterDown` is inhibited for the same `instance`. A dead gateway is not this alert: it cuts every off-VLAN target and fires `MonitoringBlackout` |
+| `PingTargetDown` | No ICMP reply for 5m from a target with no node_exporter: the gateway `10.1.1.1`, the UniFi console `10.1.3.1` (both kdk-gw-01) or a BMC (`10.1.3.86` hyp-01, `10.1.3.25` nas-01). A BMC's `IdracExporterDown` is inhibited for the same `instance`; on recovery `IdracExporterDown` (120 s scrape) can outlive `PingTargetDown` and send one stray warning, which resolves on its own. A dead gateway is not this alert: it cuts every off-VLAN target and fires `MonitoringBlackout` |
 | `DeeEncoderDown` | A DEE wrapper `/healthz` (`kdk-dee-01` `10.1.1.130`, `kdk-dee-02` `10.1.1.131`, Windows VMs on kdk-hyp-01) failed for 10m. Tdarr lossless-audio jobs on that slot fail. Check the VM in Proxmox and its `dee-wrapper` scheduled task ([kdk-dee-01](../hosts/kdk-dee-01.md)). tdarr-verify (hourly) pages the same fault straight to Pushover |
 
 Backtest, 2026-11-29 to 12-29 (30 s steps, live Prometheus): every failure of
 these jobs longer than 1 min fell in three events, the rest were single
 30–60 s probe misses (DEE 12-09 to 12-11, the dkr-01 ping 12-01), and none of
-the four rules would have paged for any of them. 12-12 22:28 was the DMZ VM (3 min; `InstanceDown`'s);
-12-17 00:17 was a ~2 min network blip with 61 targets down (shorter than every
-`for:`); 12-28 18:26–18:35 was kdk-hyp-01 down ~9 min with its VMs, dns-01
-and both DEE slots included (`MonitoringBlackout` fired; dns-01's host was
-down; DEE stayed under 10m).
+the four rules would have paged for any of them (all times UTC). 12-12 22:28
+UTC was the DMZ VM, 3 min (`MonitoringBlackout` fired 22:29–22:31 UTC);
+12-17 00:17 UTC was a ~2 min network blip with 61 targets down (shorter than
+every `for:`; the blackout stayed pending); 12-28 18:26–18:35 UTC was
+kdk-hyp-01 down ~9 min with its VMs, dns-01 and both DEE slots included
+(`MonitoringBlackout` fired 18:27–18:36 UTC; dns-01's host was down; DEE stayed
+under 10m).
 
 ## Smart-home availability
 

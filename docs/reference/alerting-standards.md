@@ -137,7 +137,10 @@ Live examples (`alertmanager.yml`):
   2026-10-27 02:10–02:50 blackout, ~18 targets down across 4 hosts/subnets). The
   per-target detail stays visible in the Alertmanager UI. `DnsServiceDown` is
   left out on purpose: kdk-mon-01 resolves through the AdGuard VIPs, so a full
-  DNS outage can fire the blackout too and must still page as the cause.
+  DNS outage can fire the blackout too and the DNS page is the cause. It is
+  delivered only while `.54` (or any resolver) answers: Alertmanager resolves
+  Pushover through the AdGuard VIPs alone, so a full AdGuard outage is
+  undeliverable until it gets a non-AdGuard fallback resolver (follow-up).
 - `DnsServiceDown` inhibits `DnsResolverDown` (household DNS down explains each
   replica failing), and `PingTargetDown` inhibits `IdracExporterDown` with
   `equal: [instance]` (a BMC that does not answer ping cannot be scraped).

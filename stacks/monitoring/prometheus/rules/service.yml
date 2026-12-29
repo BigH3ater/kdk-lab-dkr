@@ -43,10 +43,11 @@ groups:
   # Probe jobs that had no rule of their own (alert audit 2026-12-29, M5):
   # blackbox-dns, blackbox-icmp and blackbox-dee only counted towards
   # MonitoringBlackout. Backtest over 2026-11-29..12-29 (30 s steps): every
-  # failure longer than 1 min fell in three events -- 12-12 22:28 (DMZ VM,
-  # 3 min), 12-17 00:17 (61 targets down for ~2 min, a network blip; the
-  # blackout stayed pending) and 12-28 18:26-18:35 (kdk-hyp-01 down ~9 min, its
-  # VMs with it; the blackout fired); the rest were single 30-60 s probe misses
+  # failure longer than 1 min fell in three events (UTC) -- 12-12 22:28 (DMZ
+  # VM, 3 min; the blackout fired 22:29-22:31), 12-17 00:17 (61 targets down
+  # for ~2 min, a network blip; the blackout stayed pending) and 12-28
+  # 18:26-18:35 (kdk-hyp-01 down ~9 min, its VMs with it; the blackout fired
+  # 18:27-18:36); the rest were single 30-60 s probe misses
   # (DEE 12-09..12-11, dkr-01 ping 12-01). The `for:` values and the guards
   # below make none of these rules page for any of them
   # (see docs/runbooks/pushover-alerts.md#probe-jobs).
@@ -86,7 +87,12 @@ groups:
       # the one page. It is NOT inhibited by MonitoringBlackout on purpose:
       # mon-01 resolves through the same VIPs, so a full DNS outage also fails
       # every blackbox-service probe by name and can fire the blackout -- this
-      # alert is then the root cause and must still page. for: 3m, not 2m (an
+      # alert is then the root cause, so it must not be inhibited. Delivery is
+      # NOT guaranteed: mon-01 and the alertmanager container resolve only via
+      # 10.1.1.53/.54 (the mail bridge host only via .53), so the page goes out
+      # while .54 (or any resolver) still answers; a full AdGuard outage cannot
+      # reach Pushover until Alertmanager gets a non-AdGuard fallback resolver
+      # (separate follow-up). for: 3m, not 2m (an
       # exception to the 5m reachability default, alerting-standards §5): the
       # 12-17 network blip failed all four DNS probes for ~2 min, and a
       # household DNS outage should not wait 5m.
