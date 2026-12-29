@@ -75,7 +75,7 @@ tests:
             exp_annotations:
               summary: "dns: household DNS down (VIP 10.1.1.53 or every resolver)"
               runbook: "docs/runbooks/pushover-alerts.md#probe-jobs"
-              description: "The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the scrypted.kmkdp.com lookup for 3m while at least one resolver host is up. Clients cannot resolve names. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then the same against .120/.121/.122, and check keepalived on the VIP holder. A MonitoringBlackout at the same time is expected: mon-01 resolves through the VIP, so every probe by name fails too."
+              description: "The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the scrypted.kmkdp.com lookup for 3m while at least one resolver host is up. Clients using that VIP cannot resolve names, or wait for a fallback to 10.1.1.54. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then the same against .54 and .120/.121/.122, and check keepalived on the VIP holder. A MonitoringBlackout may fire at the same time: mon-01 resolves through the same VIPs, so probes by name fail too."
 
   # Every resolver fails but the VIP still answers (a stale probe target, say):
   # the all-replicas branch alone also fires DnsServiceDown.
@@ -103,7 +103,7 @@ tests:
             exp_annotations:
               summary: "dns: household DNS down (VIP 10.1.1.53 or every resolver)"
               runbook: "docs/runbooks/pushover-alerts.md#probe-jobs"
-              description: "The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the scrypted.kmkdp.com lookup for 3m while at least one resolver host is up. Clients cannot resolve names. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then the same against .120/.121/.122, and check keepalived on the VIP holder. A MonitoringBlackout at the same time is expected: mon-01 resolves through the VIP, so every probe by name fails too."
+              description: "The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the scrypted.kmkdp.com lookup for 3m while at least one resolver host is up. Clients using that VIP cannot resolve names, or wait for a fallback to 10.1.1.54. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then the same against .54 and .120/.121/.122, and check keepalived on the VIP holder. A MonitoringBlackout may fire at the same time: mon-01 resolves through the same VIPs, so probes by name fail too."
 
   # mon-01 uplink loss: every probe AND every node scrape fails. None of the
   # DNS rules fire (MonitoringBlackout is the one page); PingTargetDown and

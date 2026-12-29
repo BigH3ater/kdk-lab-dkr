@@ -43,11 +43,13 @@ groups:
   # Probe jobs that had no rule of their own (alert audit 2026-12-29, M5):
   # blackbox-dns, blackbox-icmp and blackbox-dee only counted towards
   # MonitoringBlackout. Backtest over 2026-11-29..12-29 (30 s steps): every
-  # failure of these jobs fell in three events -- 12-12 22:28 (DMZ VM, 3 min),
-  # 12-17 00:17 (61 targets down for ~2 min, a network blip; the blackout stayed
-  # pending) and 12-28 18:26-18:35 (kdk-hyp-01 down ~9 min, its VMs with it; the
-  # blackout fired). The `for:` values and the guards below make none of these
-  # rules page for any of them (see docs/runbooks/pushover-alerts.md#probe-jobs).
+  # failure longer than 1 min fell in three events -- 12-12 22:28 (DMZ VM,
+  # 3 min), 12-17 00:17 (61 targets down for ~2 min, a network blip; the
+  # blackout stayed pending) and 12-28 18:26-18:35 (kdk-hyp-01 down ~9 min, its
+  # VMs with it; the blackout fired); the rest were single 30-60 s probe misses
+  # (DEE 12-09..12-11, dkr-01 ping 12-01). The `for:` values and the guards
+  # below make none of these rules page for any of them
+  # (see docs/runbooks/pushover-alerts.md#probe-jobs).
   # DnsResolverDown, PingTargetDown and DeeEncoderDown are in the
   # MonitoringBlackout inhibit list; DnsServiceDown deliberately is not.
   - name: probes
@@ -74,16 +76,20 @@ groups:
             on that host and adguardhome-sync (a replica with lost rewrites
             answers, but with the wrong address).
 
-      # What clients use is the VRRP VIP 10.1.1.53 (docs/network.md), so the VIP
-      # failing, or all three replicas failing, is a household DNS outage. The
+      # Clients resolve through the VRRP VIPs 10.1.1.53/.54 (docs/network.md);
+      # .53 is the one probed (.54 is not a probe target). The VIP failing, or
+      # all three replicas failing, is a household DNS outage, or at best every
+      # lookup timing out on .53 before a fallback to .54. The
       # `and on() ... == 1` guard needs at least one resolver HOST to still
       # answer its node_exporter scrape (by IP, no DNS needed): a mon-01 uplink
       # loss takes those down too, so this stays quiet and MonitoringBlackout is
       # the one page. It is NOT inhibited by MonitoringBlackout on purpose:
-      # mon-01 resolves through the VIP, so a real DNS outage also fails every
-      # blackbox-service probe by name and fires the blackout -- this alert is
-      # then the root cause and must still page. for: 3m, not 2m: the 12-17
-      # network blip failed all four DNS probes for ~2 min.
+      # mon-01 resolves through the same VIPs, so a full DNS outage also fails
+      # every blackbox-service probe by name and can fire the blackout -- this
+      # alert is then the root cause and must still page. for: 3m, not 2m (an
+      # exception to the 5m reachability default, alerting-standards §5): the
+      # 12-17 network blip failed all four DNS probes for ~2 min, and a
+      # household DNS outage should not wait 5m.
       - alert: DnsServiceDown
         expr: >-
           (
@@ -101,10 +107,11 @@ groups:
           description: >-
             The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the
             scrypted.kmkdp.com lookup for 3m while at least one resolver host is
-            up. Clients cannot resolve names. Run `dig @10.1.1.53
-            scrypted.kmkdp.com`, then the same against .120/.121/.122, and check
-            keepalived on the VIP holder. A MonitoringBlackout at the same time is expected: mon-01
-            resolves through the VIP, so every probe by name fails too.
+            up. Clients using that VIP cannot resolve names, or wait for a
+            fallback to 10.1.1.54. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then
+            the same against .54 and .120/.121/.122, and check keepalived on the
+            VIP holder. A MonitoringBlackout may fire at the same time: mon-01
+            resolves through the same VIPs, so probes by name fail too.
 
       # ICMP targets with no node_exporter of their own: the gateway (10.1.1.1)
       # and the UniFi console (10.1.3.1), both kdk-gw-01, and the two BMCs.

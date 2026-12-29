@@ -207,8 +207,8 @@ inhibit_rules:
   # blackout also cuts Core off from the peripheries, the same incident.
   # DnsResolverDown / PingTargetDown / DeeEncoderDown (service.yml `probes`)
   # added 2026-12-29. DnsServiceDown is deliberately NOT here: mon-01 resolves
-  # through the AdGuard VIP, so a real DNS outage fails every probe by name and
-  # fires the blackout as well, and the DNS page is then the root cause. Its
+  # through the AdGuard VIPs, so a full DNS outage fails every probe by name and
+  # can fire the blackout as well, and the DNS page is then the root cause. Its
   # expr already stays quiet on a mon-01 uplink loss (see service.yml).
   - source_matchers: ['alertname="MonitoringBlackout"']
     target_matchers: ['alertname=~"InstanceDown|EndpointDown|SmartHomeEndpointDown|CadvisorDown|NetExporterDown|SmartHomeProbeExporterDown|IdracExporterDown|KomodoServerUnreachable|KomodoServerDockerUnavailable|DnsResolverDown|PingTargetDown|DeeEncoderDown"']
