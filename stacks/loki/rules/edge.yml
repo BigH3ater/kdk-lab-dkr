@@ -107,8 +107,9 @@ groups:
       # probe (kdk-edge-probe/1) is split out into EdgeAbsAdminPathProbe below.
       # v3: the web client proxies backup upload/download and item upload through
       # /audiobookshelf/internal-api/ (covered here). Its other admin pages call
-      # /api/... server-side over localhost (Next.js SSR and server actions), so
-      # those never cross Traefik and no path rule can see them.
+      # /api/... server-side over localhost (Next.js SSR and server actions): the
+      # browser only sends GET /audiobookshelf/settings/... pages and server-action
+      # POSTs (`next-action` header) to the page URL, which this rule does not match.
       - alert: EdgeAbsAdminPathHit
         expr: |
           sum(count_over_time({host="kdk-dkr-dmz-01", container="traefik"}
