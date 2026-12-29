@@ -471,7 +471,8 @@ a scheduled job left no trace of a run for longer than its window
    - Did its DeployStack fail? That pages `KomodoRunFailed` too.
 3. `roborock-cert-apply` and `identity-ldaps-refresh` only restart a service.
    Their trace is that container's `action=start`, so a deploy restart also
-   counts. After 18 days with neither, check the certificate the service serves
+   counts. `insta360-flat` is also keyed on its start, because a night with a
+   new trip can run for hours. After 18 days with neither, check the certificate the service serves
    before it expires.
 
 Not covered by these rules, and why:

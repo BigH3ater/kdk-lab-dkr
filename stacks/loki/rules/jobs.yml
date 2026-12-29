@@ -1,11 +1,13 @@
 # Scheduled jobs that did not run (audit H6, 2026-12-29): operational rules.
 #
-# Why not Komodo: Komodo alerts only on a FAILED run (KomodoRunFailed,
-# komodo.yml). A procedure that is disabled, a schedule that never fires and a
-# Komodo Core outage send nothing, and a one-shot's DeployStack succeeds as soon
-# as the container starts, so a run that never got a container leaves no trace.
-# Komodo's ScheduleRun alert type is left out of the alerter on purpose (every
-# run, komodo/resources.toml), and Core logs nothing per scheduled run.
+# Why not Komodo: Komodo alerts only on a run that happens and FAILS
+# (KomodoRunFailed, komodo.yml), a DeployStack that fails before its container
+# exists included. A disabled procedure or stage, a schedule that never fires
+# and a Komodo Core outage send nothing. (A one-shot that starts and then exits
+# non-zero is not Komodo's either: `compose up -d` already succeeded; the
+# docker-event-watch crash page covers it.) Komodo's ScheduleRun alert type is
+# left out of the alerter on purpose (every run, komodo/resources.toml), and
+# Core logs nothing per scheduled run.
 #
 # SIGNAL: docker-event-watch (stacks/observability-agent, every compose host)
 # logs every container exit, whatever the project, before its own page filter:
@@ -13,6 +15,7 @@
 # shipped by that host's Alloy as {host=<host>, container="docker-event-watch"}.
 # One line per run, with the exit code, independent of Komodo. 130/137/143 are
 # left out: a hung job killed by the next run's destroy_before_deploy is not a run.
+# insta360-flat keys on `action=start` instead (long runs, see its rule).
 # Exceptions: cloudflare-watch-weekly and storage-health push their own line to
 # Loki; ldaps / roborock-cert-apply only RESTART a service, so their signal is
 # that container's `action=start` (a deploy restart also counts: either way the
@@ -132,12 +135,15 @@ groups:
 
       # Daily (America/Chicago): immich-albums 02:10 on kdk-dkr-dmz-01,
       # insta360-flat 02:35 on kdk-dkr-04. 26h = one missed run + DST.
+      # insta360-flat keys on its container START, not its exit: a night with
+      # a new trip runs ~35 min per 326 captures (docs/runbooks/imaging.md),
+      # so exit-to-exit gaps can pass 27h while the job is working.
       - alert: ScheduledJobMissing
         expr: |
           sum by (host, procedure) (
               label_replace(absent_over_time({host="kdk-dkr-dmz-01", container="docker-event-watch"} |= "project=immich-albums " |= "action=die" !~ "code=(130|137|143) " [26h]), "procedure", "immich-albums", "", "")
             or
-              label_replace(absent_over_time({host="kdk-dkr-04", container="docker-event-watch"} |= "project=insta360-flat " |= "action=die" !~ "code=(130|137|143) " [26h]), "procedure", "insta360-flat", "", "")
+              label_replace(absent_over_time({host="kdk-dkr-04", container="docker-event-watch"} |= "project=insta360-flat " |= "action=start " [26h]), "procedure", "insta360-flat", "", "")
           )
         for: 1h
         labels:
@@ -147,7 +153,7 @@ groups:
           cadence: daily
         annotations:
           summary: "Scheduled job {{ $labels.procedure }} has not run for 27h ({{ $labels.host }}, daily)"
-          description: "No run of {{ $labels.procedure }} (no container exit from docker-event-watch) on {{ $labels.host }} for 27h: last night's run did not happen. Komodo → Procedures → {{ $labels.procedure }}: disabled, not firing, or failing before its container starts?"
+          description: "No run of {{ $labels.procedure }} (no container exit, for insta360-flat no container start, from docker-event-watch) on {{ $labels.host }} for 27h: last night's run did not happen. Komodo → Procedures → {{ $labels.procedure }}: disabled, not firing, or failing before its container starts?"
           runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
 
       # Weekly (America/Chicago): arr-upgrade-search Sun 04:25 (kdk-dkr-01),
