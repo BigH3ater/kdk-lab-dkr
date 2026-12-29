@@ -199,7 +199,13 @@ back = a revert on the app's main plus a new tag. Setting `branch` back to
   dkr-01 from Komodo's own clone. First move the clone to main, because nothing
   pulls it for this stack (on 2026-12-28 it was still at an October commit that
   is no longer on main, so `git pull` fails): `cd /opt/kdk-lab/stacks/komodo &&
-  sudo git fetch -q origin main && sudo git reset -q --hard origin/main`. Then
+  sudo git fetch -q origin main && sudo git reset -q --hard origin/main`.
+  **Version guard:** run `grep -n 'komodo-core:' stacks/komodo/compose.yaml` and
+  read the tag before going on. Main may already carry a Renovate Core bump. A
+  2.4.x tag before step 5 of the
+  [Komodo 2.4 upgrade](runbooks/komodo-2.4-upgrade.md) means STOP: 2.4 cannot
+  reach passkey-only peripheries, and going back needs a DB restore. Also, the
+  UI Deploy pulls main, so it has the same risk. Then
   `cd stacks/komodo && sudo docker compose up -d --no-deps core` (the pre_deploy
   `op inject` has already rendered `.env` there, and it is gitignored). Or Deploy
   the stack from the Komodo UI while nothing else runs. Core's keys live in

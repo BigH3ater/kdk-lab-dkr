@@ -111,7 +111,7 @@ Core and periphery must track the same release line; pin both to `2.3.4`. The
 | `komodo-db` | Postgres/FerretDB auth | 🟢 self-service | yes — rotate DB + this item together, then redeploy |
 | `komodo-jwt-secret` | Session JWTs | 🟢 self-service | yes — invalidates all sessions |
 | `komodo-passkey` | Core↔periphery auth (removed by the 2.4 upgrade, step 7) | 🔴 never on live alone | must update every periphery host's passkey in the same change |
-| Core key pair (host file `/opt/kdk-lab/komodo/keys/core.key`, not in 1P yet) | Core↔periphery key auth once `core_public_keys` is set | 🔴 never on live alone | a new pair needs `core.pub` re-pinned on all 7 peripheries |
+| Core key pair (host file `/opt/kdk-lab/komodo/keys/core.key`; 1P document `komodo-core-key` from upgrade step 5) | Core↔periphery key auth once `core_public_keys` is set | 🔴 never on live alone | a new pair needs `core.pub` re-pinned on all 7 peripheries; re-save to 1P in the same step |
 | `komodo-webhook-secret` | GitHub webhook HMAC | 🟢 self-service | yes — update the GitHub webhook too |
 | `komodo-admin` | Local admin login | 🟢 self-service | yes |
 | `komodo-github-pat` | Komodo git account `BigH3ater` (clones the private `network-sre-learning`, `obsidian-study-quest` and `stock-research` repos; each must be in the fine-grained PAT's repo list) | 🟡 external party | yes — new fine-grained PAT in GitHub → 1Password + Komodo git account, PullStack, then revoke the old one (rotated 2026-10-28; target: Contents **read-only** on the named repos, with an expiry) |
