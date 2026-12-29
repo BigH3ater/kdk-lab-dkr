@@ -77,7 +77,7 @@ groups:
       # one-time notice. Window = [2h], the event window of the weekly-scan
       # rules in advisories.yml: one page when the weekly run sees a change,
       # auto-resolves ~2h later; the detail stays in Loki
-      # ({container="cloudflare-watch-weekly"}) / Grafana.
+      # ({job="cloudflare-watch", container="cloudflare-watch-weekly"}) / Grafana.
       # History: [8d] until 2026-11-11 overlapped the next run by a day, so a
       # clean run could not clear it. [7d] until 2026-11-16 held one known
       # change firing for a whole week, and the 12h Alertmanager repeat for

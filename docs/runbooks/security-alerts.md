@@ -173,8 +173,9 @@ extra `host` label names the silent host).
 
 `cloudflare.yml`: [cloudflare-watch](../services/cloudflare-watch.md), a
 read-only edge watch for the `kmkdp.com` zone on [[kdk-log-01]]. Hourly lines
-land on `{container="cloudflare-watch"}`, the weekly line on
-`{container="cloudflare-watch-weekly"}`. Each alert names the watch line's
+land on `{job="cloudflare-watch", container="cloudflare-watch"}`, the weekly line on
+`{job="cloudflare-watch", container="cloudflare-watch-weekly"}` (keep the `job=`:
+the host Alloy ships a `{job="docker"}` copy of the same lines). Each alert names the watch line's
 `check`/`drift` fields to open in Grafana → Explore → Loki.
 
 | Alert | First checks |

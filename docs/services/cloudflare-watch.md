@@ -35,7 +35,7 @@ Two one-shots on [[kdk-log-01]] that read the `kmkdp.com` Cloudflare zone with a
 ssh kdkadmin@10.1.20.21 'sudo docker logs cloudflare-watch 2>&1 | tail -4'   # 4 JSON lines, check=tunnel/edge_cert/zone_settings/firewall_events
 # From mon-01 (the laptop cannot reach Loki directly):
 ssh kdkadmin@10.1.20.30 "curl -sG http://10.1.20.21:3100/loki/api/v1/query_range \
-  --data-urlencode 'query={container=\"cloudflare-watch\"} | json | check=\"tunnel\"' --data-urlencode 'since=3h' | head -c 400"
+  --data-urlencode 'query={job=\"cloudflare-watch\", container=\"cloudflare-watch\"} | json | check=\"tunnel\"' --data-urlencode 'since=3h' | head -c 400"
 # Local dry run on a laptop with op (no container, writable state in /tmp):
 CF_API_TOKEN=$(op read op://kdk-cluster/cloudflare-monitor-ro/credential) \
   CF_ZONE=kmkdp.com STATE=/tmp/cfwatch.json python3 stacks/cloudflare-watch/watch.py

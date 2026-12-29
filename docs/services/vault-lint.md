@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: no
 secrets: []
-updated: 2026-12-06
+updated: 2026-12-29
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
