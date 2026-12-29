@@ -27,16 +27,21 @@
 # wizarr-sync 45m, tdarr-*/koreader/storage-health 2h, arr-list-guard 12h,
 # docs-to-vault 6h, immich-albums/insta360-flat 24h, weekly 168h,
 # grocery-weekly-poll 158h, roborock-cert 14d (the 15th -> 1st gap is 17d).
-# Every rule is quiet over that month.
+# Every rule is quiet over that month. The 1st/15th rule's 17 d gap (15th ->
+# 1st) is NOT in that replay: the month held only the 12-01 -> 12-15 gap.
 #
 # One alertname, label `procedure` = the Komodo procedure to open. Alertmanager
-# groups by alertname+host, so many jobs missing on one host at once is ONE page:
-# then suspect Komodo Core (nothing scheduled) or that host's docker-event-watch /
-# obs-socket-proxy / Alloy (the runs happen but no exit reaches Loki), not the jobs.
+# groups by alertname+host, but re-notifies when a new alert joins the group: a
+# blind event-watch on kdk-dkr-01 gives ~2-4 pages in the first hour (the hourly
+# jobs cross their windows at different minutes), then more as slower jobs join.
+# Many jobs missing on one host: suspect Komodo Core (nothing scheduled) or that
+# host's docker-event-watch / obs-socket-proxy / Alloy (the runs happen but no
+# exit reaches Loki), not the jobs.
 # NOT covered here: prune-images (PruneImages runs in periphery, no container;
 # HostDiskSpaceLow catches the effect on /), grocery-weekly (grocery.yml),
 # vault-lint, advisory-watch, trivy-scan, cloudflare-watch (their own *Missing /
-# *Silent rules), publish-docs and gitops-sync (the docs probe, KomodoRunFailed).
+# *Silent rules), publish-docs and gitops-sync (the docs probe, KomodoRunFailed),
+# the deploy-failures Action (no container; KomodoRunFailed on failure only).
 # Adding a scheduled job? Add it to the rule of its cadence below.
 # Runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
 groups:

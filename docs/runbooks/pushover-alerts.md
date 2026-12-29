@@ -457,7 +457,10 @@ a scheduled job left no trace of a run for longer than its window
   verify ran and failed (its own Pushover page has the reasons). It clears at
   the next good night.
 
-1. **Many jobs on one host at once** (one page, grouped by alertname + host):
+1. **Many jobs on one host at once.** Alertmanager groups by alertname + host
+   but re-notifies when a new alert joins the group, so a blind event-watch on
+   kdk-dkr-01 gives about 2-4 pages in the first hour (the hourly jobs cross
+   their windows at different minutes), then more as slower jobs join:
    - Komodo Core is down, so nothing is scheduled. Check `komodo-core-1` on
      kdk-dkr-01.
    - Or that host's docker-event-watch, obs-socket-proxy or Alloy is blind:
@@ -471,15 +474,18 @@ a scheduled job left no trace of a run for longer than its window
    - Did its DeployStack fail? That pages `KomodoRunFailed` too.
 3. `roborock-cert-apply` and `identity-ldaps-refresh` only restart a service.
    Their trace is that container's `action=start`, so a deploy restart also
-   counts. `insta360-flat` is also keyed on its start, because a night with a
-   new trip can run for hours. After 18 days with neither, check the certificate the service serves
-   before it expires.
+   counts. After 18 days with neither, check the certificate the service
+   serves before it expires. `insta360-flat` is also keyed on its start,
+   because a night with a new trip can run for hours.
 
 Not covered by these rules, and why:
 - `prune-images`: PruneImages runs in periphery, so there is no container.
   The effect (disk) is `HostDiskSpaceLow` on `/`.
 - `gitops-sync` and `publish-docs`: covered by `KomodoRunFailed`
   and the docs probe.
+- The `deploy-failures` Action: it runs inside Komodo with no container, so
+  only a failed run pages (`KomodoRunFailed`); a run that never happens does
+  not.
 - Jobs with their own rule: grocery-weekly (`GroceryWeeklySilent`),
   vault-lint, advisory-watch, trivy-scan and cloudflare-watch.
 
