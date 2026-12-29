@@ -2,12 +2,41 @@
 # Alertmanager on kdk-mon-01 (10.1.20.30:9093), which routes source="loki" to
 # Pushover. Every non-hidden file in this directory is loaded by the ruler.
 #
-# LokiShippingStalled: no log line at all from a host for 30 minutes. Each host
-# runs the observability-agent Alloy (Docker logs, label host=<NODE_NAME>) and
-# most also forward syslog (host = the syslog hostname), so silence means the
-# agent, the host or the path to kdk-log-01 is down. One rule per host so the
-# alert names the host even though absent_over_time has no series to carry it.
-# `scope: shipping` is the rule family (alerting-standards §3); `host` is extra.
+# LokiShippingStalled, per log SOURCE (2026-12-29, alerting audit H3):
+#   - The 7 compose hosts: no Docker container log line ({host, job="docker"},
+#     shipped by the observability-agent Alloy through obs-socket-proxy) for
+#     30 minutes. Keyed on job="docker" because every host also forwards
+#     syslog, and a host-wide selector stayed quiet on 2026-12-28 while three
+#     hosts shipped no container logs for ~11 h (proxy stale-inode outage).
+#     That proxy also feeds docker-event-watch, so this alert usually means the
+#     crash pager on that host is blind too.
+#   - The 3 devices with no Docker that forward syslog (kdk-gw-01, kdk-dns-01,
+#     kdk-hyp-01): no {host, job="syslog"} line for 30 minutes.
+# Window: 30-day backtest (2026-11-29..12-29, 5-min buckets) — the quietest
+# docker source (kdk-dkr-04) never had fewer than 161 lines in any 30 min, the
+# quietest syslog device (kdk-hyp-01) 104; the longest empty run on any source
+# was 10 min (kdk-log-01 itself down, 12-28 ~18:30Z). Alloy back-fills a
+# stalled host's docker logs with their original timestamps once it recovers,
+# so live gaps are longer than a backtest shows; 30m + for: 5m leaves room for
+# reboots and agent recreates. One rule per host so the alert names the host
+# even though absent_over_time has no series to carry it. `scope: shipping` is
+# the rule family (alerting-standards §3); `host` is extra. Hosts that ship no
+# logs at all (kdk-dns-02/-03, kdk-nas-01, kdk-pbs-01) have no rule: they would
+# fire forever (docs/runbooks/security-alerts.md#shipping).
+#
+# DockerEventWatchBlind: a host still ships Docker logs but docker-event-watch
+# (the per-host crash pager) logged no "event-watch heartbeat: events stream
+# up" line for 15 min. The heartbeat is only written while its `docker events`
+# stream is up and a bounded events call through the proxy succeeds
+# (stacks/observability-agent/docker-event-watch.sh), so this covers the
+# watcher stopped, hung or unable to read events. When the whole docker source
+# of a host is gone (proxy down), the left side is empty too and only
+# LokiShippingStalled fires for it: one incident, one page. The left window
+# (5m) is shorter than the heartbeat window (15m), so on a proxy outage the
+# docker side empties first and this rule never goes pending; every host had
+# at least one docker line in every 5-min bucket of the 30-day backtest.
+# for: 15m covers an agent redeploy and the ruler loading this rule before the
+# new script is running on every host.
 #
 # Runbook: docs/runbooks/security-alerts.md#shipping
 groups:
@@ -15,7 +44,7 @@ groups:
     interval: 1m
     rules:
       - alert: LokiShippingStalled
-        expr: absent_over_time({host="kdk-dkr-01"}[30m])
+        expr: absent_over_time({host="kdk-dkr-01", job="docker"}[30m])
         for: 5m
         labels:
           severity: warning
@@ -23,11 +52,11 @@ groups:
           scope: shipping
           host: kdk-dkr-01
         annotations:
-          summary: "No logs from kdk-dkr-01 in Loki for 30m"
-          description: "Check the alloy container on kdk-dkr-01 (observability-agent stack), its LOKI_HOST, and that it can reach 10.1.20.21:3100."
+          summary: "No Docker container logs from kdk-dkr-01 in Loki for 30m"
+          description: "Alloy on kdk-dkr-01 shipped no container log line (syslog does not count). Check obs-socket-proxy first (it also feeds docker-event-watch, so crash paging there is likely blind), then the alloy container, its LOKI_HOST and the path to 10.1.20.21:3100."
           runbook: docs/runbooks/security-alerts.md#shipping
       - alert: LokiShippingStalled
-        expr: absent_over_time({host="kdk-dkr-dmz-01"}[30m])
+        expr: absent_over_time({host="kdk-dkr-dmz-01", job="docker"}[30m])
         for: 5m
         labels:
           severity: warning
@@ -35,11 +64,11 @@ groups:
           scope: shipping
           host: kdk-dkr-dmz-01
         annotations:
-          summary: "No logs from kdk-dkr-dmz-01 in Loki for 30m"
-          description: "Check the alloy container on kdk-dkr-dmz-01 (observability-agent stack), its LOKI_HOST, and that it can reach 10.1.20.21:3100."
+          summary: "No Docker container logs from kdk-dkr-dmz-01 in Loki for 30m"
+          description: "Alloy on kdk-dkr-dmz-01 shipped no container log line (syslog does not count). Check obs-socket-proxy first (it also feeds docker-event-watch, so crash paging there is likely blind), then the alloy container, its LOKI_HOST and the path to 10.1.20.21:3100."
           runbook: docs/runbooks/security-alerts.md#shipping
       - alert: LokiShippingStalled
-        expr: absent_over_time({host="kdk-dkr-02"}[30m])
+        expr: absent_over_time({host="kdk-dkr-02", job="docker"}[30m])
         for: 5m
         labels:
           severity: warning
@@ -47,11 +76,11 @@ groups:
           scope: shipping
           host: kdk-dkr-02
         annotations:
-          summary: "No logs from kdk-dkr-02 in Loki for 30m"
-          description: "Check the alloy container on kdk-dkr-02 (observability-agent stack), its LOKI_HOST, and that it can reach 10.1.20.21:3100."
+          summary: "No Docker container logs from kdk-dkr-02 in Loki for 30m"
+          description: "Alloy on kdk-dkr-02 shipped no container log line (syslog does not count). Check obs-socket-proxy first (it also feeds docker-event-watch, so crash paging there is likely blind), then the alloy container, its LOKI_HOST and the path to 10.1.20.21:3100."
           runbook: docs/runbooks/security-alerts.md#shipping
       - alert: LokiShippingStalled
-        expr: absent_over_time({host="kdk-dkr-03"}[30m])
+        expr: absent_over_time({host="kdk-dkr-03", job="docker"}[30m])
         for: 5m
         labels:
           severity: warning
@@ -59,11 +88,11 @@ groups:
           scope: shipping
           host: kdk-dkr-03
         annotations:
-          summary: "No logs from kdk-dkr-03 in Loki for 30m"
-          description: "Check the alloy container on kdk-dkr-03 (observability-agent stack), its LOKI_HOST, and that it can reach 10.1.20.21:3100."
+          summary: "No Docker container logs from kdk-dkr-03 in Loki for 30m"
+          description: "Alloy on kdk-dkr-03 shipped no container log line (syslog does not count). Check obs-socket-proxy first (it also feeds docker-event-watch, so crash paging there is likely blind), then the alloy container, its LOKI_HOST and the path to 10.1.20.21:3100."
           runbook: docs/runbooks/security-alerts.md#shipping
       - alert: LokiShippingStalled
-        expr: absent_over_time({host="kdk-mon-01"}[30m])
+        expr: absent_over_time({host="kdk-mon-01", job="docker"}[30m])
         for: 5m
         labels:
           severity: warning
@@ -71,11 +100,11 @@ groups:
           scope: shipping
           host: kdk-mon-01
         annotations:
-          summary: "No logs from kdk-mon-01 in Loki for 30m"
-          description: "Check the alloy container on kdk-mon-01 (observability-agent stack), its LOKI_HOST, and that it can reach 10.1.20.21:3100."
+          summary: "No Docker container logs from kdk-mon-01 in Loki for 30m"
+          description: "Alloy on kdk-mon-01 shipped no container log line (syslog does not count). Check obs-socket-proxy first (it also feeds docker-event-watch, so crash paging there is likely blind), then the alloy container, its LOKI_HOST and the path to 10.1.20.21:3100."
           runbook: docs/runbooks/security-alerts.md#shipping
       - alert: LokiShippingStalled
-        expr: absent_over_time({host="kdk-log-01"}[30m])
+        expr: absent_over_time({host="kdk-log-01", job="docker"}[30m])
         for: 5m
         labels:
           severity: warning
@@ -83,11 +112,11 @@ groups:
           scope: shipping
           host: kdk-log-01
         annotations:
-          summary: "No logs from kdk-log-01 in Loki for 30m"
-          description: "Check the alloy container on kdk-log-01 (observability-agent stack), its LOKI_HOST, and that it can reach 10.1.20.21:3100."
+          summary: "No Docker container logs from kdk-log-01 in Loki for 30m"
+          description: "Alloy on kdk-log-01 shipped no container log line (syslog does not count). Check obs-socket-proxy first (it also feeds docker-event-watch, so crash paging there is likely blind), then the alloy container, its LOKI_HOST and the path to 10.1.20.21:3100."
           runbook: docs/runbooks/security-alerts.md#shipping
       - alert: LokiShippingStalled
-        expr: absent_over_time({host="kdk-dkr-04"}[30m])
+        expr: absent_over_time({host="kdk-dkr-04", job="docker"}[30m])
         for: 5m
         labels:
           severity: warning
@@ -95,6 +124,57 @@ groups:
           scope: shipping
           host: kdk-dkr-04
         annotations:
-          summary: "No logs from kdk-dkr-04 in Loki for 30m"
-          description: "Check the alloy container on kdk-dkr-04 (observability-agent stack), its LOKI_HOST, and that it can reach 10.1.20.21:3100."
+          summary: "No Docker container logs from kdk-dkr-04 in Loki for 30m"
+          description: "Alloy on kdk-dkr-04 shipped no container log line (syslog does not count). Check obs-socket-proxy first (it also feeds docker-event-watch, so crash paging there is likely blind), then the alloy container, its LOKI_HOST and the path to 10.1.20.21:3100."
+          runbook: docs/runbooks/security-alerts.md#shipping
+      - alert: LokiShippingStalled
+        expr: absent_over_time({host="kdk-gw-01", job="syslog"}[30m])
+        for: 5m
+        labels:
+          severity: warning
+          source: loki
+          scope: shipping
+          host: kdk-gw-01
+        annotations:
+          summary: "No syslog from kdk-gw-01 in Loki for 30m"
+          description: "kdk-gw-01 runs no Alloy; its only log source is syslog to the receiver on kdk-log-01. Check the gateway's remote-syslog setting in UniFi (target 10.1.20.21:514) and that its sender address 10.1.20.1 is in kdk-log-01's log_clients_v4 set."
+          runbook: docs/runbooks/security-alerts.md#shipping
+      - alert: LokiShippingStalled
+        expr: absent_over_time({host="kdk-dns-01", job="syslog"}[30m])
+        for: 5m
+        labels:
+          severity: warning
+          source: loki
+          scope: shipping
+          host: kdk-dns-01
+        annotations:
+          summary: "No syslog from kdk-dns-01 in Loki for 30m"
+          description: "kdk-dns-01 runs no Alloy; its only log source is syslog to the receiver on kdk-log-01. Check its syslog forwarder to syslog.kmkdp.com:514 and that 10.1.1.120 is in kdk-log-01's log_clients_v4 set."
+          runbook: docs/runbooks/security-alerts.md#shipping
+      - alert: LokiShippingStalled
+        expr: absent_over_time({host="kdk-hyp-01", job="syslog"}[30m])
+        for: 5m
+        labels:
+          severity: warning
+          source: loki
+          scope: shipping
+          host: kdk-hyp-01
+        annotations:
+          summary: "No syslog from kdk-hyp-01 in Loki for 30m"
+          description: "kdk-hyp-01 runs no Alloy; its only log source is syslog to the receiver on kdk-log-01. Check rsyslog on the Proxmox host (systemctl status rsyslog; forwarder /etc/rsyslog.d/60-syslog-kmkdp.conf) and that 10.1.1.100 is in kdk-log-01's log_clients_v4 set."
+          runbook: docs/runbooks/security-alerts.md#shipping
+      - alert: DockerEventWatchBlind
+        expr: |
+          sum by (host) (count_over_time({job="docker"}[5m]))
+            unless on (host)
+          sum by (host) (count_over_time({job="docker", container="docker-event-watch"}
+            |= "event-watch heartbeat: events stream up" [15m]))
+        for: 15m
+        labels:
+          severity: warning
+          source: loki
+          scope: shipping
+        annotations:
+          summary: "docker-event-watch blind on {{ $labels.host }}: no heartbeat for 15m+"
+          description: "The crash pager on {{ $labels.host }} cannot read Docker events (or is not running), so container crashes there page nobody. docker logs docker-event-watch on the host: look for EVENTS STREAM FAILED and its error text."
           runbook: docs/runbooks/security-alerts.md#shipping

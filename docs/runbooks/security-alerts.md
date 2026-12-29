@@ -162,12 +162,26 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 
 ## Shipping
 
-`shipping.yml`: one `LokiShippingStalled` rule per host (`scope: shipping`; the
-extra `host` label names the silent host).
+`shipping.yml` (`scope: shipping`): one `LokiShippingStalled` rule per log
+source, so one source cannot hide another (before 2026-12-29 a host's syslog
+kept the rule quiet while its Docker logs were gone). The extra `host` label
+names the silent host. Compose hosts are keyed on `{host, job="docker"}`
+(Alloy through `obs-socket-proxy`); kdk-gw-01, kdk-dns-01 and kdk-hyp-01, which
+run no Alloy, on `{host, job="syslog"}`. `DockerEventWatchBlind` watches the
+crash pager's heartbeat.
+
+kdk-dns-02, kdk-dns-03, kdk-nas-01 and kdk-pbs-01 ship no logs at all, so they
+have no rule (it would fire forever). kdk-nas-01 (`10.1.3.5`) is already in
+kdk-log-01's `log_clients_v4` set ("NAS syslog (when configured)" in
+[network](../network.md)) but has sent nothing in 30 days; dns-02
+(`10.1.1.121`), dns-03 (`10.1.1.122`) and pbs-01 (`10.1.1.102`) are not in that
+set. Add a `{host, job="syslog"}` rule here once one of them ships.
 
 | Alert | First checks |
 |---|---|
-| `LokiShippingStalled` | No line at all from that host for 30 min. On the host: `docker ps --filter name=alloy`, `docker logs alloy --tail 20`; `LOKI_HOST` must be `10.1.20.21`. Path: the host's IP must be in kdk-log-01's `log_clients_v4` set (`sudo nft list set inet kdk-input log_clients_v4`) and, for the DMZ, the UniFi rule `192.168.191.20 → 10.1.20.21:3100`. All hosts at once = kdk-log-01 or Loki down: `curl -s http://10.1.20.21:3100/ready` from mon-01 |
+| `LokiShippingStalled` (compose host) | No Docker container log line from that host for 30 min (syslog does not count), so crash paging there is probably blind too. On the host, the proxy first: `sudo docker inspect obs-socket-proxy --format '{{.State.Health.Status}}'` (`unhealthy` = the `obs-socket-proxy` row in [observability troubleshooting](../services/observability.md#troubleshooting); `sudo docker restart obs-socket-proxy` recovers it). Then `docker ps --filter name=alloy`, `docker logs alloy --tail 20`; `LOKI_HOST` must be `10.1.20.21`. Path: the host's IP must be in kdk-log-01's `log_clients_v4` set (`sudo nft list set inet kdk-input log_clients_v4`) and, for the DMZ, the UniFi rule `192.168.191.20 → 10.1.20.21:3100`. All hosts at once = kdk-log-01 or Loki down: `curl -s http://10.1.20.21:3100/ready` from mon-01 |
+| `LokiShippingStalled` (kdk-gw-01, kdk-dns-01, kdk-hyp-01) | No syslog line from that device for 30 min. All three at once = the syslog receiver (the `loki` stack Alloy on kdk-log-01, `:514`). One device: its forwarder (kdk-hyp-01: `systemctl status rsyslog`, `/etc/rsyslog.d/60-syslog-kmkdp.conf`; kdk-gw-01: the UniFi remote-syslog setting) and its sender IP in `log_clients_v4` (gw-01 sends from `10.1.20.1`) |
+| `DockerEventWatchBlind` | The host ships Docker logs but docker-event-watch logged no `event-watch heartbeat: events stream up` line for 15 min, so container crashes there page nobody. On the host: `sudo docker ps --filter name=docker-event-watch` (running?), then `sudo docker logs --since 1h docker-event-watch 2>&1 \| grep -E 'EVENTS STREAM FAILED\|heartbeat\|restored'` (the failure line carries the Docker CLI error) and `sudo docker exec docker-event-watch docker version --format '{{.Server.Version}}'`. Running but no heartbeat or failure lines at all = the script is hung: `RestartStack observability-agent-<host>` in Komodo. All 7 hosts right after a merge = the new script did not deploy (compare the `kdk.config-sha` label on each host's `docker-event-watch`) |
 
 ## Cloudflare watch
 
