@@ -110,7 +110,7 @@ stack's server — moving the stack moved the record).
 
 ## Observability
 
-No dashboard and no blackbox probe yet (add `/j/TEST` 200 + `/admin` 302 when published); the `wizarr-sync` run pages
+No dashboard. kdk-mon-01 probes `https://wizarr.kmkdp.com/favicon.ico` (the `wizarr-public` router, no Authelia; strict 2xx), so a dead app pages `EndpointDown`; the `wizarr-sync` run pages
 Pushover on error (and on any change it made).
 
 ## Architecture

@@ -148,7 +148,7 @@ service availability from kdk-mon-01's external vantage point.
 | Alert | First checks |
 |---|---|
 | `InstanceDown` (critical) | `node_exporter` on the host is unscrapable 5m. Is the host up (ping / console)? If up, is the exporter running? |
-| `EndpointDown` (critical) | A `*.kmkdp.com` HTTPS probe failed 5m (a ForwardAuth 302 counts as up, so this is a real outage). Confirm it is an outage, not a deploy blip; check the stack on its host |
+| `EndpointDown` (critical) | A `blackbox-service` probe failed 5m: an app health path (strict 2xx, so an Authelia 401 there means a missing bypass), a route-level `/` (Authelia 401 / allowlist 403 count as up, so DOWN = Traefik 404, the container is gone or unhealthy), or a TCP check (LDAPS TLS on `lldap.kmkdp.com:6360`, Proton bridge SMTP banner on `10.1.20.20:25`). Confirm it is an outage, not a deploy blip; check the stack on its host |
 | `CadvisorDown` | cAdvisor on the host is unscrapable 5m; container metrics are blind. Restart the `cadvisor` service |
 | `NetExporterDown` | A network exporter on kdk-dkr-01 (unpoller / adguard / snmp) is down 10m; the Network dashboards are blind, and with unpoller down so are the UniFi metric alerts. An unpoller that answers but cannot poll the controller does **not** trip this (it serves a cached snapshot, `up` stays 1): that is `UnifiExporterStale` ([UniFi network](#unifi-network)). Check the `net-exporters` stack |
 | `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance |

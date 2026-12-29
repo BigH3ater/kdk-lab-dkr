@@ -854,6 +854,38 @@ access_control:
       resources:
         - '^/healthz$'
         - '^/opensearch\.xml$'
+    # Audit M3 (2026-12-29): the kdk-mon-01 blackbox probe must reach the app, not
+    # Authelia's 401. Each path is the app's own unauthenticated health endpoint and
+    # returns no data (checked from inside the proxy network 2026-12-29):
+    #   bazarr       GET /api/system/ping -> {"status": "OK"}
+    #   trailarr     GET /status          -> {"status":"healthy"}
+    #   alertmanager GET /-/healthy       -> OK
+    #   users (LLDAP) GET /health         -> 200, empty body
+    #   nexroll      GET /health          -> {"status":"healthy"}
+    # Exact path, no query (resources match path+query). Everything else on these
+    # hosts falls through to their two_factor rules below. Probes:
+    # stacks/monitoring/prometheus/prometheus.yml (blackbox-service, http_2xx).
+    - policy: bypass
+      domain:
+        - 'bazarr.kmkdp.com'
+      resources:
+        - '^/api/system/ping$'
+    - policy: bypass
+      domain:
+        - 'trailarr.kmkdp.com'
+      resources:
+        - '^/status$'
+    - policy: bypass
+      domain:
+        - 'alertmanager.kmkdp.com'
+      resources:
+        - '^/-/healthy$'
+    - policy: bypass
+      domain:
+        - 'users.kmkdp.com'
+        - 'nexroll.kmkdp.com'
+      resources:
+        - '^/health$'
     # Lab admin page (stacks/dashboard, mealplan sidecar, internal Traefik,
     # forwardauth@file): live status, firing alerts, sign-ins, syslog search.
     # jmack only (there is no admins group); the sidecar re-checks Remote-User

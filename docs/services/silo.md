@@ -287,7 +287,9 @@ or **Deploy** the stack in Komodo (the `pre_deploy` checks the mounts first). A
 separate follow-up.
 
 A start that fails at boot raises **no alert**: there is no container `die` event for
-docker-event-watch and no blackbox probe for Silo. After any dmz-01 reboot, check
+docker-event-watch. The blackbox probes of `silo.kmkdp.com/api/v1/health` and
+`silo-jf.kmkdp.com/System/Info/Public` (kdk-mon-01) page `EndpointDown` after 5m
+if Silo never comes up. After any dmz-01 reboot, also check
 `sudo docker ps -a --filter name=silo` by hand (lists `silo` and `silo-smtp-relay`).
 
 ## Rollback
