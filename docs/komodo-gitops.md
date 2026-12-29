@@ -262,6 +262,11 @@ kdk-mon-01 has `auto_pull = false` (Docker Hub rate-limits the Pi). A changed
 tag still pulls on `compose up` because the image is missing; if the pull is
 denied, pull it on the Pi by hand and redeploy.
 
+`dns-reconcile` has `auto_pull = false` too (since 2026-12-29). RunSync and
+the gitops-sync `dns` stage each deploy it every tick, and the per-run pull
+failed the stage on every Docker Hub 5xx. A digest bump pulls the same way as
+on mon-01; a 5xx then fails that one tick and the next tick retries.
+
 ## Image cleanup — weekly prune
 
 Docker never deletes old images by itself. The `prune-images` Procedure
