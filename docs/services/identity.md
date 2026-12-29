@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [authelia-app-secrets, authelia-postgres, authelia-redis, lldap-admin, lldap-authelia-bind, lldap-app-secrets, proton-bridge-smtp]
-updated: 2026-12-13
+updated: 2026-12-28
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -119,7 +119,7 @@ LLDAP serves **LDAPS on 6360** with the lab's **Let's Encrypt wildcard** (since 
 
 The `netbox` client and the dead `learn-k3s`, `swagger`, `grafana-embed` rules were removed (no stack serves them). Every client secret file under `/secrets/authelia-app-secrets/` now holds a `$pbkdf2-sha512$` digest; the apps keep the plaintext.
 
-**Wizarr's directory account (blast radius).** Wizarr's LDAP service account `uid=wizarr` and Authelia's `uid=authelia-bind` are both in `lldap_password_manager`. That group can create users and **reset the password of every directory user who is not in `lldap_admin`**: household SSO identities and service binds such as `jellyfin-bind`. A Wizarr compromise, a leak of its data directory, or the invite flow's existing-account overwrite (wizarr audit F1) can therefore take over any non-admin SSO identity. The owner keeps Wizarr's LDAP creation on. Mitigations: invite links go to trusted recipients only, with 24 h expiry. Members of `lldap_admin` cannot be reset by either account. The tripwire is the Loki alert `WizarrLdapExistingUserTouched` from the wizarr audit (§7, D3): it matches the log lines `already exists, updating attributes` / `Updated LDAP user password` at severity critical → Pushover. It is **not in the repo yet** and lands with the Loki ruler work. When it fires, check the named user's password and 2FA devices in `users.kmkdp.com`.
+**Wizarr's directory account (blast radius).** Wizarr's LDAP service account `uid=wizarr` is in **`lldap_admin`** (since 2026-10-29: `lldap_password_manager` cannot create users, see [[wizarr]] § Wizarr → LLDAP). Authelia's `uid=authelia-bind` is in `lldap_password_manager` only, which can reset the password of every directory user who is not in `lldap_admin`. The Wizarr bind is an admin bind: a Wizarr compromise or a leak of its data directory can take over **any** directory identity, `lldap_admin` members and `admin` included, and Wizarr can now also delete the entry it created itself when a signup makes no media-server account (`remove_created_user()`, v2026.12.x). The invite flow's existing-account overwrite (wizarr audit F1) is closed: upstream refuses existing entries since v2026.12.0, and the local build checks that code by hash ([[wizarr]] § Local image). The owner keeps Wizarr's LDAP creation on. Mitigations: invite links go to trusted recipients only, with 24 h expiry. The Loki alert `WizarrLdapExistingUserTouched` (`stacks/loki/rules/wizarr.yml`, wizarr audit §7 D3, critical → Pushover) stays as a tripwire, but the lines it matches (`already exists, updating attributes` / `Updated LDAP user password`) are no longer in upstream's code. When it fires, check the named user's password and 2FA devices in `users.kmkdp.com`.
 
 ## Configuration
 
