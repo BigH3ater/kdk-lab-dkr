@@ -128,7 +128,9 @@ Live examples (`alertmanager.yml`):
   obviously cannot deliver, so that is the same incident; but
   `LokiRulerConfigReloadFailed` (a bad rule file) is **not** inhibited, because
   it is unrelated. It also inhibits `LokiRulerNotificationsDropped` (the ruler
-  drops alerts it cannot hand to the missing `:9093`).
+  drops alerts it cannot hand to the missing `:9093`). `LokiRulerCannotNotify`
+  and `LokiRulerNoAlertmanager` inhibit `LokiRulerNotificationsDropped` too, so a
+  broken log-01 → `:9093` path pages once.
 - `InstanceDown` for kdk-log-01 (`instance="10.1.20.21:9100"`; node-external has
   no `host` label) inhibits `LokiDown`: a host down takes Loki with it.
   `LokiDown` waits `7m` against `InstanceDown`'s `5m` so the source is already

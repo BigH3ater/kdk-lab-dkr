@@ -66,8 +66,12 @@ tests:
       values: 1x40
     - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
       values: 60+60x40
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
+      values: 60x40
     - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="b"}
       values: 60+60x9 600x30
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="b"}
+      values: 60x40
     alert_rule_test:
     - eval_time: 30m
       alertname: LokiRulerStalled
@@ -84,7 +88,7 @@ tests:
         exp_annotations:
           summary: Loki ruler on kdk-log-01 is not evaluating its rules
           runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
-          description: 'Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule group has not evaluated for 10 min, no rule groups are loaded, or most evaluations are failing. Log-based alerts are not firing. Check `docker logs --tail 100 loki` on kdk-log-01 and `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via mon-01) for groups with lastError or an old lastEvaluation.'
+          description: 'Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule group has not evaluated for 10 min and two of its intervals, no rule groups are loaded, or most evaluations are failing. Log-based alerts are not firing. Check `docker logs --tail 100 loki` on kdk-log-01 and `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via mon-01) for groups with lastError or an old lastEvaluation.'
   # LokiRulerStalled A: a restart at minute 30 leaves ts=0 for 2 min -> quiet
   - interval: 1m
     input_series:
@@ -92,6 +96,8 @@ tests:
       values: 1x29 0 1x20
     - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
       values: 60+60x28 _ 0 0 1920+60x17
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
+      values: 60x28 _ 60x19
     alert_rule_test:
     - eval_time: 31m
       alertname: LokiRulerStalled
@@ -99,6 +105,68 @@ tests:
     - eval_time: 45m
       alertname: LokiRulerStalled
       exp_alerts: []
+  # LokiRulerStalled A: a healthy 5m group (age up to ~5 min between runs) next to a 60s group -> quiet
+  - interval: 1m
+    input_series:
+    - series: up{job="loki",host="kdk-log-01",instance="10.1.20.21:3100"}
+      values: 1x60
+    - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
+      values: 60+60x60
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
+      values: 60x60
+    - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="slow"}
+      values: 0 0 0 0 0 300 300 300 300 300 600 600 600 600 600 900 900 900 900 900 1200 1200 1200 1200 1200 1500 1500 1500 1500 1500 1800 1800 1800 1800 1800 2100 2100 2100 2100 2100 2400 2400 2400 2400 2400 2700 2700 2700 2700 2700 3000 3000 3000 3000 3000 3300 3300 3300 3300 3300 3600
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="slow"}
+      values: 300x60
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: LokiRulerStalled
+      exp_alerts: []
+    - eval_time: 59m
+      alertname: LokiRulerStalled
+      exp_alerts: []
+  # LokiRulerStalled A: a healthy 30m group (age up to ~30 min, far over the fixed 600 s) -> quiet
+  - interval: 1m
+    input_series:
+    - series: up{job="loki",host="kdk-log-01",instance="10.1.20.21:3100"}
+      values: 1x60
+    - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="slow"}
+      values: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 1800 3600
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="slow"}
+      values: 1800x60
+    alert_rule_test:
+    - eval_time: 29m
+      alertname: LokiRulerStalled
+      exp_alerts: []
+    - eval_time: 59m
+      alertname: LokiRulerStalled
+      exp_alerts: []
+  # LokiRulerStalled A: a 5m group that stops after its minute-10 run -> age > 600 s from minute 21, fires at 31m
+  - interval: 1m
+    input_series:
+    - series: up{job="loki",host="kdk-log-01",instance="10.1.20.21:3100"}
+      values: 1x60
+    - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="slow"}
+      values: 0 0 0 0 0 300 300 300 300 300 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="slow"}
+      values: 300x60
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: LokiRulerStalled
+      exp_alerts: []
+    - eval_time: 31m
+      alertname: LokiRulerStalled
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          source: external-monitor
+          scope: alerting-pipeline
+          job: loki
+          host: kdk-log-01
+        exp_annotations:
+          summary: Loki ruler on kdk-log-01 is not evaluating its rules
+          runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
+          description: 'Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule group has not evaluated for 10 min and two of its intervals, no rule groups are loaded, or most evaluations are failing. Log-based alerts are not firing. Check `docker logs --tail 100 loki` on kdk-log-01 and `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via mon-01) for groups with lastError or an old lastEvaluation.'
   # LokiRulerStalled B: Loki is up but exports no rule groups -> fires after 10m
   - interval: 1m
     input_series:
@@ -120,7 +188,7 @@ tests:
         exp_annotations:
           summary: Loki ruler on kdk-log-01 is not evaluating its rules
           runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
-          description: 'Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule group has not evaluated for 10 min, no rule groups are loaded, or most evaluations are failing. Log-based alerts are not firing. Check `docker logs --tail 100 loki` on kdk-log-01 and `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via mon-01) for groups with lastError or an old lastEvaluation.'
+          description: 'Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule group has not evaluated for 10 min and two of its intervals, no rule groups are loaded, or most evaluations are failing. Log-based alerts are not firing. Check `docker logs --tail 100 loki` on kdk-log-01 and `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via mon-01) for groups with lastError or an old lastEvaluation.'
   # LokiRulerStalled C: timestamps advance but 90% of evaluations fail from minute 5 -> fires
   - interval: 1m
     input_series:
@@ -128,6 +196,8 @@ tests:
       values: 1x40
     - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
       values: 60+60x40
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
+      values: 60x40
     - series: loki_prometheus_rule_evaluations_total{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
       values: 0+10x40
     - series: loki_prometheus_rule_evaluation_failures_total{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
@@ -148,7 +218,7 @@ tests:
         exp_annotations:
           summary: Loki ruler on kdk-log-01 is not evaluating its rules
           runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
-          description: 'Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule group has not evaluated for 10 min, no rule groups are loaded, or most evaluations are failing. Log-based alerts are not firing. Check `docker logs --tail 100 loki` on kdk-log-01 and `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via mon-01) for groups with lastError or an old lastEvaluation.'
+          description: 'Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule group has not evaluated for 10 min and two of its intervals, no rule groups are loaded, or most evaluations are failing. Log-based alerts are not firing. Check `docker logs --tail 100 loki` on kdk-log-01 and `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via mon-01) for groups with lastError or an old lastEvaluation.'
   # LokiRulerStalled: healthy ruler with a few failures -> quiet
   - interval: 1m
     input_series:
@@ -156,6 +226,8 @@ tests:
       values: 1x40
     - series: loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
       values: 60+60x40
+    - series: loki_prometheus_rule_group_interval_seconds{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
+      values: 60x40
     - series: loki_prometheus_rule_evaluations_total{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}
       values: 0+10x40
     - series: loki_prometheus_rule_evaluation_failures_total{job="loki",host="kdk-log-01",instance="10.1.20.21:3100",rule_group="a"}

@@ -57,11 +57,14 @@ groups:
 
       # Loki answers /metrics but its ruler is not working: the hung case that
       # LokiDown cannot see. Three branches, all keyed {job, host}:
-      #   A. a rule group has not finished an evaluation for 10 min (every group
-      #      runs every 60s; the 30-day maximum age was 188 s). A group that
-      #      never evaluates after a restart keeps its timestamp at 0 and is
-      #      caught here too; the ~1 min ts=0 window after a restart is absorbed
-      #      by for: 10m.
+      #   A. a rule group's last finished evaluation is older than 10 min AND
+      #      older than twice its own interval (all live groups were 60 s on
+      #      2026-12-29, 30-day maximum age 188 s; the 2x term keeps a 5m, 10m
+      #      or 1h group from paging between its normal runs). Matched on
+      #      rule_group, user, instance (live labels of both series). A group
+      #      that never evaluates after a restart keeps its timestamp at 0 and
+      #      is caught here too; the ~1 min ts=0 window after a restart is
+      #      absorbed by for: 10m.
       #   B. Loki is up but exports no rule groups at all (ruler not running or
       #      no rules loaded).
       #   C. more than half of all rule evaluations fail (a wedged querier: the
@@ -69,7 +72,12 @@ groups:
       #      the 30 days to 2026-12-29.
       - alert: LokiRulerStalled
         expr: >-
-          max by (job, host) (time() - loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki"}) > 600
+          max by (job, host) (
+            (time() - loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki"} > 600)
+            and on (rule_group, user, instance)
+            (time() - loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki"}
+              > on (rule_group, user, instance) 2 * loki_prometheus_rule_group_interval_seconds{job="loki"})
+          )
           or
           max by (job, host) (up{job="loki"} == 1 unless on (job) loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki"})
           or
@@ -82,7 +90,8 @@ groups:
           runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
           description: >-
             Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule
-            group has not evaluated for 10 min, no rule groups are loaded, or
+            group has not evaluated for 10 min and two of its intervals, no
+            rule groups are loaded, or
             most evaluations are failing. Log-based alerts are not firing.
             Check `docker logs --tail 100 loki` on kdk-log-01 and
             `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via

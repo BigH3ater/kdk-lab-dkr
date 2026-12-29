@@ -194,6 +194,12 @@ receivers:
 inhibit_rules:
   - source_matchers: ['alertname="AlertmanagerDown"']
     target_matchers: ['alertname=~"LokiRulerCannotNotify|LokiRulerNoAlertmanager|LokiRulerNotificationsDropped"']
+  # The ruler's own path to Alertmanager is broken (LokiRulerCannotNotify /
+  # LokiRulerNoAlertmanager, both critical): the drops are its guaranteed
+  # consequence, so a broken log-01 -> :9093 path pages once. No `equal`:
+  # there is one Loki ruler.
+  - source_matchers: ['alertname=~"LokiRulerCannotNotify|LokiRulerNoAlertmanager"']
+    target_matchers: ['alertname="LokiRulerNotificationsDropped"']
   # kdk-log-01 itself is down (12-28: an ~11 min reboot): Loki is down with it,
   # so the host page is the one incident. node-external carries no host label,
   # hence the instance matcher. LokiDown waits 7m against InstanceDown's 5m so
