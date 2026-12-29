@@ -145,7 +145,7 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `CloudflareWatchMissing` | `cloudflare.yml` | warning | No cloudflare-watch output in Loki for 3h (hourly check silent) | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `VaultLintFailed` | `vault-lint.yml` | warning | A daily vault-lint run pushed `status` other than ok (`vault_empty` / `lint_error`) in the last 2h (once per bad run) | [vault-lint](vault-lint.md#alerts) |
 | `VaultLintMissing` | `vault-lint.yml` | warning | No vault-lint line in Loki for 26h (daily run missed or push failed), held 1h | [vault-lint](vault-lint.md#alerts) |
-| `GroceryWeeklySilent` | `grocery.yml` | warning | No weekly grocery build ended in `task_created` or `skip` (`{container="grocery-planner"}`) for 8 days, held 1h | [grocery-planner](../runbooks/grocery-planner.md#troubleshooting) |
+| `GroceryWeeklySilent` | `grocery.yml` | warning | No weekly grocery `task_created` line (`{container="grocery-planner"}`) for 172h (7 d 4 h), held 1h: a missed Tuesday alerts that night | [grocery-planner](../runbooks/grocery-planner.md#troubleshooting) |
 | `UnifiControllerUnresponsive` | `network.yml` | warning | The UDM Pro's mcad agent logged `transition Managed -> Selfrun` (it could not reach the local UniFi controller); resolves after the 10m window, not on recovery | [unifi-network](../runbooks/pushover-alerts.md#unifi-network) |
 | `KomodoManualDeploy` | `komodo.yml` | info | A person ran `DeployStack`/`RestartStack` by hand (Komodo Core log line not authenticated as the gitops `Action`) | [komodo-manual-deploy](../runbooks/pushover-alerts.md#komodo-manual-deploy) |
 

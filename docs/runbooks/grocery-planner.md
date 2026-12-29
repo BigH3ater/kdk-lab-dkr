@@ -772,8 +772,11 @@ public rating, and demote dishes the household rates low (Phase 2).
 
 ## Troubleshooting
 
-- **`GroceryWeeklySilent` / no task on Tuesday night.** No weekly run ended in
-  `task_created` or `skip` for 8 days. Open the Komodo `grocery-weekly` stack's
+- **`GroceryWeeklySilent` / no task on Tuesday night.** No weekly run logged
+  `task_created` (week planned and approval task raised) for 172h (7 d 4 h),
+  so it fires Tuesday ~23:05 CT after a missed run, before the Wednesday
+  deadline. A week planned early by a hand run (the Tuesday run then logs
+  `skip`) fires it once; check Vikunja for that week's task. Open the Komodo `grocery-weekly` stack's
   last update: a Compose Build error is the image (2026-11-10: a Renovate
   `requires-python` bump); a Compose Up `Conflict. The container name
   "/grocery-planner" is already in use` is a container left by a hand
@@ -785,8 +788,9 @@ public rating, and demote dishes the household rates low (Phase 2).
   procedure** (Run) — never `docker compose up` by hand. A re-run is safe: a
   week that is already planned logs `skip` (below), so it cannot raise a
   second task. Caveat: a run that crashed AFTER writing the meal-plan entries
-  leaves the week "planned" with no task, and the re-run's `skip` also clears
-  the alert; delete that week's `gp:` entries in Tandoor first, then run. A
+  leaves the week "planned" with no task, and a re-run only logs `skip` (the
+  alert stays on, since only `task_created` clears it); delete that week's `gp:`
+  entries in Tandoor first, then run. A
   Komodo deploy marked successful says nothing about the job (2026-12-29: the
   deploy passed, the container exited 1); read the job's `run_error` /
   `plan_error` / `task_error` lines in Loki. `docker compose run --rm ...` (the

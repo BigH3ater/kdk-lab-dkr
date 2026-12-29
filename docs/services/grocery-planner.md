@@ -141,7 +141,9 @@ plan page lives in the dashboard mealplan sidecar at `home.kmkdp.com/meal/grocer
   outcome later. No long-lived container.
 - **Failures page, re-runs go through Komodo (2026-12-29):** the Loki rule
   `GroceryWeeklySilent` (`stacks/loki/rules/grocery.yml`) warns when no weekly
-  run has ended in `task_created` or `skip` for 8 days. The compose project
+  run has logged `task_created` for 172h (7 d 4 h: a missed Tuesday alerts that
+  night; `skip` does not count, so a crash after the plan was written stays
+  visible). The compose project
   name is the Komodo stack name (`name: grocery-weekly${GROCERY_SUFFIX:-}`), so
   a hand `docker compose` in a stack clone joins the project Komodo's
   destroy-before-deploy `down` cleans up. Until then it was `grocery-planner`:
