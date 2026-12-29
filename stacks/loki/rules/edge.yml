@@ -158,17 +158,36 @@ groups:
           description: "A request on the websecure (LAN) entrypoint of the DMZ Traefik still carried Cf-Connecting-Ip after the middleware chain, so strip-cf is not applied there. Check the dmz-proxy websecure middlewares flag; ClientHost names the client."
           runbook: docs/runbooks/security-alerts.md#edge
 
+      # cloudflared checks for a newer release at start and every 24h and logs
+      #   WRN Your version 2026.11.2 is outdated. We recommend upgrading it to 2026.12.2
+      # Until 2026-12-29 this rule fired on any such line ([1h] window), so it
+      # e-mailed every day from the day a release came out (24 of the 30 days
+      # to 2026-12-29). Renovate was working all along: it opened #643 for the
+      # new tag on 2026-12-06 and the PR was merged 2026-12-28 with the dmz
+      # patch round, so the daily notice only repeated an open PR.
+      # Now it fires only when the SAME running version was already reported
+      # outdated 14 days ago: the Renovate PR has been left open for two weeks
+      # (or Renovate stopped raising it). Each side is a [25h] window so the
+      # daily line is always inside it; matching on `version` means a restart
+      # or a newer release in between does not reset or double it, and a bump
+      # to a still-outdated version starts a new 14 days. Security releases are
+      # advisory-watch's job (catalog.json watches cloudflare/cloudflared's
+      # GitHub advisories, AdvisoryPinnedImageVulnerable), not this rule's.
       - alert: CloudflaredOutdated
         expr: |
-          sum(count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated" [1h])) > 0
+          sum by (version, latest) (count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated"
+            | regexp `Your version (?P<version>\S+) is outdated\. We recommend upgrading it to (?P<latest>\S+)` [25h])) > 0
+          and on (version)
+          sum by (version) (count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated"
+            | regexp `Your version (?P<version>\S+) is outdated` [25h] offset 14d)) > 0
         for: 0m
         labels:
           severity: info
           source: loki
           scope: edge
         annotations:
-          summary: "cloudflared reports a newer release: bump the pinned tag in stacks/dmz-proxy (or merge the Renovate PR)"
-          description: "cloudflared on kdk-dkr-dmz-01 logged that it is outdated. Merge the Renovate PR for cloudflare/cloudflared or bump the pinned tag in stacks/dmz-proxy."
+          summary: "cloudflared {{ $labels.version }} has been outdated for 14+ days (latest {{ $labels.latest }}): merge the Renovate PR for stacks/dmz-proxy"
+          description: "cloudflared on kdk-dkr-dmz-01 has reported its running version {{ $labels.version }} as outdated for at least 14 days (latest {{ $labels.latest }}). Merge the open Renovate PR for cloudflare/cloudflared (it rides the dmz patch group; dmz-proxy is a quiet-evening deploy). If there is no such PR, check the Renovate Dependency Dashboard for why it is not raised."
           runbook: docs/runbooks/security-alerts.md#edge
 
       # Health/state rule: for: 5m debounce per alerting-standards §5.

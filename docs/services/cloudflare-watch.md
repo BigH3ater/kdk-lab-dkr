@@ -25,7 +25,7 @@ Two one-shots on [[kdk-log-01]] that read the `kmkdp.com` Cloudflare zone with a
 | Output | stdout + a direct Loki push (`LOKI_URL`, default `http://10.1.20.21:3100`) with labels `{job="cloudflare-watch", container="cloudflare-watch"` (hourly) `/ "cloudflare-watch-weekly"` (weekly)`, host="kdk-log-01"}`; one JSON line per check (`check`, `status`, `ts`, `mode`, `zone`, fields). A push failure is logged to stderr and never changes the exit code |
 | State | `/opt/kdk-lab/cloudflare-watch/state.json` (weekly rule + DNS shas) |
 | Checks | hourly: `tunnel`, `edge_cert`, `zone_settings`, `firewall_events`; weekly: `rule_drift` |
-| Alerts | `CloudflareTunnelUnhealthy`, `CloudflareEdgeCertExpiring`, `CloudflareZoneSettingDrift`, `CloudflareRuleDrift`, `CloudflareWatchMissing` (all warning). `CloudflareRuleDrift` is a one-time notice per change: it pages once on the Monday run that sees it and resolves ~2h later (the change is already the new baseline) |
+| Alerts | `CloudflareTunnelUnhealthy`, `CloudflareEdgeCertExpiring`, `CloudflareZoneSettingDrift`, `CloudflareRuleDrift`, `CloudflareWatchMissing`, `CloudflareWatchWeeklyMissing` (all warning). `CloudflareRuleDrift` is a one-time notice per change: it pages once on the Monday run that sees it and resolves ~2h later (the change is already the new baseline) |
 | Blast radius | none: a read-only token (no write scope), writes only its state dir and Loki |
 
 ## Verify
@@ -51,6 +51,7 @@ CF_API_TOKEN=$(op read op://kdk-cluster/cloudflare-monitor-ro/credential) \
 | `rule_drift status=warn state_saved=false` | the state dir is not writable by uid 1000 | `ssh kdkadmin@10.1.20.21 'ls -ld /opt/kdk-lab/cloudflare-watch'` (want `1000:1000`) |
 | `level=warn msg="loki push failed"` on stderr | the run worked but the Loki push did not (Loki down, `LOKI_URL` wrong). Non-fatal: the run still exits 0 | `ssh kdkadmin@10.1.20.21 'curl -s http://10.1.20.21:3100/ready'` |
 | `CloudflareWatchMissing` fires | first run not done yet, the procedure is disabled/failing, or the push is failing | Komodo → Procedures → `cloudflare-watch` → run history; `docker logs cloudflare-watch` for a push-failed warning |
+| `CloudflareWatchWeeklyMissing` fires | no Monday `rule_drift` line for 8 days: the weekly procedure is disabled/failing or its push failed | Komodo → Procedures → `cloudflare-watch-weekly` → run history; `docker logs cloudflare-watch-weekly` on kdk-log-01 |
 
 ## Dependencies
 

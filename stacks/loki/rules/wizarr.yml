@@ -56,33 +56,62 @@ groups:
           description: "The DMZ Traefik answered a tunnel request for wizarr.kmkdp.com through router {{ $labels.RouterName }} (non-404), so something other than the invitee allowlist is reachable from the internet. Check stacks/wizarr/compose.yaml router entrypoints and ForwardAuth; remove the public hostname until fixed."
           runbook: docs/runbooks/security-alerts.md#wizarr
 
-      # D3: posture finding F1 tripwire. The invite flow touched an EXISTING
-      # lldap account (attribute update or password set).
+      # D3: posture finding F1 tripwire: the invite flow reached an EXISTING
+      # lldap account. Since v2026.12.0 (GHSA-6hqr-cjjg-c9v7) upstream's
+      # LDAPClient.create_user() refuses an existing entry and logs, at
+      # WARNING (so it reaches Loki at Wizarr's default LOG_LEVEL=WARNING):
+      #   Not creating LDAP user <name>: entry <dn> already exists
+      # (stacks/wizarr/tests/fixtures/client_v2026.12.2.py). Both callers, the
+      # invite flow (workflows.py, "This username is already taken") and the
+      # admin "create in LDAP" action (user_sync.py), search for the name
+      # first with the same query, so this line means the pre-check was
+      # raced or bypassed: the guard held, nothing was modified, but someone
+      # got past the UI check. Critical because it should never happen.
+      # The two older strings are the pre-v2026.12.0 update path (attribute
+      # update + password reset of the existing account, the F1 takeover).
+      # They are no longer in upstream's code; they stay as the tripwire for
+      # a build that brings that path back (the wizarr-patch CI test checks
+      # the code itself). Loki never had either line in 30d (2026-12-29).
       - alert: WizarrLdapExistingUserTouched
         expr: |
           sum(count_over_time({host="kdk-dkr-dmz-01", container="wizarr"}
-            |~ "already exists, updating attributes|Updated LDAP user password" [5m])) > 0
+            |~ "Not creating LDAP user .+: entry .+ already exists|already exists, updating attributes|Updated LDAP user password" [5m])) > 0
         for: 0m
         labels:
           severity: critical
           source: loki
           scope: wizarr
         annotations:
-          summary: "Wizarr: an invite modified an existing lldap account (posture finding F1)"
-          description: "The wizarr container on kdk-dkr-dmz-01 logged an attribute update or password set on an existing lldap account during an invite (posture finding F1). Check that account's groups in lldap, reset its password and delete the invite code."
+          summary: "Wizarr: an invite or admin action reached an existing lldap account (posture finding F1)"
+          description: "The wizarr container on kdk-dkr-dmz-01 logged that it reached an existing lldap account: either 'Not creating LDAP user ... already exists' (Wizarr refused, nothing changed, but its username pre-check was raced or bypassed) or, on a build that lost the v2026.12.0 fix, an attribute update or password set on that account. Read the line in Loki ({container=\"wizarr\"} |= \"LDAP user\"); for a refusal find which invite code was used and delete it; for an update, check that account's groups in lldap, reset its password and delete the invite code."
           runbook: docs/runbooks/security-alerts.md#wizarr
 
+      # An lldap user was added over LDAP. Read from lldap's own log, not
+      # Wizarr's: Wizarr logs "Created LDAP user with password" at INFO and runs
+      # at its default LOG_LEVEL=WARNING, so that line never reached Loki (the
+      # rule matched 0 times in 30d while 2 invites created accounts). Raising
+      # Wizarr to INFO is not an option: its INFO lines carry invite codes,
+      # password-reset tokens and invitee e-mails. lldap logs every LDAP
+      # operation because LLDAP_VERBOSE=true (stacks/identity, kept for the
+      # bind-failure rules in identity.yml); this rule depends on that too.
+      # The line is the DEBUG dump of the request,
+      #   msg: LdapMsg { ..., op: AddRequest(LdapAddRequest { dn: "uid=<name>,ou=people,dc=kmkdp,dc=com", ...
+      # one per add, logged before lldap answers, so it is an add ATTEMPT.
+      # Wizarr is the only LDAP writer in the lab; the lldap web UI creates
+      # users over GraphQL, which this does not match. ou=people keeps group
+      # adds out.
       - alert: WizarrLdapUserCreated
         expr: |
-          sum(count_over_time({host="kdk-dkr-dmz-01", container="wizarr"} |= "Created LDAP user with password" [15m])) > 0
+          sum(count_over_time({host="kdk-dkr-dmz-01", container="lldap"}
+            |= "AddRequest(LdapAddRequest" |= ",ou=people," [15m])) > 0
         for: 0m
         labels:
           severity: info
           source: loki
           scope: wizarr
         annotations:
-          summary: "Wizarr created an lldap user (expected only right after you sent an invite)"
-          description: "The wizarr container on kdk-dkr-dmz-01 logged Created LDAP user with password. Expected right after you sent an invite; otherwise check Wizarr Invitations and lldap users."
+          summary: "An lldap user was added over LDAP (expected only right after an invite is accepted)"
+          description: "lldap on kdk-dkr-dmz-01 logged an LDAP AddRequest for a user entry (ou=people). Wizarr is the only LDAP writer, so this is an invite being accepted (WizarrInviteAccepted fires with it) or an admin 'create in LDAP' action; otherwise check Wizarr Invitations and lldap users."
           runbook: docs/runbooks/security-alerts.md#wizarr
 
       # D4: admin logins (proxy SSO since 2026-10-29: Wizarr's own password path is

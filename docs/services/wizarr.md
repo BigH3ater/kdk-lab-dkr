@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [wizarr-ldap, lldap-admin, jellyfin-api-wizarr, jellyfin-api-wizarr-sync]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -172,8 +172,14 @@ creating LDAP user <name>: entry <dn> already exists` at WARNING and returns `Fa
 "This username is already taken. Choose another username." before any Jellyfin account
 is made. The admin "link to LDAP, create in LDAP" action (`user_sync.py`) refuses an
 existing entry too, rather than setting a random password on it. The
-`WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`) is kept as a
-tripwire: the lines it matches are no longer in upstream's code.
+`WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`, critical) is
+the tripwire: it matches that WARNING refusal line, which both callers should never reach
+because they search for the name first (so it means the pre-check was raced or bypassed;
+nothing was changed), and still matches the two pre-v2026.12.0 update lines, should a
+build bring that path back. Wizarr runs at its default `LOG_LEVEL=WARNING`, so its own
+INFO line "Created LDAP user with password" never reaches Loki; `WizarrLdapUserCreated`
+reads lldap's log of the LDAP add instead. Raising Wizarr to INFO is not an option: its
+INFO lines carry invite codes, password-reset tokens and invitee e-mails.
 
 **Build.** `stacks/wizarr/Dockerfile` is `FROM` the upstream digest pin and runs
 `apk upgrade --no-cache` as root (Alpine fixes upstream has not shipped yet; added
