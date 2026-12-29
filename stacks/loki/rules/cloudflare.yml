@@ -6,8 +6,8 @@
 # {job="cloudflare-watch", container="cloudflare-watch-weekly"} | json (weekly:
 # rule_drift). The two one-shots need distinct container names on one host,
 # hence two streams. Keep job= in every selector: the host Alloy also ships the
-# same stdout as {job="docker", container="cloudflare-watch"} (every run since
-# it lists exited containers, 2026-12-29; ~1 run in 6 before), and a bare
+# same stdout as {job="docker", container="cloudflare-watch"} (24 of 24 runs
+# on 2026-12-29), and a bare
 # container= selector counts each line twice, so one failed run would meet
 # CloudflareTunnelUnhealthy's ">= 2 runs".
 #

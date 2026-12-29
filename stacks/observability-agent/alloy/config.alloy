@@ -17,9 +17,16 @@ discovery.docker "containers" {
   // container's log from the start, so the next refresh after the exit ships
   // the whole run (<= 1 min late, original timestamps). A container that WAS
   // seen running changes target labels when it exits (its IP/port labels go),
-  // so it gets a new tailer and its log is re-read once in full: Loki drops the
-  // identical lines, older ones may log "entry too far behind" (logs here are
-  // <= 40 KB). A status filter makes Docker list all states, so the other
+  // so it gets a new tailer and its log is re-read once in full. Loki 3.7 drops
+  // an identical line only while it is still in the stream's current head
+  // block, and does not dedup across blocks/chunks of one in-memory stream at
+  // query time; lines more than 1h behind the stream's newest are rejected
+  // ("entry too far behind", a 400 in `docker logs alloy`). So a container
+  // that ran for hours (backup-offsite offsite, ~2h15m) or a long-running one
+  // that is STOPPED without being removed (Komodo StopStack = compose stop) is
+  // re-shipped once on exit, and its last hour of lines can count twice: a
+  // possible one-off page from a count-threshold rule. Prefer Destroy over Stop
+  // for a long-running stack. A status filter makes Docker list all states, so the other
   // three are named to keep what the default listed (Docker counts restarting
   // and paused containers as running). Not a shorter refresh_interval: 5s
   // still misses most runs of jobs shorter than 5s, for 12 list calls a minute.
