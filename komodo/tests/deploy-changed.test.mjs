@@ -75,15 +75,17 @@ const run = (await import(pathToFileURL(mod).href)).default;
 
 // Five own-repo stacks, four of them "behind" Komodo's latest_hash (the
 // 2026-11-08 state), plus one stack from another repo.
-function world({ variable = null, compareFiles = [], foreignLatest = "f111111" } = {}) {
+function world({ variable = null, compareFiles = [], foreignLatest = "f111111", jobs = {} } = {}) {
   const calls = [], logs = [];
   const vars = new Map(variable === null ? [] : [["DEPLOY_CHANGED_HEAD_FAILS", variable]]);
-  const stacks = ["apps", "loki", "proxy", "nut", "untouched", "foreign"].map((name) => ({
-    name, tags: ["t1"], info: { repo: "x", state: "running" },
+  // jobs: { name: { state, dbd } } adds extra own-repo stacks, all behind.
+  const stacks = ["apps", "loki", "proxy", "nut", "untouched", "foreign", ...Object.keys(jobs)].map((name) => ({
+    name, tags: ["t1"], info: { repo: "x", state: jobs[name]?.state ?? "running" },
   }));
   const deployed = {
     apps: "1111111", loki: "1111111", proxy: "1111111", nut: HEAD.slice(0, 7),
     untouched: "1111111", foreign: "f000000",
+    ...Object.fromEntries(Object.keys(jobs).map((n) => [n, "1111111"])),
   };
   const komodo = {
     async read(m, p) {
@@ -96,6 +98,7 @@ function world({ variable = null, compareFiles = [], foreignLatest = "f111111" }
         config: {
           repo: p.stack === "foreign" ? "BigH3ater/network-sre-learning" : "BigH3ater/kdk-lab-dkr",
           run_directory: `stacks/${p.stack}`,
+          ...(jobs[p.stack]?.dbd ? { destroy_before_deploy: true } : {}),
         },
       };
       if (m === "GetVariable") {
@@ -175,4 +178,21 @@ test("foreign stack whose branch did not move is not deployed, even on a resourc
   const w = world({ compareFiles: ["komodo/resources.toml"], foreignLatest: "f000000" });
   await run(w.komodo, githubUp(w), immediate, w.con);
   assert.deepEqual(w.deploys(), ["apps", "loki", "proxy", "untouched"]);
+});
+
+// 2026-12-29: grocery-weekly's last run left no container (name conflict), so
+// Komodo 2.4.0 reported it "down", not "stopped"; with deployed_hash stuck on
+// its last good run, deploy-changed re-ran the weekly build on every tick.
+test("one-shot job stacks (destroy_before_deploy) are never deployed, in any state", async () => {
+  const w = world({
+    compareFiles: ["komodo/resources.toml"],
+    jobs: {
+      "grocery-weekly": { state: "down", dbd: true },
+      "grocery-weekly-poll": { state: "stopped", dbd: true },
+      "cloudflare-watch": { state: "running", dbd: true },   // mid-run: never destroy it
+      "svc-down": { state: "down" },                         // a normal service that is down still converges
+    },
+  });
+  await run(w.komodo, githubUp(w), immediate, w.con);
+  assert.deepEqual(w.deploys(), ["apps", "loki", "proxy", "untouched", "foreign", "svc-down"]);
 });
