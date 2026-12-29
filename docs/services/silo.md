@@ -28,7 +28,7 @@ OIDC sign-in is a separate follow-up change.
 | Host | [[kdk-dkr-dmz-01]], DMZ Traefik `websecure` entrypoint only (no `tunnel`) |
 | Stack | `stacks/silo` |
 | Image | `ghcr.io/silo-server/silo-server:0.24.0` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay; release tags since 0.24.0, see [Upgrades](#upgrades)) |
-| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published; on by default since 0.24.0, must be turned off in the admin, see [Upgrades](#upgrades)) |
+| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published; on by default since 0.24.0 unless a row is saved, kept off by a saved row, see [Upgrades](#upgrades)) |
 | Auth | Silo's own accounts; public sign-up and invite codes off (users by admin create or personal invitation). No Authelia ForwardAuth (it would break the native and Jellyfin apps) |
 | GPU | `/dev/dri` (Arc A380, shared with Jellyfin and Immich); the image adds the `silo` user to the render group (gid 991) itself |
 | Limits | `mem_limit: 4g`, `cpus: 2`, `cpu_shares: 512` (half weight), `pids_limit: 1024`, 2 scanner + 2 matcher workers (reasoning in the compose file) |
@@ -306,7 +306,49 @@ that dump fails; it skips the dump if nightly backups are turned off (they are o
 Migrations run before the listener starts, so the container shows `health: starting`
 until they finish (`start_period` 20m).
 
-**Before merging** (owner, required, about a minute of downtime): a cold copy of the local state. A Pushover page for the stop is possible if the relay is not back within docker-event-watch's grace window.
+**Direct connections (from 0.24.0).** 0.24.0 changed the default of
+`direct_connections.enabled` from off to on (`port_mapping` was already on) for
+servers with **no saved row**. A saved value stands over the default. With the
+engine on, Silo sends STUN probes to public STUN servers (the DMZ DOCKER-USER policy
+only drops RFC 1918 destinations), which reveals the WAN address and NAT mapping. It
+also opens a UDP socket whose mapping it announces to enrolled devices, so an
+authenticated, enrolled device could hole-punch a direct path that bypasses Traefik,
+even though `8094/udp` is not published. Port mapping does nothing here (no UPnP or
+NAT-PMP on the path). Until the "Go public" decision both stay off: save the rows
+**before** the first start of a version with the new default (on the old version,
+before the merge):
+
+```bash
+ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgresql -d silo -v ON_ERROR_STOP=1 -c \"insert into server_settings (key, value) values ('direct_connections.enabled','false'), ('direct_connections.port_mapping','false') on conflict (key) do update set value = excluded.value\""
+ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgresql -d silo -Atc \"select key, value from server_settings where key in ('direct_connections.enabled','direct_connections.port_mapping')\""
+# direct_connections.enabled|false
+# direct_connections.port_mapping|false
+```
+
+The running Silo reads the rows on its next settings reread (about a minute) or at
+the restart of the cold copy below. Run the SELECT again after the deploy; the
+admin shows both switches off.
+
+**Optional GPU pre-check** (owner, before merging): pull the new image on dmz-01
+(about 4.3 GB on the root disk; it also shortens the deploy) and run the new FFmpeg
+on the A380 in a throw-away container with `/dev/dri` and no `/config` (it never
+starts Silo or the bundled DB):
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker pull ghcr.io/silo-server/silo-server:<version>@<digest>'
+ssh kdkadmin@192.168.191.20 'sudo docker run --rm --network none --device /dev/dri --entrypoint sh ghcr.io/silo-server/silo-server:<version>@<digest> -c "
+  F=/opt/silo-ffmpeg/bin/ffmpeg; cd /tmp
+  C=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv
+  \$F -hide_banner -loglevel error -f lavfi -i testsrc2=s=3840x1604:r=24 -frames:v 24 -vf format=yuv420p10le,setparams=\$C -c:v libx265 -preset ultrafast -x265-params log-level=error hdr.mkv &&
+  \$F -hide_banner -loglevel error -init_hw_device vaapi=va:/dev/dri/renderD128 -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi -i hdr.mkv -vf scale_vaapi=w=1920:h=-2:format=nv12 -c:v h264_vaapi -f null - && echo VAAPI-OK
+  \$F -hide_banner -loglevel error -init_hw_device qsv=hw:/dev/dri/renderD128 -f lavfi -i testsrc2=s=1920x1080:r=24 -frames:v 48 -vf format=nv12,hwupload=extra_hw_frames=16 -c:v h264_qsv -f null - && echo QSV-OK
+  \$F -hide_banner -loglevel error -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi -i hdr.mkv -vf setparams=\$C,scale_vaapi=format=p010,hwmap=derive_device=opencl:mode=read,silo_tonemap_opencl=tonemap=bt2390:p=bt709:t=bt709:m=bt709:r=tv:apply_dovi=0:format=nv12:w=-2:h=1080,hwdownload,format=nv12 -f null - && echo OPENCL-TONEMAP-OK"'
+# expected: VAAPI-OK, QSV-OK, OPENCL-TONEMAP-OK; any ffmpeg error = the new Intel stack does not work on the A380: do not merge
+```
+
+**Before merging** (owner, required, about a minute of downtime, after the Direct
+rows are saved): a cold copy of the local state. A Pushover page for the stop is
+possible if the relay is not back within docker-event-watch's grace window.
 
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo \
@@ -314,44 +356,41 @@ ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker sto
   && sudo docker start silo && sudo docker start silo-smtp-relay'
 ```
 
-**After the deploy:** the [Verify](#verify) checks, plus the new before-upgrade folder:
+The copy (about 0.7 GB) sits under `/opt/kdk-lab`, so the nightly `backup-dmz` rsync
+carries it to the NAS too (only `silo/config/postgres` and `silo/config/redis` are
+excluded) until it is deleted. Delete it once the new version has run for a week:
+`ssh kdkadmin@192.168.191.20 'sudo rm -r /opt/kdk-lab/silo/config.pre-<version>'`.
+
+**After the deploy:** the [Verify](#verify) checks, the Direct SELECT above, and the
+new before-upgrade folder:
 
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -E "backed up the database before migrations|applying database migrations"'
 ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -maxdepth 2 -name "*-before-upgrade"'
 ```
 
-**Direct connections.** 0.24.0 changed the default of `direct_connections.enabled`
-to on (port mapping was already on), for servers with no saved choice. This stack
-is LAN-only and does not publish `8094/udp`, so turn both switches off in the
-admin (Direct connections) until the "Go public" decision: port mapping before the
-merge if the old version shows the switch (off is not its default, so it saves a
-row), Direct connections right after the deploy (it runs, with STUN probes, until
-then). Check they are saved:
-
-```bash
-ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgresql -d silo -Atc \"select key, value from server_settings where key in ('direct_connections.enabled','direct_connections.port_mapping')\""
-# direct_connections.enabled|false
-# direct_connections.port_mapping|false
-```
-
 **Rollback of an upgrade.** Silo cannot downgrade its DB in place: do not just pin
-the old tag on the migrated data.
+the old tag on the migrated data. **Nothing may start the new version on the
+restored `config`** (no `docker start silo`, no Komodo Deploy) until the revert has
+merged: it would migrate the restored copy again.
 
 1. Stop: `ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo'`.
+   Stopped containers stay down across a reboot (`unless-stopped`).
 2. Put the cold copy back:
    `ssh kdkadmin@192.168.191.20 'sudo mv /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.failed-<version> && sudo cp -a /opt/kdk-lab/silo/config.pre-<version> /opt/kdk-lab/silo/config'`.
-3. Revert the upgrade PR; the gitops sync deploys the old tag on the old data (or
-   Komodo, `silo`, **Deploy**).
-4. Artwork written by the new version stays on the NFS share; if the old version
-   complains about it, restore `/mnt/appdata/silo/artwork` from the hourly
-   `tankz3/appdata` snapshot taken before the merge.
+3. Merge the revert of the upgrade PR. The gitops sync deploys the old tag on the
+   old data (after that merge, Komodo `silo` **Deploy** is also fine).
+4. Artwork written by the new version stays on the NFS share. Only if the old
+   version complains about it, restore `/mnt/appdata/silo/artwork` from the hourly
+   `tankz3/appdata` snapshot taken before the merge. **First copy the
+   `*-before-upgrade` dump aside**: it was written after that snapshot, and the
+   restore would delete it:
+   `ssh kdkadmin@192.168.191.20 'sudo mkdir -p /opt/kdk-lab/silo/before-upgrade-keep && sudo cp -a /mnt/appdata/silo/artwork/backups/*/*-before-upgrade /opt/kdk-lab/silo/before-upgrade-keep/'`.
 
 Without a cold copy, the only path is restoring the `<time>-before-upgrade` dump (or the
 last nightly) with `silo backup restore` on the old version (upstream
 `docs/architecture/backups.md`). That path has never been rehearsed here, so the cold
 copy is required.
-Delete the `config.pre-<version>` copy once the new version has run for a week.
 
 ## Rollback
 
