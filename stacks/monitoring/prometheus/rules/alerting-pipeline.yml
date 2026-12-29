@@ -117,11 +117,12 @@ groups:
             kdk-mon-01 for the SMTP error and the Proton bridge container on
             kdk-dkr-01.
 
-      # The Pushover leg lost a notification (retries for pushover routes run
-      # out within their 1-5 min group_interval, so this counter is prompt).
-      # critical, so it routes to critical-ops and also leaves by e-mail, the
-      # leg that still works. Fires at once: one page that never reached the
-      # phone is the event.
+      # A Pushover notification ran out of retries (pushover routes give up
+      # within their 1-5 min group_interval, so this counter is prompt). A
+      # failed flush writes no notification-log entry, so the next flush
+      # re-sends while the alert still fires: the page is late, or lost if the
+      # alert resolved first. critical, so it routes to critical-ops and also
+      # leaves by e-mail, the leg that still works while Pushover is failing.
       - alert: AlertmanagerPushoverDeliveryFailing
         expr: sum by (integration) (increase(alertmanager_notifications_failed_total{job="alertmanager", integration="pushover"}[30m])) > 0
         labels: {severity: critical, source: external-monitor, scope: alerting-pipeline}
@@ -129,16 +130,21 @@ groups:
           summary: "Alertmanager failed to deliver to Pushover"
           runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
           description: >-
-            At least one Pushover notification failed after all retries in the
-            last 30m, so a page did not reach the phone. This copy arrives by
-            e-mail only. Check `docker logs --tail 50 alertmanager-ext` on
+            At least one Pushover notification ran out of retries in the last
+            30m; it may arrive late, or be lost if its alert resolved first. If
+            Pushover is still failing, this alert reaches you by e-mail only.
+            Check `docker logs --tail 50 alertmanager-ext` on
             kdk-mon-01 for the reason (auth, rate limit, network) and the
             Pushover status page.
 
       # The ruler threw alerts away (send errors or a full queue). 4 were
-      # dropped on 2026-12-16 ~23:55Z during a ~5 min send pause and nothing
-      # paged. A short blip like that may be redelivered on the ruler's next
-      # resend; LokiRulerCannotNotify below pages a sustained outage.
+      # dropped on 2026-12-16 ~23:55Z while the monitoring stack on mon-01
+      # restarted (Prometheus and Alertmanager both came back ~00:00Z, so
+      # AlertmanagerDown could not fire and LokiRulerCannotNotify only went
+      # pending). Expect this warning after any alertmanager-ext recreate that
+      # happens while a Loki alert is firing: still-firing alerts are re-sent
+      # on the ruler's next resend. LokiRulerCannotNotify below pages a
+      # sustained outage.
       - alert: LokiRulerNotificationsDropped
         expr: increase(loki_prometheus_notifications_dropped_total{job="loki"}[30m]) > 0
         for: 10m

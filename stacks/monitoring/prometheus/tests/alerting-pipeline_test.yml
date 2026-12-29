@@ -246,7 +246,7 @@ tests:
         exp_annotations:
           summary: Alertmanager failed to deliver to Pushover
           runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
-          description: At least one Pushover notification failed after all retries in the last 30m, so a page did not reach the phone. This copy arrives by e-mail only. Check `docker logs --tail 50 alertmanager-ext` on kdk-mon-01 for the reason (auth, rate limit, network) and the Pushover status page.
+          description: At least one Pushover notification ran out of retries in the last 30m; it may arrive late, or be lost if its alert resolved first. If Pushover is still failing, this alert reaches you by e-mail only. Check `docker logs --tail 50 alertmanager-ext` on kdk-mon-01 for the reason (auth, rate limit, network) and the Pushover status page.
     - eval_time: 37m
       alertname: AlertmanagerPushoverDeliveryFailing
       exp_alerts: []
