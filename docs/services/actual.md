@@ -1,7 +1,7 @@
 ---
 title: Actual Budget
 tags: [homelab/service, finance, lan, oidc]
-updated: 2026-12-03
+updated: 2026-12-28
 ---
 
 # Actual Budget (budget.kmkdp.com)
@@ -28,7 +28,7 @@ Budget contents, figures and the budget agents' runs live only in the vault
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://budget.kmkdp.com/          # 200 (LAN or tailnet)
 ssh kdkadmin@10.1.20.20 'sudo docker ps --filter name=actual --format "{{.Image}} {{.Status}}"'
-#   actualbudget/actual-server:26.11.0 Up ...
+#   actualbudget/actual-server:26.12.0 Up ...
 # E2E still on (counts only; opens the server DB read-only):
 ssh kdkadmin@10.1.20.20 'sudo python3 -c "import sqlite3;c=sqlite3.connect(\"file:/opt/kdk-lab/actual/data/server-files/account.sqlite?mode=ro\",uri=True);print(c.execute(\"select count(*),sum(encrypt_keyid is not null) from files where deleted=0\").fetchone())"'
 #   (1, 1)  = one live budget file, encrypted

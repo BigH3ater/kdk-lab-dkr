@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: []
-updated: 2026-12-06
+updated: 2026-12-28
 tags: [homelab/stack, tier/infra, status/live, security]
 ---
 
@@ -42,7 +42,7 @@ sudo docker ps -a --filter name=trivy-scan --format '{{.Names}} {{.Status}}'   #
 |---|---|---|
 | `status=error` for an image | trivy failed for that image (timeout, export error) | `docker run --rm -v trivy-scan_trivy-out:/o alpine:3.20.10 cat /o/<n>.log` |
 | `scan_exit` non-zero / report exit 1 | the scan container failed (DB download, proxy unreachable) | `docker logs trivy-scan` |
-| Pull denied on kdk-mon-01 | Docker Hub rate limit on the Pi | `docker pull aquasec/trivy:0.76.2` by hand once |
+| Pull denied on kdk-mon-01 | Docker Hub rate limit on the Pi | `docker pull aquasec/trivy:0.77.0` by hand once |
 | Disk fills during the run | trivy exports each image under `/cache/tmp` (volume) | `docker system df -v \| grep trivy` |
 | dmz-01 / dkr-04 `loki push failed ... timed out` | DOCKER-USER (`MODE=enforce`) drops `trivy-scan-report` → `10.1.20.21:3100` (`kdk-du-drop` in `journalctl -k`); needs the `allow_ctr trivy-scan-report` line from `hosts/<host>/kdk-docker-user.conf` installed as `/etc/default/kdk-docker-user` | `sudo iptables-nft -S DOCKER-USER \| grep 3100` while the report runs |
 | `pushover failed [Errno 13] ... /pushover.env` | the mount is not the pre_deploy copy (`./pushover.env`, 0400 1000:1000) | `stat -c '%a %u' <run dir>/pushover.env` |

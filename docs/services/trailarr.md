@@ -5,7 +5,7 @@ stack: trailarr
 tier: internal
 status: live
 secrets: [trailarr-admin]
-updated: 2026-12-06
+updated: 2026-12-28
 tags: [homelab/service, tier/internal, status/live, media]
 ---
 
@@ -92,7 +92,7 @@ Loki (`{container="trailarr"}`) via the observability agent.
 
 ## Architecture
 
-Single container `trailarr` (`nandyalu/trailarr:0.14.5`) on `default` + the
+Single container `trailarr` (`nandyalu/trailarr:0.15.1`) on `default` + the
 external `proxy` network, port `7889`, `forwardauth@file` in front. It mounts the
 same `/mnt/media:/data/media` as the arr apps so paths resolve without mappings,
 and holds its own copies of the Radarr/Sonarr API keys in connections 1 and 2.
