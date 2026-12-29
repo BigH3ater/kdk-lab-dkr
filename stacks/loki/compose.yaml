@@ -69,7 +69,8 @@ services:
       - "10.1.20.21:514:1514/tcp"   # syslog.kmkdp.com -> 10.1.20.21:514 (rsyslog forwarders)
       - "10.1.20.21:514:1514/udp"   # UDP senders (network gear)
       # Komodo alerter `loki-komodo-alerts` -> loki.source.api raw endpoint
-      # (alloy/syslog.alloy). nft admits :3500 from kdk-dkr-01 only.
+      # (alloy/syslog.alloy). nft admits :3500 from kdk-dkr-01 only (Core
+      # container, or a host-network process there); no auth.
       - "10.1.20.21:3500:3500/tcp"
     volumes:
       - ./alloy/syslog.alloy:/etc/alloy/syslog.alloy:ro

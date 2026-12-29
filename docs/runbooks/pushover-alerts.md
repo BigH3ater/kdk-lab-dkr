@@ -338,7 +338,7 @@ the image-update types (Renovate owns versions).
 | Alert | Severity | Fires when | Clears |
 |---|---|---|---|
 | `KomodoRunFailed` | warning | 15-min jobs (`gitops-sync` and its two actions, `wizarr-sync`, `deploy-failures`): 2 failures in 40m. Hourly jobs (`tdarr-*`, `storage-health`, `koreader-highlights`, `cloudflare-watch`): 2 in 2h10m. Any other name, including a new job: the first failure | window expiry after the last failure (40m / 2h10m / 90m) |
-| `KomodoDeployFailed` | warning | a DeployStack queued by an Action (deploy-changed) failed; the first failure pages | about 2h after the failure (90m after the last of up to 3 reports) |
+| `KomodoDeployFailed` | warning | a stack's newest DeployStack failed and no Procedure or sync run reported it (deploy-changed, a hand deploy, a git webhook, Auto Redeploy); the first failure pages | about 2h after the failure (90m after the last of up to 3 reports); sooner after a good deploy (reports stop) |
 | `KomodoServerUnreachable` | warning | Core has had no periphery connection to a server for 5m | Komodo reconnects |
 | `KomodoServerDockerUnavailable` | warning | periphery answers but Docker lists no containers, 5m | Docker lists them again |
 | `KomodoStackUnhealthy` | warning | a running service has failed its healthcheck for 15m+ | Komodo sees it healthy |
@@ -353,10 +353,17 @@ push means "no new failure in the window", **not** "the job works again". A
 weekly job that failed stays broken until its next good run; check that run.
 ServerUnreachable, ServerDockerUnavailable, StackUnhealthy and the version
 mismatch are stateful: Komodo sends an open and a close, the rules keep the
-last state per resource over 7 days, and a real recovery clears them. If the
-close message is lost (the receiver was down at that moment), the alert stays
-firing for up to 7 days. Check the resource in Komodo, and if it is fine there,
-silence the alert in Alertmanager.
+last state per resource over 7 days (30 days for the version mismatch, the
+Loki limit), and a real recovery clears them. Two ways this goes wrong:
+
+- If the close message is lost (the receiver was down at that moment), the
+  alert stays firing for up to 7 days. Check the resource in Komodo, and if it
+  is fine there, silence the alert in Alertmanager.
+- Komodo sends the open once and never re-sends it. A state that lasts longer
+  than the window (a server unreachable or a stack unhealthy for over 7 days, a
+  version mismatch for over 30) drops out of it and the alert falsely RESOLVES
+  while the fault is still there. Treat a RESOLVED after exactly 7 (or 30) days
+  as "aged out", and check Komodo.
 
 **Trade-offs, stated plainly.**
 
@@ -373,6 +380,22 @@ silence the alert in Alertmanager.
   delivery only in its own Update, not in Core's log. The `deploy-failures`
   action therefore waits for each SendAlert and fails if one was not delivered.
   That `ActionFailed` goes through the logged path and trips this alert.
+- Two delivery gaps that nothing pages:
+  - The receiver (Alloy `loki.source.api`) answers 204 when it has the line,
+    before Loki has accepted it. If Loki then rejects or loses it (Loki down
+    past Alloy's retries), Core counts the alert as delivered. Loki down for
+    long trips the Loki and shipping alerts instead.
+  - After Core is recreated it has a new container address, and kdk-dkr-01's
+    DOCKER-USER line follows it on the next 5-min timer run. Alerts sent in
+    that gap are refused and dropped. Core logs each refused send, so
+    `KomodoAlertDeliveryFailing` fires: after a Komodo upgrade, expect it once.
+- The receiver has no auth. Anything that can reach kdk-log-01:3500 (Core,
+  or any host-network process on kdk-dkr-01, which DOCKER-USER does not see)
+  can post a fake Komodo alert. The receiver keeps only `job="komodo-alerts"`,
+  so it cannot write into other streams. Loki's own push port `:3100` has no
+  auth either, and every lab host that ships logs can reach it, so any of them
+  can forge or flood the `{job="komodo-alerts"}` stream there. That is an
+  existing lab-wide weakness, not added here; owner to accept or follow up.
 - A failed deploy pages on its first failure (about a dozen a month on the
   2026-12 history, most of them real: grocery-weekly, media). Registry flaps
   inside gitops-sync (its `dns` stage, dns-reconcile) count as gitops-sync
@@ -405,15 +428,19 @@ silence the alert in Alertmanager.
 
 ## Komodo deploy failed
 
-`KomodoDeployFailed`: a deploy that the gitops `deploy-changed` action queued
-failed. Komodo 2.4 has no deploy-failed alert type, and deploy-changed queues
-its deploys without waiting for them. The `deploy-failures` action
-(`komodo/resources.toml`, every 15 min at :08/:23/:38/:53) therefore reads the
-failed, finished DeployStack Updates that started in the last 45 min. A deploy
-that runs longer than about 30 min before it fails can be missed. It skips
-deploys run by a Procedure or by RunSync, which page as `KomodoRunFailed`, and
-sends one Komodo `Custom` alert per stack (`DeployStack failed: <stack>`). Hand
-deploys that fail are reported too.
+`KomodoDeployFailed`: a stack's newest deploy failed, and no Procedure or
+sync run reported it. Komodo 2.4 has no deploy-failed alert type, and
+deploy-changed queues its deploys without waiting for them. The
+`deploy-failures` action (`komodo/resources.toml`, every 15 min at
+:08/:23/:38/:53) therefore reads the finished DeployStack Updates, failed and
+successful, that started in the last 45 min, and keeps the newest per stack. A
+failure that a later deploy fixed is not reported. A deploy that runs longer
+than about 30 min before it fails can be missed. It skips deploys run by a
+Procedure or by RunSync, which page as `KomodoRunFailed`, and sends one Komodo
+`Custom` alert per stack (`DeployStack failed: <stack>`). Every other failed
+deploy is reported: deploy-changed's, a hand deploy, a git webhook, Auto
+Redeploy. None of them raise a Komodo alert of their own, and a stack left on
+a failed deploy matters whoever started it.
 
 1. Komodo UI → Stacks → `<stack>` → Updates → the failed Deploy: the stage
    (`Pre Deploy`, `Compose Pull`, `Compose Up`) and its error.
@@ -444,6 +471,10 @@ sees it healthy.
 
 `KomodoAlertDeliveryFailing`: Core logged `Failed to send alert …` in the last
 30m. Komodo alerts are being **dropped** (no retry on a refused connection).
+Lines ending `| Retrying in …` (a 429/5xx retry) do not count. Firing once
+just after Core was recreated (a Komodo upgrade) is the 5-min DOCKER-USER lag
+and clears by itself. The rule is `kdk_inferred` until it has fired on a real
+failure.
 
 **On kdk-dkr-01 as kdkadmin** (`ssh kdkadmin@10.1.20.20`)
 
@@ -476,7 +507,10 @@ Procedures → `alert-selftest` → **Run**. Its only stage runs the
 host or file. The Procedure shows Failed, and within about 2 minutes Pushover
 shows `[FIRING] KomodoRunFailed` "Komodo alert-selftest failed (expected:
 self-test)". 10-16 minutes later it shows `[RESOLVED]` (its rule has a 10m
-window; real jobs use 40m / 2h10m / 90m).
+window; real jobs use 40m / 2h10m / 90m). All `KomodoRunFailed` alerts share
+one Alertmanager group (no `host` label): if another one is already firing,
+the self-test arrives with that group's next notification, up to 5 minutes
+later (group interval), in the same push.
 
 **3. A real recovery, about 15 minutes.** This test shows a stateful alert
 clearing because the fault ended, not because a window ran out. Pick a quiet

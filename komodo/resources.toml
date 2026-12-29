@@ -93,6 +93,8 @@ enabled = true
 # types (Renovate owns versions), Swarm/AWS types (not used here).
 # Firewall: kdk-dkr-01 DOCKER-USER `allow_ctr komodo-core-1 10.1.20.21 tcp 3500`
 # and kdk-log-01 nft `tcp dport 3500 ip saddr @komodo_core_v4` (both host files).
+# That admits kdk-dkr-01, not Core alone: host-network processes on dkr-01 skip
+# DOCKER-USER. The receiver has no auth; it keeps only job="komodo-alerts".
 # The URL is an internal address with no token: nothing secret in this block.
 # Runbook: docs/runbooks/pushover-alerts.md#komodo-alerts
 [[alerter]]
@@ -849,6 +851,7 @@ const KINDS: [string, string][] = [
   ["Repo", "ListRepos"],
   ["Procedure", "ListProcedures"],
   ["Action", "ListActions"],
+  ["Alerter", "ListAlerters"],   // loki-komodo-alerts (UpdateResourceMeta takes Alerter targets in 2.4.0)
 ];
 const tags: any[] = await komodo.read("ListTags", {});
 const tagId = tags.find((t) => t.name === TAG)?._id?.$oid ?? TAG;
@@ -1187,16 +1190,21 @@ executions = [
 # ProcedureFailed covers it. One queued by an Action does not: deploy-changed
 # queues its DeployStacks and returns, so a failed one fails nothing, and
 # nothing was raised (media x3, grocery-weekly x5 in 2026-12). Every 15 min this
-# action reads the failed, finished DeployStack Updates that STARTED in the last
-# 45 min (operator Procedure or Resource Sync skipped as already covered), so a
-# deploy that takes up to 30 min is still caught, and sends ONE Custom alert per
-# stack, with the stack name only (no log text), to the loki-komodo-alerts
-# alerter. The overlap re-sends a failure up to 3 times; the Loki rule
-# (KomodoDeployFailed) groups by stack, so that is one page. SendAlert reports a
-# failed delivery only in its own Update (not in Core's log, so the
-# KomodoAlertDeliveryFailing tripwire would not see it): the action waits for
-# each SendAlert and throws if one failed, and that ActionFailed goes through
-# Core's logged alert path. It writes no
+# action reads the finished DeployStack Updates (failed AND successful) that
+# STARTED in the last 45 min, so a deploy that takes up to 30 min is still
+# caught. Per stack it looks only at the NEWEST one: a failure that a later
+# deploy fixed is not reported, and a fixed stack stops being reported. If that
+# newest deploy failed and was not run by a Procedure or by RunSync (those fail
+# their parent: KomodoRunFailed), it sends ONE Custom alert per stack, with the
+# stack name only (no log text), to the loki-komodo-alerts alerter. That covers
+# deploy-changed, hand deploys, git webhooks and auto-redeploy alike: any
+# failed deploy nobody else reports. The overlap re-sends a failure up to 3
+# times; the Loki rule (KomodoDeployFailed) groups by stack, so that is one
+# page. SendAlert reports a failed delivery only in its own Update (not in
+# Core's log, so the KomodoAlertDeliveryFailing tripwire would not see it): the
+# action waits for each SendAlert, carries on with the other stacks if one
+# fails, then throws, and that ActionFailed goes through Core's logged alert
+# path. It writes no
 # Komodo variable (KomodoDeployChangedHeadLookupFailing counts variable
 # writes by "Action"). :08/:23/:38/:53, off the gitops-sync slots.
 # Tests: komodo/tests/deploy-failures.test.mjs.
@@ -1220,12 +1228,18 @@ const COVERED_OPERATORS = new Set([
   "000000000000000000000001",   // Procedure
   "000000000000000000000005",   // Resource Sync
 ]);
+// The newest finished DeployStack per stack inside the lookback, kept only if
+// it failed and no parent run reports it.
 function failedDeploys(updates, now, lookbackMs) {
-  return (updates || []).filter((u) =>
-    u && u.operation === "DeployStack" && u.success === false &&
-    u.status === "Complete" && u.target && u.target.type === "Stack" &&
-    !COVERED_OPERATORS.has(u.operator) &&
-    typeof u.start_ts === "number" && u.start_ts >= now - lookbackMs);
+  const newest = new Map();
+  for (const u of updates || []) {
+    if (!u || u.operation !== "DeployStack" || u.status !== "Complete") continue;
+    if (!u.target || u.target.type !== "Stack") continue;
+    if (typeof u.start_ts !== "number" || u.start_ts < now - lookbackMs) continue;
+    const prev = newest.get(u.target.id);
+    if (!prev || u.start_ts > prev.start_ts) newest.set(u.target.id, u);
+  }
+  return [...newest.values()].filter((u) => u.success === false && !COVERED_OPERATORS.has(u.operator));
 }
 function alertFor(name) {
   return {
@@ -1238,8 +1252,15 @@ function alertFor(name) {
 // ---- end decision logic ----
 
 const now = Date.now();
-const res: any = await komodo.read("ListUpdates", { query: { operation: "DeployStack", success: false } });
-const failed = failedDeploys(res?.updates, now, LOOKBACK_MS);
+// Newest first; page until the lookback is covered (a merge wave queues dozens).
+const updates: any[] = [];
+for (let page = 0; page < 10; page++) {
+  const res: any = await komodo.read("ListUpdates", { query: { operation: "DeployStack" }, page });
+  const part: any[] = res?.updates ?? [];
+  updates.push(...part);
+  if (res?.next_page == null || part.length === 0 || part[part.length - 1].start_ts < now - LOOKBACK_MS) break;
+}
+const failed = failedDeploys(updates, now, LOOKBACK_MS);
 const ids = [...new Set(failed.map((u) => u.target.id))];
 const names: string[] = [];
 for (const id of ids) {
@@ -1249,8 +1270,12 @@ for (const id of ids) {
 }
 const lost: string[] = [];
 for (const name of names) {
-  const u: any = await komodo.execute_and_poll("SendAlert", alertFor(name) as any);
-  if (!u?.success) lost.push(name);
+  try {
+    const u: any = await komodo.execute_and_poll("SendAlert", alertFor(name) as any);
+    if (!u?.success) lost.push(name);
+  } catch (e) {
+    lost.push(`${name} (${e})`);
+  }
 }
 console.log(`deploy-failures: ${failed.length} failed deploy(s) in ${LOOKBACK_MS / 60000} min; alerted: ${names.join(", ") || "none"}`);
 if (lost.length) throw new Error(`SendAlert did not deliver for: ${lost.join(", ")} (see the SendAlert Updates)`);

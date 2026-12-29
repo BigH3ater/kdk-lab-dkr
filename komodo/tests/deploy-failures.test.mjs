@@ -41,21 +41,42 @@ const upd = (over = {}) => ({
   operator: ACTION, target: { type: "Stack", id: "s-media" }, start_ts: NOW - 5 * MIN, ...over,
 });
 
+const on = (id, over = {}) => upd({ target: { type: "Stack", id }, ...over });
+
 test("failedDeploys keeps finished, failed, Action-run deploys inside the lookback", () => {
-  const keep = upd();
+  const keep = on("s-media");
   const got = L.failedDeploys([
     keep,
-    upd({ operator: PROCEDURE }),                 // fails its Procedure -> ProcedureFailed
-    upd({ operator: SYNC }),                      // fails RunSync -> gitops-sync ProcedureFailed
-    upd({ status: "InProgress" }),                // not finished yet
-    upd({ success: true }),                       // did not fail
-    upd({ operation: "RestartStack" }),           // other operation
-    upd({ start_ts: NOW - 46 * MIN }),            // started before the 45 min lookback
+    on("s-a", { operator: PROCEDURE }),           // fails its Procedure -> ProcedureFailed
+    on("s-b", { operator: SYNC }),                // fails RunSync -> gitops-sync ProcedureFailed
+    on("s-c", { status: "InProgress" }),          // not finished yet
+    on("s-d", { success: true }),                 // did not fail
+    on("s-e", { operation: "RestartStack" }),     // other operation
+    on("s-f", { start_ts: NOW - 46 * MIN }),      // started before the 45 min lookback
     upd({ target: { type: "Deployment", id: "d" } }),
     null,
   ], NOW, L.LOOKBACK_MS);
   assert.deepEqual(got, [keep]);
   assert.deepEqual(L.failedDeploys(undefined, NOW, L.LOOKBACK_MS), []);
+});
+
+test("only the NEWEST finished deploy per stack counts", () => {
+  // failure, then a fixing success: not reported
+  assert.deepEqual(L.failedDeploys([
+    on("s-x", { success: true, start_ts: NOW - 3 * MIN }),
+    on("s-x", { success: false, start_ts: NOW - 20 * MIN }),
+  ], NOW, L.LOOKBACK_MS), []);
+  // success, then a failure: reported (the newest one)
+  const bad = on("s-y", { success: false, start_ts: NOW - 3 * MIN });
+  assert.deepEqual(L.failedDeploys([
+    on("s-y", { success: true, start_ts: NOW - 20 * MIN }),
+    bad,
+  ], NOW, L.LOOKBACK_MS), [bad]);
+  // a newer deploy still running does not hide or clear the last finished one
+  assert.deepEqual(L.failedDeploys([
+    on("s-z", { status: "InProgress", success: false, start_ts: NOW - 1 * MIN }),
+    on("s-z", { success: false, start_ts: NOW - 4 * MIN }),
+  ], NOW, L.LOOKBACK_MS).length, 1);
 });
 
 test("a hand deploy (a user id as operator) is reported too", () => {
@@ -81,7 +102,7 @@ const mod = join(dir, "action.mts");
 writeFileSync(mod, `export default async function (komodo: any, console: any) {\n${SRC}\n}\n`);
 const run = (await import(pathToFileURL(mod).href)).default;
 
-function world(updates, { undelivered = [] } = {}) {
+function world(updates, { undelivered = [], throwing = [] } = {}) {
   const calls = [], logs = [];
   const komodo = {
     async read(m, p) {
@@ -97,6 +118,7 @@ function world(updates, { undelivered = [] } = {}) {
     async execute(m) { calls.push(["execute-nowait", m]); throw new Error("use execute_and_poll"); },
     async execute_and_poll(m, p) {
       calls.push(["execute", m, p]);
+      if (throwing.some((n) => p.message.endsWith(`: ${n}`))) throw new Error("403 forbidden");
       return { success: !undelivered.some((n) => p.message.endsWith(`: ${n}`)) };
     },
   };
@@ -114,7 +136,7 @@ test("one SendAlert per failed stack, deduplicated, no variable writes", async (
   ]);
   await run(w.komodo, w.console);
   const list = w.calls.find((c) => c[1] === "ListUpdates");
-  assert.deepEqual(list[2], { query: { operation: "DeployStack", success: false } });
+  assert.deepEqual(list[2], { query: { operation: "DeployStack" }, page: 0 });
   const sent = w.calls.filter((c) => c[0] === "execute").map((c) => [c[1], c[2].message]);
   assert.deepEqual(sent, [
     ["SendAlert", "DeployStack failed: media"],
@@ -140,4 +162,28 @@ test("a SendAlert that was not delivered fails the action (ActionFailed), after 
   ], { undelivered: ["media"] });
   await assert.rejects(run(w.komodo, w.console), /SendAlert did not deliver for: media/);
   assert.equal(w.calls.filter((c) => c[0] === "execute").length, 2);
+});
+
+test("a SendAlert that throws for one stack: the others are still sent, then the action fails", async () => {
+  const now = Date.now();
+  const w = world([
+    upd({ start_ts: now - 2 * MIN }),
+    upd({ start_ts: now - 3 * MIN, target: { type: "Stack", id: "s-grocery-weekly" } }),
+    upd({ start_ts: now - 4 * MIN, target: { type: "Stack", id: "s-hermes" } }),
+  ], { throwing: ["media"] });
+  await assert.rejects(run(w.komodo, w.console), /SendAlert did not deliver for: media \(Error: 403 forbidden\)/);
+  const sent = w.calls.filter((c) => c[0] === "execute").map((c) => c[2].message);
+  assert.deepEqual(sent, ["DeployStack failed: media", "DeployStack failed: grocery-weekly", "DeployStack failed: hermes"]);
+});
+
+test("a deploy fixed by a later deploy is not reported by the action", async () => {
+  const now = Date.now();
+  const w = world([
+    upd({ start_ts: now - 2 * MIN, success: true }),      // newest: fixed
+    upd({ start_ts: now - 20 * MIN }),                    // older failure
+  ]);
+  await run(w.komodo, w.console);
+  assert.equal(w.calls.filter((c) => c[0] === "execute").length, 0);
+  const list = w.calls.find((c) => c[1] === "ListUpdates");
+  assert.deepEqual(list[2], { query: { operation: "DeployStack" }, page: 0 });
 });

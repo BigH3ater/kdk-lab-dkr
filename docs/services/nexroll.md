@@ -168,7 +168,7 @@ registration came from 127.0.0.1. Something that raced post_deploy to
 `/auth/register` fails that check. So only `admin` may hold the admin role, and
 deleting and re-creating `admin` in the UI makes every later deploy fail. It never logs in to test the password
 (NeXroll locks an account after 5 failed logins). A failed deploy pages since
-2026-12-29: `KomodoDeployFailed` when deploy-changed queued it, `KomodoRunFailed`
+2026-12-29: `KomodoDeployFailed` when deploy-changed (or a hand deploy) ran it, `KomodoRunFailed`
 (gitops-sync, from its second failed tick) when RunSync deployed it; the reason
 is in the stack's Update ([Komodo alerts](../runbooks/pushover-alerts.md#komodo-alerts)).
 The admin item lives in kdk-cluster (not kdk-ops like other UI logins) because

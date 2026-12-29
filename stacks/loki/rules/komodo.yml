@@ -98,7 +98,10 @@ groups:
 #   - stateful (ServerUnreachable, ServerDockerUnavailable, ServerVersionMismatch,
 #     StackUnhealthy, ContainerUnhealthy): one line when Komodo opens the alert
 #     (resolved=false) and one when it closes it (resolved=true). The rules take
-#     the LAST line per resource over 7d, so a real recovery clears them.
+#     the LAST line per resource over 7d (version mismatch: 30d, the Loki
+#     max_query_length/retention), so a real recovery clears them. Komodo
+#     never re-sends an open alert: a state that outlasts the window ages out
+#     and falsely RESOLVES (runbook "What resolved means").
 # Only `job` is a stream label; everything else is parsed with `json`.
 # Runbook: docs/runbooks/pushover-alerts.md#komodo-alerts
   - name: komodo-alerts
@@ -221,11 +224,14 @@ groups:
         annotations:
           summary: "Komodo DeployStack failed: {{ $labels.stack }}"
           description: >-
-            A deploy of {{ $labels.stack }} that gitops (deploy-changed) queued
-            failed, so the stack is not running the repo's HEAD. Open the
-            stack's latest Update in Komodo for the stage that failed (often
-            pre_deploy or an image pull). Clears about 2h after the failure
-            (90m after the last report), not on a good deploy.
+            The newest deploy of {{ $labels.stack }} failed and no Procedure or
+            sync run reported it: one queued by deploy-changed or another
+            Action, a hand deploy, a git webhook or Auto Redeploy (all are
+            reported, as none of them raise a Komodo alert of their own). The
+            stack may not be running the repo's HEAD. Open the stack's latest
+            Update in Komodo for the stage that failed (often pre_deploy or an
+            image pull). Reports stop once a later deploy succeeds, and the
+            alert clears about 90m after the last report.
           runbook: docs/runbooks/pushover-alerts.md#komodo-deploy-failed
 
       # Periphery on a server cannot be reached from Core (no deploys, no
@@ -317,7 +323,7 @@ groups:
             | type="ServerVersionMismatch"
             | label_format open=`{{ if eq .resolved "true" }}0{{ else }}1{{ end }}`
             | drop resolved
-            | unwrap open [7d]) by (server)) > 0
+            | unwrap open [30d]) by (server)) > 0
         for: 1h
         labels:
           severity: info
@@ -356,15 +362,23 @@ groups:
       # refused or timed-out connection (receiver down, a firewall step
       # missing) drops the alert, and Core logs `Failed to send alert to ...`.
       # So when this fires, Komodo alerts are being LOST, not delayed.
+      # A 429/5xx retry logs `<same error> | Retrying in <delay>` (warn) before
+      # the final failure; `!= "Retrying in"` leaves those out, so a retry that
+      # then succeeds is silent. kdk_inferred: the failure line comes from the
+      # 2.4.0 source and a local test, not yet seen in this lab.
       - alert: KomodoAlertDeliveryFailing
         expr: |
           sum(count_over_time({host="kdk-dkr-01", container="komodo-core-1"}
-            |~ "Failed to send alert|ERROR sending alerts|alerts are already waiting to be sent" [30m])) > 0
+            |~ "Failed to send alert|ERROR sending alerts|alerts are already waiting to be sent"
+            != "Retrying in" [30m])) > 0
         for: 0m
         labels:
           severity: warning
           source: loki
           scope: komodo
+          # Inferred log text since 2026-12-29: promote (drop this label) or
+          # delete the rule by 2027-01-28 (alerting-standards §3).
+          kdk_inferred: "true"
         annotations:
           summary: "Komodo cannot deliver its alerts to the Loki receiver on kdk-log-01"
           description: >-
