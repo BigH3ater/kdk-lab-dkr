@@ -848,8 +848,9 @@ console.log(`refreshed: last=${info.last_sync_hash ?? "?"} pending=${info.pendin
 # config-dir-only changes (HA dashboards!) never register; this covers any file
 # under the stack directory.
 # Excluded: backup-* (nightly-backups owns their cadence; off-schedule offsite
-# risks the Proton auth cooldown), files_on_host/adopted stacks, and stopped
-# one-shot job stacks (their own procedures/schedules run them).
+# risks the Proton auth cooldown), files_on_host/adopted stacks, and one-shot
+# job stacks (destroy_before_deploy = true, in any state: their own
+# procedures/schedules run them; dns-reconcile runs in gitops-sync's dns stage).
 [[action]]
 tags = ["kdk-lab"]
 name = "deploy-changed"
@@ -981,6 +982,12 @@ for (const s of stacks) {
   if (!s.info?.repo || s.info?.files_on_host) continue;
   if (s.info?.state === "stopped") continue;
   const st: any = await komodo.read("GetStack", { stack: s.name });
+  // One-shot job stacks (destroy_before_deploy; `deploy = false` is sync-only
+  // metadata, not in the stack config) belong to their procedures, whatever
+  // their state. The "stopped" test above missed a job whose last run left no
+  // container: Komodo 2.4.0 calls it "down", and grocery-weekly (deployed_hash
+  // stuck on its last good run) re-ran on every tick from 2026-12-29 16:15Z.
+  if (st?.config?.destroy_before_deploy) continue;
   const dep: string | undefined = st?.info?.deployed_hash;
   if (!dep) continue;                       // never deployed through Komodo: not ours to start
   // A stack from another repo (network-sre-learning) has a deployed_hash the

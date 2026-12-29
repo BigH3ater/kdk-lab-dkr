@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [pushover-kdk-lab, kdk-lab-idrac-fanctl-admin]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -23,7 +23,7 @@ Metrics + alerting live on the independent monitor [[kdk-mon-01]]; logs live on 
 | Field | Value |
 |---|---|
 | Metrics/alerts | Prometheus + Alertmanager (→ Pushover for all; **critical also → email** via the Proton bridge) + Grafana on [[kdk-mon-01]]. Standard: [alerting](../runbooks/pushover-alerts.md#the-standard) |
-| Logs | Loki 3.7.11 on [[kdk-log-01]] (`10.1.20.21`), storage on the VM disk (`/opt/kdk-lab/loki/data`, PBS vzdump of VM 320), 30-day retention; ruler: 16 rule files / 95 alerts (`stacks/loki/rules/`, see Alert rules) → Alertmanager |
+| Logs | Loki 3.7.11 on [[kdk-log-01]] (`10.1.20.21`), storage on the VM disk (`/opt/kdk-lab/loki/data`, PBS vzdump of VM 320), 30-day retention; ruler: 17 rule files / 96 alerts (`stacks/loki/rules/`, see Alert rules) → Alertmanager |
 | Collection | per-host `observability-agent` (cAdvisor + Alloy + **docker-event-watch**); `node-exporter` stack on kdk-dkr-01, kdk-dkr-dmz-01, kdk-log-01 and kdk-dkr-04 |
 | Images | `prom/prometheus:v3.17.0`, `prom/alertmanager:v0.35.1`, `prom/blackbox-exporter:v0.30.0`, `grafana/grafana:13.4.1`, `ghcr.io/mrlhansen/idrac_exporter:2.6.3`, `tigerblue77/dell_idrac_fan_controller:v1.117` (`monitoring`); `grafana/loki:3.7.11`, `grafana/alloy:v1.23.0` (`loki`); `ghcr.io/google/cadvisor:v0.62.0`, `grafana/alloy:v1.23.0`, `docker:29.10.2-cli`, `ghcr.io/tecnativa/docker-socket-proxy:v0.5.0` (`observability-agent`); `prom/node-exporter:v1.13.1` (`node-exporter`); all digest-pinned |
 | Weekly security jobs | [[advisory-watch]] (upstream advisories vs pinned tags, kdk-log-01) and [[trivy-scan]] (Trivy on every compose host, 7), both into Loki; Grafana → Security → Security Advisories |
@@ -145,6 +145,7 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `CloudflareWatchMissing` | `cloudflare.yml` | warning | No cloudflare-watch output in Loki for 3h (hourly check silent) | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `VaultLintFailed` | `vault-lint.yml` | warning | A daily vault-lint run pushed `status` other than ok (`vault_empty` / `lint_error`) in the last 2h (once per bad run) | [vault-lint](vault-lint.md#alerts) |
 | `VaultLintMissing` | `vault-lint.yml` | warning | No vault-lint line in Loki for 26h (daily run missed or push failed), held 1h | [vault-lint](vault-lint.md#alerts) |
+| `GroceryWeeklySilent` | `grocery.yml` | warning | No weekly grocery build ended in `task_created` or `skip` (`{container="grocery-planner"}`) for 8 days, held 1h | [grocery-planner](../runbooks/grocery-planner.md#troubleshooting) |
 | `UnifiControllerUnresponsive` | `network.yml` | warning | The UDM Pro's mcad agent logged `transition Managed -> Selfrun` (it could not reach the local UniFi controller); resolves after the 10m window, not on recovery | [unifi-network](../runbooks/pushover-alerts.md#unifi-network) |
 | `KomodoManualDeploy` | `komodo.yml` | info | A person ran `DeployStack`/`RestartStack` by hand (Komodo Core log line not authenticated as the gitops `Action`) | [komodo-manual-deploy](../runbooks/pushover-alerts.md#komodo-manual-deploy) |
 

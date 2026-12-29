@@ -1,0 +1,32 @@
+# grocery-planner (stacks/grocery-planner): the Tuesday 18:03 weekly build.
+# The job pushes its JSON lines straight to Loki (not via Alloy):
+#   {job="grocery-planner", container="grocery-planner"}       weekly build
+#   {job="grocery-planner", container="grocery-planner-poll"}  Thursday poll
+# Only the `event` field is read here; no plan, list or price text is used.
+#
+# GroceryWeeklySilent: no weekly run ENDED WELL in 8 days (one missed Tuesday).
+# A good end is `task_created` (new week planned, approval task raised) or
+# `skip` (the week was already planned). It fires on everything else alike: the
+# procedure failing before the container starts (2026-11-11 build error, then
+# six Tuesdays of "container name already in use" that nothing reported until
+# 2026-12-29), a plan_error, or a task_error. The container selector is exact so
+# the Thursday poll's lines cannot hide a dead weekly run.
+# Test: Grafana Explore, `{job="grocery-planner", container="grocery-planner"} | json event` over 8 d.
+# Runbook: docs/runbooks/grocery-planner.md#troubleshooting
+groups:
+  - name: grocery
+    interval: 1m
+    rules:
+      - alert: GroceryWeeklySilent
+        expr: |
+          absent_over_time({job="grocery-planner", container="grocery-planner"}
+            |~ `"event": "(task_created|skip)"` [8d])
+        for: 1h
+        labels:
+          severity: warning
+          source: loki
+          scope: grocery
+        annotations:
+          summary: "No successful weekly grocery build in 8 days"
+          description: "No task_created or skip line from {container=grocery-planner} reached Loki in 8 days, so the Tuesday weekly build has not planned a week or raised the approval task. Check the Komodo grocery-weekly procedure and stack update logs (Compose Build/Up errors), then the job's own lines in Loki (plan_error, task_error)."
+          runbook: docs/runbooks/grocery-planner.md#troubleshooting
