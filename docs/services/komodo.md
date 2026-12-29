@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [komodo-db, komodo-passkey, komodo-jwt-secret, komodo-webhook-secret, komodo-admin, komodo-github-pat]
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -20,13 +20,13 @@ Deployment control plane and the lab's single pane of glass; every other stack i
 
 | Field | Value |
 |---|---|
-| Purpose | Deploys and monitors every stack on all six hosts from this repo |
+| Purpose | Deploys and monitors every stack on all seven hosts from this repo |
 | Status | 🟢 Live — UI behind Authelia SSO, all servers green |
 | Host | [[kdk-dkr-01]] (10.1.20.20) |
 | Endpoint | `https://komodo.kmkdp.com` — Authelia SSO (`internal-users`, 2FA), then local login `kdkadmin` (1P `komodo-admin`); self-registration closed |
 | Images | `ghcr.io/moghtech/komodo-core:2.3.4`, `ghcr.io/ferretdb/ferretdb:2.7.0`, `ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0` (pinned 2026-10-28; `deploy = false`, so a bump applies on the next manual Deploy) |
 | Deploy | Komodo stack `komodo` (git-linked); Resource Sync reads `komodo/resources.toml` from main |
-| Storage | `/opt/kdk-lab/komodo/{postgres,ferretdb,syncs,backups}` on the VM disk |
+| Storage | `/opt/kdk-lab/komodo/{postgres,ferretdb,syncs,backups,keys}` on the VM disk; `keys` (root 0700) is not in the NAS/offsite backup |
 | Blast radius | No new deploys, redeploys, or drift-repair; running containers keep running |
 
 ## Verify
@@ -44,8 +44,10 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://komodo.kmkdp.co
 sudo docker run --rm --network container:komodo-core-1 curlimages/curl:8.10.1 -s http://127.0.0.1:9120/version   # 2.3.4
 sudo docker exec komodo-core-1 env | grep -E '^KOMODO_(DISABLE_USER_REGISTRATION|ENABLE_NEW_USERS)='   # true / false
 sudo docker ps --filter label=komodo.skip --format '{{.Names}} {{.Status}}'   # core, ferretdb, postgres Up
+sudo ls -la /opt/kdk-lab/komodo/keys   # core.key + core.pub, 0600 root (2.4 adds encryption.key)
+sudo docker logs komodo-core-1 2>&1 | grep 'Public Key:' | tail -1   # MCowBQYDK2VuAyEAJbYLCywY6awc9Rcq3kguzuN6TY2nmDXICPvelDp/O2E=
 ```
-In the UI, Servers shows all six hosts (`kdk-dkr-01/-dmz-01/-02/-03`, `kdk-mon-01`, `kdk-log-01`) green.
+In the UI, Servers shows all seven hosts (`kdk-dkr-01/-02/-03/-04`, `kdk-dkr-dmz-01`, `kdk-mon-01`, `kdk-log-01`) green.
 
 ## Troubleshooting
 
@@ -95,8 +97,12 @@ Komodo Actions (`gitops-reconcile`, `deploy-changed`) call `http://localhost:912
 | `stacks/komodo/compose.yaml` | Core + FerretDB + Postgres definition |
 | `KOMODO_HOST` | `https://komodo.kmkdp.com` (must match the ingress host) |
 | `KOMODO_DISABLE_USER_REGISTRATION` / `KOMODO_ENABLE_NEW_USERS` | `true` / `false`: no self-signup; any new user starts disabled |
+| `/opt/kdk-lab/komodo/keys` → `/config/keys` | Core's key pair (`core.key`, `core.pub`); from 2.4 also `encryption.key`. Bind mount without `create_host_path`, so a missing dir fails the deploy rather than minting a new key. Never delete or recreate: peripheries pin `core.pub`, and 2.4 cannot read its DB without `encryption.key` |
+| Periphery (each host) | systemd `periphery`, `/usr/local/bin/periphery`, `/etc/komodo/periphery.config.toml`, `/etc/komodo/keys/periphery.{key,pub}`; installed with upstream `setup-periphery.py` |
 
-Core and periphery must track the same release line; pin both to `2.3.4`.
+Core and periphery must track the same release line; pin both to `2.3.4`. The
+2.4 upgrade (passkeys removed, DB encryption) follows
+[Komodo 2.4 upgrade](../runbooks/komodo-2.4-upgrade.md).
 
 ## Secret Rotation
 
@@ -104,7 +110,8 @@ Core and periphery must track the same release line; pin both to `2.3.4`.
 |---|---|---|---|
 | `komodo-db` | Postgres/FerretDB auth | 🟢 self-service | yes — rotate DB + this item together, then redeploy |
 | `komodo-jwt-secret` | Session JWTs | 🟢 self-service | yes — invalidates all sessions |
-| `komodo-passkey` | Core↔periphery auth | 🔴 never on live alone | must update every periphery host's passkey in the same change |
+| `komodo-passkey` | Core↔periphery auth (removed by the 2.4 upgrade, step 7) | 🔴 never on live alone | must update every periphery host's passkey in the same change |
+| Core key pair (host file `/opt/kdk-lab/komodo/keys/core.key`, not in 1P yet) | Core↔periphery key auth once `core_public_keys` is set | 🔴 never on live alone | a new pair needs `core.pub` re-pinned on all 7 peripheries |
 | `komodo-webhook-secret` | GitHub webhook HMAC | 🟢 self-service | yes — update the GitHub webhook too |
 | `komodo-admin` | Local admin login | 🟢 self-service | yes |
 | `komodo-github-pat` | Komodo git account `BigH3ater` (clones the private `network-sre-learning`, `obsidian-study-quest` and `stock-research` repos; each must be in the fine-grained PAT's repo list) | 🟡 external party | yes — new fine-grained PAT in GitHub → 1Password + Komodo git account, PullStack, then revoke the old one (rotated 2026-10-28; target: Contents **read-only** on the named repos, with an expiry) |

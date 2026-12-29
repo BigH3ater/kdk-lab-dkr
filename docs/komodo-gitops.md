@@ -1,7 +1,7 @@
 ---
 title: Komodo GitOps (Resource Sync)
 tags: [homelab/process, komodo, gitops]
-updated: 2026-12-22
+updated: 2026-12-28
 ---
 
 # Komodo GitOps — Resource Sync
@@ -196,9 +196,15 @@ back = a revert on the app's main plus a new tag. Setting `branch` back to
   (since 2026-10-28): deploying it from inside Core restarts Core mid-procedure
   ("Komodo shutdown during execution") and leaves every later stack for the next
   tick. The action logs `komodo stack behind … apply by hand` instead. Apply it on
-  dkr-01 from Komodo's own clone: `cd /opt/kdk-lab/stacks/komodo/stacks/komodo &&
-  sudo docker compose up -d` (the pre_deploy `op inject` has already rendered
-  `.env` there), or Deploy the stack from the Komodo UI while nothing else runs.
+  dkr-01 from Komodo's own clone. First move the clone to main, because nothing
+  pulls it for this stack (on 2026-12-28 it was still at an October commit that
+  is no longer on main, so `git pull` fails): `cd /opt/kdk-lab/stacks/komodo &&
+  sudo git fetch -q origin main && sudo git reset -q --hard origin/main`. Then
+  `cd stacks/komodo && sudo docker compose up -d --no-deps core` (the pre_deploy
+  `op inject` has already rendered `.env` there, and it is gitignored). Or Deploy
+  the stack from the Komodo UI while nothing else runs. Core's keys live in
+  `/opt/kdk-lab/komodo/keys` and must exist first
+  ([Komodo 2.4 upgrade](runbooks/komodo-2.4-upgrade.md)).
 - One-shot stacks (`backup-*`, `tdarr-*`, `arr-*`, `storage-health`, …) pick
   up the new tag on their next scheduled run.
 - Local builds (`kdk/*:latest`, `run_build = true`) are ignored by Renovate;

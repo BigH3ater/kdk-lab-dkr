@@ -23,6 +23,7 @@ illustrative.
 - [Komodo leak scan (count-only)](komodo-leak-scan.md) — repeat the 2026-10-31 Compose Config leak check against the Komodo DB; counts per collection, never values.
 - [Handle Renovate PRs](handle-renovate-prs.md) — dashboard, merge order, what recreates, NUT and Pi pull rules, known-gaps refresh.
 - [PostgreSQL major upgrade (current major → next)](postgres-major-upgrade.md) — per-stack logical dump/restore for jellystat, tandoor, wger and identity (last: 18 → 19, 2026-12-02); PGDATA pin, dump with the target client, PowerSync steps, order, rollback, Renovate rules.
+- [Komodo 2.3.4 → 2.4 upgrade](komodo-2.4-upgrade.md) — persist Core's `/config/keys`, pin Core's key on every periphery, encryption key into 1Password before the first 2.4 start, Core then peripheries, passkey removal; validation, lockout points and rollback per step.
 - [Post-merge validation](post-merge-validation.md) — the reviewer's read-only checks and the table posted on every PR.
 - [linux-tools share](linux-tools-share.md) — `vmpool/linux-tools` NFS share on kdk-dkr-04 for portable build kits (thud): NAS create steps, mount, seed, verify, rollback.
 - [CAD library (laptop → NAS → offsite)](cad-library.md) — laptop `~/cad` → SMB `3d-prints` every 15 min, NAS snapshots, read-only NFS to kdk-dkr-04, nightly `3d-prints-*.tar.zst` offsite: hand steps, verify, restore, rollback.

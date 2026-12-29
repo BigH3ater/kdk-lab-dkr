@@ -88,6 +88,17 @@ services:
     volumes:
       - /opt/kdk-lab/komodo/syncs:/syncs
       - /opt/kdk-lab/komodo/backups:/backups
+      # Core's key pair (core.key / core.pub) and, from 2.4, encryption.key.
+      # Peripheries pin core.pub (core_public_keys), so a new key on a container
+      # recreate would lock Core out of every server; 2.4 refuses to start without
+      # the encryption.key that sealed the DB. The dir is root:root 0700, files
+      # 0600, made by hand (docs/runbooks/komodo-2.4-upgrade.md). No
+      # create_host_path: a missing dir fails the create, the old container keeps running.
+      - type: bind
+        source: /opt/kdk-lab/komodo/keys
+        target: /config/keys
+        bind:
+          create_host_path: false
     networks: [default, proxy]
 networks:
   default: {}

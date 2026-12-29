@@ -70,6 +70,9 @@ services:
   # jellystat dump had just written: every scheduled run ended with 'pgdump jellystat
   # missing' while hand runs worked (2026-10-29/30). `--exclude 'pgdump/'` keeps it
   # (rsync never deletes excluded paths on the receiver without --delete-excluded).
+  # `komodo/keys` (Core key pair + the 2.4 encryption.key) never goes to the NAS or
+  # offsite: it would sit next to the Komodo DB dumps it protects. Off-host copies:
+  # 1Password and the VM 300 vzdump (docs/runbooks/komodo-2.4-upgrade.md).
   rsync:
     image: instrumentisto/rsync-ssh:alpine3.23-r3@sha256:6cbad37c2fbdca4ac7ad9d1c1bb8990af9efd4dc76321b349935876cbb1e9e4a
     restart: "no"
@@ -82,7 +85,8 @@ services:
       - |
         rsync -a --delete \
           --exclude 'tdarr-temp' --exclude 'sabnzbd-incomplete' \
-          --exclude 'komodo/postgres' --exclude 'jellystat/postgres' \
+          --exclude 'komodo/postgres' --exclude 'komodo/keys' \
+          --exclude 'jellystat/postgres' \
           --exclude 'wger/postgres' --exclude 'wger/static' \
           --exclude 'proxy/letsencrypt' \
           --exclude 'stacks/' --exclude 'backup/' \
