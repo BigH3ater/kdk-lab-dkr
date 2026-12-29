@@ -50,9 +50,9 @@
 # fails to resolve (a stopped `gateway`) must never become gateway.kmkdp.com.
 #
 # State: /opt/kdk-lab/hermes/data (= /opt/data: config, sessions, memory, skills,
-# plugins, logs) and the wiki vault /opt/kdk-lab/obsidian/kodiak-wiki, both uid 1000,
-# created by the pre_deploy. The vault is read-write except its gold layer wiki/, which
-# is mounted again read-only on top. NEVER point two Hermes containers at one data dir.
+# plugins, logs), the wiki vault /opt/kdk-lab/obsidian/kodiak-wiki (read-write) and its
+# gold layer /opt/kdk-lab/obsidian/kodiak-wiki-gold (read-only, on the vault's wiki/), all
+# uid 1000, created by the pre_deploy. NEVER point two Hermes containers at one data dir.
 name: hermes
 
 x-hardened: &hardened
@@ -130,19 +130,23 @@ services:
     volumes:
       - /opt/kdk-lab/hermes/data:/opt/data
       - /opt/kdk-lab/obsidian/kodiak-wiki:/vault/kodiak-wiki
-      # Gold (wiki/) is read-only to the agent, root included: only the owner's script
-      # writes it, from the host side. A file the host adds, replaces or deletes inside
-      # wiki/ shows up here live. Never replace the host's wiki/ directory itself (rename
-      # or delete, then a new one): the new wiki/ is writable until hermes restarts.
-      - /opt/kdk-lab/obsidian/kodiak-wiki/wiki:/vault/kodiak-wiki/wiki:ro
+      # Gold, read-only to the agent (root included). Its source lives BESIDE the vault,
+      # where the agent cannot reach it; only the owner's script writes it, from the host
+      # side, and its changes show up here live. The vault's own wiki/ is only the mount
+      # point: vault-guard.sh (pre_deploy) makes sure it is a plain directory before every
+      # start, because the agent can write the vault. Never remove or replace it.
+      - /opt/kdk-lab/obsidian/kodiak-wiki-gold:/vault/kodiak-wiki/wiki:ro
       # Directory mounts (a single-file bind keeps the old inode after a git update or a
       # certificate renewal). Read at start: the kdk.config-sha label recreates the
       # container on a change. config/boot.sh runs as root at boot from here.
       - ./config:/etc/kdk-hermes:ro
       - /opt/kdk-lab/hermes/tls/ca:/etc/kdk-hermes-ca:ro
     healthcheck:
-      # Public status endpoint of the web app (auth_required, providers; no data).
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "-m", "4", "http://127.0.0.1:9120/api/status"]
+      # Unhealthy when the read-only gold mount is not at /vault/kodiak-wiki/wiki (the
+      # Docker-events watcher pages), then the public status endpoint of the web app
+      # (auth_required, providers; no data). Detection only: the web proxy does not wait
+      # for it.
+      test: ["CMD-SHELL", "grep -qF ' /vault/kodiak-wiki/wiki ro,' /proc/self/mountinfo && curl -fsS -o /dev/null -m 4 http://127.0.0.1:9120/api/status"]
       interval: 30s
       timeout: 5s
       retries: 3
