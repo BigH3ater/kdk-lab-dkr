@@ -1,10 +1,15 @@
 # Cloudflare edge watch (source: stacks/cloudflare-watch, kdk-log-01). watch.py
 # prints one JSON line per check and pushes each line straight to Loki's push API
-# (watch.py loki_push; Alloy never sees a one-shot that has already exited), so
-# every selector reads {container="cloudflare-watch"} | json
+# (watch.py loki_push, job="cloudflare-watch"), so every selector reads
+# {job="cloudflare-watch", container="cloudflare-watch"} | json
 # (hourly: tunnel, edge_cert, zone_settings, firewall_events) or
-# {container="cloudflare-watch-weekly"} | json (weekly: rule_drift). The two
-# one-shots need distinct container names on one host, hence two streams.
+# {job="cloudflare-watch", container="cloudflare-watch-weekly"} | json (weekly:
+# rule_drift). The two one-shots need distinct container names on one host,
+# hence two streams. Keep job= in every selector: the host Alloy also ships the
+# same stdout as {job="docker", container="cloudflare-watch"} (every run since
+# it lists exited containers, 2026-12-29; ~1 run in 6 before), and a bare
+# container= selector counts each line twice, so one failed run would meet
+# CloudflareTunnelUnhealthy's ">= 2 runs".
 #
 # Runs are hourly (:17) and weekly (Mon 07:10). The hourly fail windows are
 # wide enough to catch 2 hourly runs and resolve on the next clean one; the
@@ -22,7 +27,7 @@ groups:
       # State rule: for: 5m debounce per alerting-standards §5.
       - alert: CloudflareTunnelUnhealthy
         expr: |
-          sum(count_over_time({container="cloudflare-watch"}
+          sum(count_over_time({job="cloudflare-watch", container="cloudflare-watch"}
             | json | check="tunnel" | status="fail" [2h30m])) >= 2
         for: 5m
         labels:
@@ -37,7 +42,7 @@ groups:
       # Universal SSL edge certificate under 14 days (warn) or expired (fail).
       - alert: CloudflareEdgeCertExpiring
         expr: |
-          sum by (days_left, issuer) (count_over_time({container="cloudflare-watch"}
+          sum by (days_left, issuer) (count_over_time({job="cloudflare-watch", container="cloudflare-watch"}
             | json | check="edge_cert" | status=~"warn|fail" [2h])) > 0
         for: 0m
         labels:
@@ -53,7 +58,7 @@ groups:
       # always_use_https, ssl, security_level, tls_1_3, HSTS, ...).
       - alert: CloudflareZoneSettingDrift
         expr: |
-          sum(count_over_time({container="cloudflare-watch"}
+          sum(count_over_time({job="cloudflare-watch", container="cloudflare-watch"}
             | json | check="zone_settings" | status="fail" [2h])) > 0
         for: 0m
         labels:
@@ -79,7 +84,7 @@ groups:
       # source="loki" re-paged it ~14 times (weeks of 2026-11-02 and -11-09).
       - alert: CloudflareRuleDrift
         expr: |
-          sum by (diff) (count_over_time({container="cloudflare-watch-weekly"}
+          sum by (diff) (count_over_time({job="cloudflare-watch", container="cloudflare-watch-weekly"}
             | json | check="rule_drift" | changed="true" [2h])) > 0
         for: 0m
         labels:
@@ -96,7 +101,7 @@ groups:
       # deploy until the first run: start the procedure once by hand after merge.
       - alert: CloudflareWatchMissing
         expr: |
-          absent_over_time({container="cloudflare-watch"}[3h])
+          absent_over_time({job="cloudflare-watch", container="cloudflare-watch"}[3h])
         for: 1h
         labels:
           severity: warning
@@ -104,5 +109,5 @@ groups:
           scope: cloudflare-watch
         annotations:
           summary: "No cloudflare-watch output in Loki for 3h (hourly check silent)"
-          description: "No {container=cloudflare-watch} line in Loki for 3h, so the hourly edge checks are not reporting. Check Komodo Procedures cloudflare-watch history, docker logs cloudflare-watch on kdk-log-01 and /etc/kdk/cloudflare-watch.env."
+          description: "No {job=cloudflare-watch, container=cloudflare-watch} line in Loki for 3h, so the hourly edge checks are not reporting. Check Komodo Procedures cloudflare-watch history, docker logs cloudflare-watch on kdk-log-01 and /etc/kdk/cloudflare-watch.env."
           runbook: docs/runbooks/security-alerts.md#cloudflare-watch
