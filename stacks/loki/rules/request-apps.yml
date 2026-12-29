@@ -110,10 +110,12 @@ groups:
       # Libreseerr's OIDC setting auto_create_users is off (checked 2026-12-29):
       # app.py then logs "OIDC login rejected for ..." instead and never this
       # line. It is the tripwire for that setting being turned on, which itself
-      # is a POST /api/oidc that LibreseerrAdminWrite (7b) reports. The stream
-      # ships: app.py logs to stdout at DEBUG and Loki holds the container's
-      # gunicorn start lines; the app just logs nothing on ordinary requests,
-      # so {container="libreseerr"} is near-empty (5 lines in 30d).
+      # is a POST /api/oidc that LibreseerrAdminWrite (7b) reports. app.py logs
+      # to stdout at DEBUG but writes nothing on ordinary requests, so
+      # {container="libreseerr"} is near-empty: 5 lines in 30d, the 2026-12-12
+      # gunicorn start. The 2026-12-28 18:43Z start lines are on the host but
+      # not in Loki, although Alloy's saved position says it read them
+      # (unexplained shipping loss, not the discovery refresh interval).
       - alert: LibreseerrUserProvisioned
         expr: |
           sum(count_over_time({host="kdk-dkr-dmz-01", container="libreseerr"} |= "Auto-provisioned OIDC user" [1h])) > 0

@@ -164,8 +164,10 @@ groups:
       # Until 2026-12-29 this rule fired on any such line ([1h] window), so it
       # e-mailed every day from the day a release came out (24 of the 30 days
       # to 2026-12-29). Renovate was working all along: it opened #643 for the
-      # new tag on 2026-12-06 and the PR was merged 2026-12-28 with the dmz
-      # patch round, so the daily notice only repeated an open PR.
+      # new tag on 2026-12-06 and the PR was merged 2026-12-28, so the daily
+      # notice only repeated an open PR. cloudflared's YYYY.M.P month bumps
+      # are minor updates and get their own PR (#504, #575, #643); only a
+      # same-month patch rides the "dmz patch" group.
       # Now it fires only when the SAME running version was already reported
       # outdated 14 days ago: the Renovate PR has been left open for two weeks
       # (or Renovate stopped raising it). The "now" side is [25h], so the daily
@@ -178,7 +180,8 @@ groups:
       # does not reset it, and a bump to a still-outdated version starts a new
       # 14 days. Security releases are
       # advisory-watch's job (catalog.json watches cloudflare/cloudflared's
-      # GitHub advisories, AdvisoryPinnedImageVulnerable), not this rule's.
+      # GitHub advisories: AdvisoryPinnedImageVulnerable, or AdvisoryNeedsReview
+      # when the affected range cannot be compared), not this rule's.
       - alert: CloudflaredOutdated
         expr: |
           sum by (version, latest) (count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated"
@@ -193,7 +196,7 @@ groups:
           scope: edge
         annotations:
           summary: "cloudflared {{ $labels.version }} has been outdated for 14+ days (latest {{ $labels.latest }}): merge the Renovate PR for stacks/dmz-proxy"
-          description: "cloudflared on kdk-dkr-dmz-01 has reported its running version {{ $labels.version }} as outdated for at least 14 days (latest {{ $labels.latest }}). Merge the open Renovate PR for cloudflare/cloudflared (it rides the dmz patch group; dmz-proxy is a quiet-evening deploy). If there is no such PR, check the Renovate Dependency Dashboard for why it is not raised."
+          description: "cloudflared on kdk-dkr-dmz-01 has reported its running version {{ $labels.version }} as outdated for at least 14 days (latest {{ $labels.latest }}). Merge the open Renovate PR for cloudflare/cloudflared (its own PR for a month bump, the dmz patch group for a same-month patch; dmz-proxy is a quiet-evening deploy). If there is no such PR, check the Renovate Dependency Dashboard for why it is not raised."
           runbook: docs/runbooks/security-alerts.md#edge
 
       # Health/state rule: for: 5m debounce per alerting-standards §5.

@@ -66,7 +66,11 @@ groups:
       # admin "create in LDAP" action (user_sync.py), search for the name
       # first with the same query, so this line means the pre-check was
       # raced or bypassed: the guard held, nothing was modified, but someone
-      # got past the UI check. Critical because it should never happen.
+      # got past the UI check. Critical because it should never happen. One
+      # benign path: the invite pre-check (InvitationLDAPHandler.user_exists)
+      # fails open when its search errors ("Cannot look up LDAP user" logged
+      # just before), so a plain name clash during an LDAP hiccup also lands
+      # here.
       # The two older strings are the pre-v2026.12.0 update path (attribute
       # update + password reset of the existing account, the F1 takeover).
       # They are no longer in upstream's code; they stay as the tripwire for
@@ -83,7 +87,7 @@ groups:
           scope: wizarr
         annotations:
           summary: "Wizarr: an invite or admin action reached an existing lldap account (posture finding F1)"
-          description: "The wizarr container on kdk-dkr-dmz-01 logged that it reached an existing lldap account: either 'Not creating LDAP user ... already exists' (Wizarr refused, nothing changed, but its username pre-check was raced or bypassed) or, on a build that lost the v2026.12.0 fix, an attribute update or password set on that account. Read the line in Loki ({container=\"wizarr\"} |= \"LDAP user\"); for a refusal find which invite code was used and delete it; for an update, check that account's groups in lldap, reset its password and delete the invite code."
+          description: "The wizarr container on kdk-dkr-dmz-01 logged that it reached an existing lldap account: either 'Not creating LDAP user ... already exists' (Wizarr refused, nothing changed, but its username pre-check was raced or bypassed) or, on a build that lost the v2026.12.0 fix, an attribute update or password set on that account. Read the line in Loki ({container=\"wizarr\"} |= \"LDAP user\"); for a refusal preceded by 'Cannot look up LDAP user' it was a name clash while LDAP was unreachable, otherwise find which invite code was used and delete it; for an update, check that account's groups in lldap, reset its password and delete the invite code."
           runbook: docs/runbooks/security-alerts.md#wizarr
 
       # An lldap user was added over LDAP. Read from lldap's own log, not
