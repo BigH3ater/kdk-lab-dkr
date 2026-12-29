@@ -438,8 +438,10 @@ Loki limit), and a real recovery clears them. Two ways this goes wrong:
   existing lab-wide weakness, not added here; owner to accept or follow up.
 - A failed deploy pages on its first failure (about a dozen a month on the
   2026-12 history, most of them real: grocery-weekly, media). Registry flaps
-  inside gitops-sync (its `dns` stage, dns-reconcile) count as gitops-sync
-  failures and are debounced by the 2-in-40m rule.
+  inside gitops-sync count as gitops-sync failures and are debounced by the
+  2-in-40m rule. The biggest source, the `dns` stage (dns-reconcile: 13 of the
+  54 gitops-sync failures in 2026-12, all Docker Hub 502s on its per-run
+  pull), no longer pulls since `auto_pull = false` (2026-12-29).
 - Komodo's built-in Pushover endpoint was not used: it pages once per failed run
   with no grouping, silences or repeat control. The 2026-12-29 gitops-sync
   break alone would have sent 36 pushes. Jobs that `curl` Pushover directly
@@ -461,8 +463,11 @@ Loki limit), and a real recovery clears them. Two ways this goes wrong:
 2. `gitops-sync` failing means merges are not reaching the fleet. A
    `sync`-stage failure is usually a stack that RunSync deploys failing (the
    2026-12-29 hermes build error). A `dns`-stage failure is the dns-reconcile
-   one-shot, often a Docker Hub 5xx that the next tick clears; this alert only
-   fires after two ticks in a row.
+   one-shot's deploy: its `pre_deploy` (`op inject`), the git pull, or a
+   Docker Hub 5xx in the first run after a Renovate digest bump (it has
+   `auto_pull = false`, so it only pulls a missing image). `reconcile.py`
+   failing does not fail the deploy (`up -d` returns before it runs; it pages
+   Pushover itself). This alert only fires after two ticks in a row.
 3. A DeployStack stage failing inside a job's Procedure (grocery-weekly,
    immich-albums, …) is the job's own stack: its pre_deploy or image pull.
 
