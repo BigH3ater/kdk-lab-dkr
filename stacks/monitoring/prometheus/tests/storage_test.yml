@@ -1,5 +1,6 @@
 # promtool unit tests for the storage rules in service.yml (hosts group):
-# HostInodesLow, ZfsPoolNotOnline, ZfsPoolSpaceLow, ZfsDatasetSpaceLow,
+# HostInodesLow, ZfsPoolDegraded, ZfsPoolNotOnline, ZfsPoolMissing,
+# ZfsPoolSpaceLow, ZfsDatasetSpaceLow,
 # NfsMountUnresponsive, NfsMountMissing (alert audit M6, 2026-12-29).
 # Sizes are the live 2026-12-29 values where a case says "today".
 # Run from the repo root:
@@ -11,30 +12,34 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  # ZfsPoolNotOnline: one series per state, 1 on the current one. tankz3 stays
-  # online (silent); vmpool goes DEGRADED at 10m and pages after for: 5m.
+  # ZfsPoolDegraded / ZfsPoolNotOnline: one series per state, 1 on the current
+  # one. tankz3 stays online (silent). vmpool goes DEGRADED at 10m: a warning
+  # after for: 5m, never the critical. At 20m it goes FAULTED: the warning
+  # resolves and the critical fires after 5m.
   - interval: 1m
     input_series:
       - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="tankz3",state="online"}'
-        values: '1x30'
+        values: '1x40'
       - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="tankz3",state="degraded"}'
-        values: '0x30'
+        values: '0x40'
       - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="online"}'
-        values: '1x9 0x20'
+        values: '1x9 0x30'
       - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="degraded"}'
-        values: '0x9 1x20'
+        values: '0x9 1x10 0x20'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="faulted"}'
+        values: '0x19 1x20'
     alert_rule_test:
       - eval_time: 9m
-        alertname: ZfsPoolNotOnline
+        alertname: ZfsPoolDegraded
         exp_alerts: []
       - eval_time: 13m
-        alertname: ZfsPoolNotOnline
+        alertname: ZfsPoolDegraded
         exp_alerts: []
       - eval_time: 16m
-        alertname: ZfsPoolNotOnline
+        alertname: ZfsPoolDegraded
         exp_alerts:
           - exp_labels:
-              severity: critical
+              severity: warning
               source: external-monitor
               scope: hosts
               job: node-external
@@ -44,7 +49,83 @@ tests:
             exp_annotations:
               summary: "storage: ZFS pool vmpool is degraded (10.1.3.5:9100)"
               runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
-              description: "Pool vmpool on 10.1.3.5:9100 has been degraded for 5m. A disk failed or dropped out: run `sudo zpool status -x vmpool` on the host and replace or reseat the disk before a second one goes."
+              description: "Pool vmpool on 10.1.3.5:9100 has been DEGRADED for 5m: a disk failed or dropped out and the pool runs without full redundancy. `sudo zpool status -x vmpool` on the host; replace or reseat the disk. It stays DEGRADED until the replacement resilver finishes."
+      - eval_time: 16m
+        alertname: ZfsPoolNotOnline
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: ZfsPoolNotOnline
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ZfsPoolDegraded
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ZfsPoolNotOnline
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "10.1.3.5:9100"
+              zpool: vmpool
+              state: faulted
+            exp_annotations:
+              summary: "storage: ZFS pool vmpool is faulted (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "Pool vmpool on 10.1.3.5:9100 has been faulted for 5m: its data is unavailable or I/O is suspended. `sudo zpool status -v vmpool` on the host, then the disks, HBA and cabling it names."
+
+  # ZfsPoolMissing: all four pools reporting = silent. tankz3's series vanish at
+  # 5m with the exporter up (not imported after a boot): critical after 10m.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="10.1.3.5:9100"}'
+        values: '1x30'
+      - series: 'up{job="node-external",instance="10.1.1.100:9100"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="tankz3",state="online"}'
+        values: '1x4 _x26'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="online"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="boot-pool",state="online"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.1.100:9100",zpool="rpool",state="online"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ZfsPoolMissing
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ZfsPoolMissing
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: ZfsPoolMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: external-monitor
+              scope: hosts
+              instance: "10.1.3.5:9100"
+              zpool: tankz3
+            exp_annotations:
+              summary: "storage: ZFS pool tankz3 not imported (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "node_exporter on 10.1.3.5:9100 is up but has reported no state for pool tankz3 for 10m: the pool is not imported, so none of its datasets or shares exist. `sudo zpool list` and `sudo zpool import` (lists importable pools, imports nothing) on the host."
+
+  # ZfsPoolMissing while the NAS exporter is down: InstanceDown owns it. rpool
+  # (hyp-01, exporter up) still reports, so nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="10.1.3.5:9100"}'
+        values: '0x30'
+      - series: 'up{job="node-external",instance="10.1.1.100:9100"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.1.100:9100",zpool="rpool",state="online"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ZfsPoolMissing
+        exp_alerts: []
 
   # ZfsPoolSpaceLow: today's free space on every pool is silent; tankz3 under
   # 8 TiB and boot-pool under 40 GiB page after 30m.
@@ -264,6 +345,19 @@ tests:
   - interval: 1m
     input_series:
       - series: 'up{job="node-external",instance="192.168.191.20:9100"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: NfsMountMissing
+        exp_alerts: []
+
+  # NfsMountMissing while the exporter is up but its filesystem collector
+  # fails: every size series is gone at once, which is not a missing mount.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="192.168.191.20:9100"}'
+        values: '1x30'
+      - series: 'node_scrape_collector_success{job="node-external",instance="192.168.191.20:9100",collector="filesystem"}'
         values: '0x30'
     alert_rule_test:
       - eval_time: 25m
