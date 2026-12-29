@@ -205,11 +205,13 @@ scrape_configs:
           - "http://10.1.20.20:8266/api/v2/status"      # Tdarr server (node RPC port)
           - "http://10.1.20.20:8080/heartbeat"          # 1Password Connect API
       # Route-level (http_app): the auth gate answers, not the app. Kept for the
-      # route, DNS and the TLS cert. App liveness comes from elsewhere: Traefik's
-      # docker provider drops the router of a stopped, unhealthy or starting
-      # container (keepContainer, no allowEmptyServices here), so the probe sees
-      # Traefik's 404 = DOWN (30 days: every one of these went 404 during
-      # recreates); a hang that the container healthcheck misses is NOT caught.
+      # route, DNS and the TLS cert. Traefik's docker provider drops the router of
+      # a stopped, unhealthy or starting container (keepContainer, no
+      # allowEmptyServices here), so the probe then sees Traefik's 404 = DOWN
+      # (20 blackbox-service instances showed such 404s during recreates in the
+      # 30 days to 2026-12-29). That only watches the container CARRYING the
+      # router labels and its healthcheck: a hang the healthcheck misses, or a
+      # dead app behind a still-healthy sidecar, is NOT caught.
       - targets:
           - "https://sso.kmkdp.com"                     # Authelia itself
           - "https://seerr.kmkdp.com"
@@ -228,9 +230,11 @@ scrape_configs:
           - "https://jellystat.kmkdp.com"
           - "https://home.kmkdp.com"                    # mealplan; the kitchen probe reaches the app
           - "https://admin.kmkdp.com"                   # mealplan
-          - "https://house.kmkdp.com"                   # house-planner (healthcheck-gated router)
+          - "https://house.kmkdp.com"                   # router on house-planner-web (static nginx); a dead api is not seen
           # Traefik admin-sources ipAllowList 403 (mon-01 is not an admin source;
-          # do not add it): router present = container running and healthy.
+          # do not add it). hermes/opencode: the router is on the caddy
+          # *-web-proxy sidecar, whose healthcheck is a static "ok" on :8081, so
+          # this only proves the route and the sidecar, NOT the agent behind it.
           - "https://hermes.kmkdp.com"
           - "https://opencode.kmkdp.com"
           - "https://quest.kmkdp.com"                   # study-quest (obsidian-study-quest repo)
