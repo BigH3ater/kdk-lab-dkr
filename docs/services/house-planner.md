@@ -6,7 +6,7 @@ tier: internal
 status: new
 storage: yes
 secrets: []
-updated: 2026-12-06
+updated: 2026-12-28
 tags: [homelab/stack, tier/internal, status/new]
 ---
 
@@ -28,7 +28,7 @@ lists every piece with its price, status (considering / bought / owned) and link
 | URL | https://house.kmkdp.com (internal Traefik, `forwardauth@file`). Off the LAN: Tailscale |
 | Who | Authelia two_factor, group `dashboard-users` (both adults). No login of its own |
 | Host | [[kdk-dkr-01]] |
-| Stack | `stacks/house-planner`: `web` = `nginx:1.31.10-alpine` (static files + `/api/` proxy), `api` = local build on `python:3.12.16-slim` (stdlib + SQLite) |
+| Stack | `stacks/house-planner`: `web` = `nginx:1.31.11-alpine` (static files + `/api/` proxy), `api` = local build on `python:3.12.16-slim` (stdlib + SQLite) |
 | Image | `nginx:1.31.11-alpine`, `python:3.12.16-slim` |
 | Data | `/opt/kdk-lab/house-planner/data` (uid 1000, mode 750): `plan.json` (the house, copied in by hand, read-only to the app) and `layouts.db` (layouts, revisions, custom catalog) |
 | Backup | nightly with the rest of `/opt/kdk-lab` (`backup-dkr-01` rsync → tankz3 → Proton) |

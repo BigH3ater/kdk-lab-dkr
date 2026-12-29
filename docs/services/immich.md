@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [immich-postgres, authelia-app-secrets, immich-household, immich-household-api-key, immich-library-scan-api-key]
-updated: 2026-12-03
+updated: 2026-12-28
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -199,7 +199,7 @@ library; it never copies, moves or deletes a source file.
 
 `albums.py` runs inside the pinned community image
 [`salvoxia/immich-folder-album-creator`](https://github.com/Salvoxia/immich-folder-album-creator)
-(`2.0.3`; Renovate tracks it in the `dmz patch` group, majors need the dashboard tick).
+(`2.1.0`; Renovate tracks it in the `dmz patch` group, majors need the dashboard tick).
 It talks to `http://immich-server:2283` over `immich_internal`, never through Traefik. Order:
 
 1. its own `:ro` view of `/mnt/insta360-flat` must contain at least one trip folder;
