@@ -1,0 +1,201 @@
+# Scheduled jobs that did not run (audit H6, 2026-12-29): operational rules.
+#
+# Why not Komodo: Komodo alerts only on a FAILED run (KomodoRunFailed,
+# komodo.yml). A procedure that is disabled, a schedule that never fires and a
+# Komodo Core outage send nothing, and a one-shot's DeployStack succeeds as soon
+# as the container starts, so a run that never got a container leaves no trace.
+# Komodo's ScheduleRun alert type is left out of the alerter on purpose (every
+# run, komodo/resources.toml), and Core logs nothing per scheduled run.
+#
+# SIGNAL: docker-event-watch (stacks/observability-agent, every compose host)
+# logs every container exit, whatever the project, before its own page filter:
+#   `<date> event name=<ctr> action=die code=<exit> project=<komodo stack> image=...`
+# shipped by that host's Alloy as {host=<host>, container="docker-event-watch"}.
+# One line per run, with the exit code, independent of Komodo. 130/137/143 are
+# left out: a hung job killed by the next run's destroy_before_deploy is not a run.
+# Exceptions: cloudflare-watch-weekly and storage-health push their own line to
+# Loki; ldaps / roborock-cert-apply only RESTART a service, so their signal is
+# that container's `action=start` (a deploy restart also counts: either way the
+# service reloaded its certificate).
+#
+# Windows: just over two missed runs for 15-min / hourly / 6-hourly jobs (one
+# miss is a Komodo "Resource is busy" flap), one missed run plus DST slack for
+# daily and weekly ones. Backtest 2026-11-30..12-29 (max gap between runs):
+# wizarr-sync 45m, tdarr-*/koreader/storage-health 2h, arr-list-guard 12h,
+# docs-to-vault 6h, immich-albums/insta360-flat 24h, weekly 168h,
+# grocery-weekly-poll 158h, roborock-cert 14d (the 15th -> 1st gap is 17d).
+# Every rule is quiet over that month.
+#
+# One alertname, label `procedure` = the Komodo procedure to open. Alertmanager
+# groups by alertname+host, so many jobs missing on one host at once is ONE page:
+# then suspect Komodo Core (nothing scheduled) or that host's docker-event-watch /
+# obs-socket-proxy / Alloy (the runs happen but no exit reaches Loki), not the jobs.
+# NOT covered here: prune-images (PruneImages runs in periphery, no container;
+# HostDiskSpaceLow catches the effect on /), grocery-weekly (grocery.yml),
+# vault-lint, advisory-watch, trivy-scan, cloudflare-watch (their own *Missing /
+# *Silent rules), publish-docs and gitops-sync (the docs probe, KomodoRunFailed).
+# Adding a scheduled job? Add it to the rule of its cadence below.
+# Runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
+groups:
+  - name: jobs
+    interval: 1m
+    rules:
+      # storage-health runs hourly (:35 America/Chicago) on kdk-dkr-01 and
+      # kdk-dkr-04 and pushes `storage-health status=ok|fail problems=N mounts=N`
+      # ({job="storage-health", host=<host>}). Its container exit is the second
+      # signal (it always exits 0), so either keeps it quiet. 2h30m + for 30m:
+      # about three missed hourly runs on that host.
+      - alert: StorageHealthMissing
+        expr: |
+          (absent_over_time({job="storage-health", host="kdk-dkr-01"} [2h30m])
+            and on()
+           absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "action=die code=0 project=storage-health " [2h30m]))
+          or
+          (absent_over_time({job="storage-health", host="kdk-dkr-04"} [2h30m])
+            and on()
+           absent_over_time({host="kdk-dkr-04", container="docker-event-watch"} |= "action=die code=0 project=storage-health-dkr04 " [2h30m]))
+        for: 30m
+        labels:
+          severity: warning
+          source: loki
+          scope: jobs
+        annotations:
+          summary: "storage-health has not run for 3h on {{ $labels.host }} (NAS/NFS checks blind)"
+          description: "No storage-health status line and no storage-health container exit from {{ $labels.host }} in 3h, so a hung NFS mount or an unreachable NAS on that host would not page. Komodo → Procedures → storage-health: is it enabled, did it run, which stage failed? If many jobs on the host are missing too, see ScheduledJobMissing."
+          runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
+
+      # Every 15 min (:07/:22/:37/:52): wizarr-sync on kdk-dkr-dmz-01. Also the
+      # quickest sign that Komodo's scheduler stopped.
+      - alert: ScheduledJobMissing
+        expr: |
+          sum by (host, procedure) (
+            label_replace(absent_over_time({host="kdk-dkr-dmz-01", container="docker-event-watch"} |= "project=wizarr-sync " |= "action=die" !~ "code=(130|137|143) " [1h]), "procedure", "wizarr-sync", "", "")
+          )
+        for: 15m
+        labels:
+          severity: warning
+          source: loki
+          scope: jobs
+          cadence: 15m
+        annotations:
+          summary: "Scheduled job {{ $labels.procedure }} has not run for 1h15m ({{ $labels.host }}, every 15 min)"
+          description: "No run of {{ $labels.procedure }} (no container exit from docker-event-watch) on {{ $labels.host }} for 1h15m. Komodo → Procedures → {{ $labels.procedure }}: disabled, not firing, or failing before its container starts? If many jobs are missing at once, Komodo Core or docker-event-watch on that host is down."
+          runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
+
+      # Hourly on kdk-dkr-01: tdarr-verify :40, tdarr-remediate :50,
+      # tdarr-backlog :55, koreader-highlights :05.
+      - alert: ScheduledJobMissing
+        expr: |
+          sum by (host, procedure) (
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=tdarr-verify " |= "action=die" !~ "code=(130|137|143) " [2h30m]), "procedure", "tdarr-verify", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=tdarr-remediate " |= "action=die" !~ "code=(130|137|143) " [2h30m]), "procedure", "tdarr-remediate", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=tdarr-backlog " |= "action=die" !~ "code=(130|137|143) " [2h30m]), "procedure", "tdarr-backlog", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=koreader-highlights " |= "action=die" !~ "code=(130|137|143) " [2h30m]), "procedure", "koreader-highlights", "", "")
+          )
+        for: 30m
+        labels:
+          severity: warning
+          source: loki
+          scope: jobs
+          cadence: hourly
+        annotations:
+          summary: "Scheduled job {{ $labels.procedure }} has not run for 3h ({{ $labels.host }}, hourly)"
+          description: "No run of {{ $labels.procedure }} (no container exit from docker-event-watch) on {{ $labels.host }} for 3h, about three missed hourly runs. Komodo → Procedures → {{ $labels.procedure }}: disabled, not firing, or failing before its container starts? If many jobs are missing at once, Komodo Core or docker-event-watch on that host is down."
+          runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
+
+  # Daily and slower: long windows, so evaluate every 5m (an 18d scan of the
+  # dkr-01 event-watch stream is ~25k lines).
+  - name: jobs-slow
+    interval: 5m
+    rules:
+      # Every 6 h on kdk-dkr-01: arr-list-guard :32, docs-to-vault :42.
+      - alert: ScheduledJobMissing
+        expr: |
+          sum by (host, procedure) (
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=arr-list-guard " |= "action=die" !~ "code=(130|137|143) " [13h]), "procedure", "arr-list-guard", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=docs-to-vault " |= "action=die" !~ "code=(130|137|143) " [13h]), "procedure", "docs-to-vault", "", "")
+          )
+        for: 30m
+        labels:
+          severity: warning
+          source: loki
+          scope: jobs
+          cadence: 6h
+        annotations:
+          summary: "Scheduled job {{ $labels.procedure }} has not run for 13h30m ({{ $labels.host }}, every 6 h)"
+          description: "No run of {{ $labels.procedure }} (no container exit from docker-event-watch) on {{ $labels.host }} for 13h30m, two missed 6-hourly runs. Komodo → Procedures → {{ $labels.procedure }}: disabled, not firing, or failing before its container starts?"
+          runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
+
+      # Daily (America/Chicago): immich-albums 02:10 on kdk-dkr-dmz-01,
+      # insta360-flat 02:35 on kdk-dkr-04. 26h = one missed run + DST.
+      - alert: ScheduledJobMissing
+        expr: |
+          sum by (host, procedure) (
+              label_replace(absent_over_time({host="kdk-dkr-dmz-01", container="docker-event-watch"} |= "project=immich-albums " |= "action=die" !~ "code=(130|137|143) " [26h]), "procedure", "immich-albums", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-04", container="docker-event-watch"} |= "project=insta360-flat " |= "action=die" !~ "code=(130|137|143) " [26h]), "procedure", "insta360-flat", "", "")
+          )
+        for: 1h
+        labels:
+          severity: warning
+          source: loki
+          scope: jobs
+          cadence: daily
+        annotations:
+          summary: "Scheduled job {{ $labels.procedure }} has not run for 27h ({{ $labels.host }}, daily)"
+          description: "No run of {{ $labels.procedure }} (no container exit from docker-event-watch) on {{ $labels.host }} for 27h: last night's run did not happen. Komodo → Procedures → {{ $labels.procedure }}: disabled, not firing, or failing before its container starts?"
+          runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
+
+      # Weekly (America/Chicago): arr-upgrade-search Sun 04:25 (kdk-dkr-01),
+      # grocery-weekly-poll Thu 07:05/12:05/17:05 (kdk-dkr-01, any of the three
+      # counts), cloudflare-watch-weekly Mon 07:10 (kdk-log-01; it pushes its own
+      # lines, {job="cloudflare-watch", container="cloudflare-watch-weekly"}).
+      # 172h = 7 d 4 h, like GroceryWeeklySilent.
+      - alert: ScheduledJobMissing
+        expr: |
+          sum by (host, procedure) (
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=arr-upgrade-search " |= "action=die" !~ "code=(130|137|143) " [172h]), "procedure", "arr-upgrade-search", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=grocery-weekly-poll " |= "action=die" !~ "code=(130|137|143) " [172h]), "procedure", "grocery-weekly-poll", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-log-01", job="cloudflare-watch", container="cloudflare-watch-weekly"} [172h]), "procedure", "cloudflare-watch-weekly", "", "")
+          )
+        for: 1h
+        labels:
+          severity: warning
+          source: loki
+          scope: jobs
+          cadence: weekly
+        annotations:
+          summary: "Scheduled job {{ $labels.procedure }} has not run for 7d5h ({{ $labels.host }}, weekly)"
+          description: "No run of {{ $labels.procedure }} on {{ $labels.host }} for 7 days 5 hours: this week's run did not happen. Komodo → Procedures → {{ $labels.procedure }}: disabled, not firing, or failing before its container starts?"
+          runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing
+
+      # 1st and 15th (America/Chicago): roborock-cert-refresh 04:40 (stack
+      # roborock-cert, kdk-dkr-01), roborock-cert-apply 05:10 (restarts the
+      # `roborock` container of apps, kdk-dkr-01), identity-ldaps-refresh 04:20
+      # (restarts `lldap` of identity, kdk-dkr-dmz-01). The longest gap is the
+      # 15th -> 1st, 17 d; 18d is inside Loki's 30 d retention.
+      - alert: ScheduledJobMissing
+        expr: |
+          sum by (host, procedure) (
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "project=roborock-cert " |= "action=die" !~ "code=(130|137|143) " [18d]), "procedure", "roborock-cert-refresh", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "event name=roborock action=start " [18d]), "procedure", "roborock-cert-apply", "", "")
+            or
+              label_replace(absent_over_time({host="kdk-dkr-dmz-01", container="docker-event-watch"} |= "event name=lldap action=start " [18d]), "procedure", "identity-ldaps-refresh", "", "")
+          )
+        for: 1h
+        labels:
+          severity: warning
+          source: loki
+          scope: jobs
+          cadence: semimonthly
+        annotations:
+          summary: "Scheduled job {{ $labels.procedure }} has not run for 18d ({{ $labels.host }}, 1st and 15th)"
+          description: "No run of {{ $labels.procedure }} on {{ $labels.host }} for 18 days, so a renewed certificate may not have been fetched or loaded (roborock-cert-refresh: no roborock-cert exit; roborock-cert-apply / identity-ldaps-refresh: no restart of roborock / lldap). Komodo → Procedures → {{ $labels.procedure }}: disabled or not firing? Check the certificate's expiry before it lapses."
+          runbook: docs/runbooks/pushover-alerts.md#scheduled-job-missing

@@ -12,6 +12,8 @@
 #   * photo originals synced to Proton and to B2, the Immich DB dumps to B2
 #     (.photos-status-proton, .photos-status-b2, see section 6)
 # FAIL -> Pushover priority 1. WARN -> priority 0. All-clear -> quiet (-1).
+# Every run also pushes `backup-verify status=ok|warn|fail problems=N warnings=N`
+# to Loki (loki_status below), so a night that never reaches this stage pages.
 apk add --no-cache curl zstd >/dev/null 2>&1 || true
 . /pushover.env
 PROB=""; WARN=""; now=$(date +%s)
@@ -142,14 +144,33 @@ push() {
     https://api.pushover.net/1/messages.json >/dev/null
 }
 
+# One status line per run straight to Loki, {job="backup-verify"} (rule
+# BackupVerifyMissing, stacks/loki/rules/backups.yml). Pushed directly because
+# this one-shot exits before Alloy's docker discovery sees it. Counts only: the
+# problem text quotes marker and status-file contents, so it stays in stdout and
+# Pushover. busybox wget, not the apk curl, so a WAN outage cannot stop the LAN
+# push. Bounded by timeout; a failed push never changes the exit code.
+loki_status() {   # $1 = ok|warn|fail
+  [ -n "${LOKI_URL:-}" ] || return 0
+  np=$(printf '%b' "$PROB" | grep -c '^- '); nw=$(printf '%b' "$WARN" | grep -c '^- ')
+  body="{\"streams\":[{\"stream\":{\"job\":\"backup-verify\",\"host\":\"${NODE_NAME:-unknown}\"},\"values\":[[\"$(date +%s)000000000\",\"backup-verify status=$1 problems=$np warnings=$nw\"]]}]}"
+  timeout 15 wget -q -O /dev/null -T 10 --header 'Content-Type: application/json' \
+    --post-data "$body" "${LOKI_URL%/}/loki/api/v1/push" >/dev/null 2>&1 \
+    || echo "backup-verify: Loki status push failed" >&2
+  return 0
+}
+
 if [ -n "$PROB" ]; then
   printf 'BACKUP VALIDATION FAILED:%b%b\n' "$PROB" "$WARN"
+  loki_status fail
   push 1 "kdk-lab backup FAILED" "Validation failed:$PROB${WARN:+\nWARN:$WARN}"
   exit 1
 elif [ -n "$WARN" ]; then
   printf 'BACKUP OK with warnings:%b\n' "$WARN"
+  loki_status warn
   push 0 "kdk-lab backup: warnings" "Warnings:$WARN"
 else
   echo "BACKUP OK -- all hosts fresh, pg dumps valid, 3d-prints archive valid, offsite clean, photos in sync (Proton + B2)"
+  loki_status ok
   push -1 "kdk-lab backup OK" "All 6 hosts staged, pg dumps valid, 3d-prints archive valid, offsite rclone exit=0, photo originals in sync on Proton and B2, Immich DB on B2, template present."
 fi

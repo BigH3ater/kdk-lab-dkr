@@ -121,6 +121,10 @@ from: `stacks/backup-verify` and `stacks/tdarr-verify`.
    off those minutes, e.g. `0 40 * * * *`. Use `schedule_format = "Cron"` (the
    default "English" format mis-parses a cron string and fires erratically).
 
+4. Add the job to the `ScheduledJobMissing` rule of its cadence in
+   `stacks/loki/rules/jobs.yml`, so a run that never happens also pages
+   ([Scheduled job missing](#scheduled-job-missing)).
+
 Then push — see [Deploy a new service](deploy-new-service.md) for the GitOps
 mechanics.
 
@@ -427,6 +431,56 @@ Loki limit), and a real recovery clears them. Two ways this goes wrong:
    fires after two ticks in a row.
 3. A DeployStack stage failing inside a job's Procedure (grocery-weekly,
    immich-albums, …) is the job's own stack: its pre_deploy or image pull.
+
+`KomodoRunFailed` only sees runs that happen and fail. A disabled procedure, a
+schedule that never fires, or Komodo Core being down sends nothing, and a
+one-shot's DeployStack succeeds once its container starts, so its exit code is
+not Komodo's. Those cases page as
+[Scheduled job missing](#scheduled-job-missing).
+
+## Scheduled job missing
+
+`ScheduledJobMissing` (labels `procedure`, `host`, `cadence`),
+`StorageHealthMissing` (`host`) and `BackupVerifyMissing` (`backups.yml`):
+a scheduled job left no trace of a run for longer than its window
+(`stacks/loki/rules/jobs.yml` header: the windows and the 30-day backtest).
+
+- The run trace is docker-event-watch's exit line for the job's container,
+  `event name=… action=die code=N project=<stack>`, in
+  `{host="<host>", container="docker-event-watch"}`. That does not depend on
+  Komodo. backup-verify and storage-health also push their own status line
+  (`{job="backup-verify"}` / `{job="storage-health", host=…}`,
+  `status=ok|warn|fail` plus counts), and cloudflare-watch-weekly pushes
+  `{job="cloudflare-watch", container="cloudflare-watch-weekly"}`.
+- Either signal keeps backup-verify and storage-health quiet.
+  `BackupVerifyMissing` wants an **ok or warn** run, so it also fires when
+  verify ran and failed (its own Pushover page has the reasons). It clears at
+  the next good night.
+
+1. **Many jobs on one host at once** (one page, grouped by alertname + host):
+   - Komodo Core is down, so nothing is scheduled. Check `komodo-core-1` on
+     kdk-dkr-01.
+   - Or that host's docker-event-watch, obs-socket-proxy or Alloy is blind:
+     the runs happen, but no exit reaches Loki. Run
+     `sudo docker logs --since 1h docker-event-watch` on the host. An empty
+     log while jobs run means it is blind.
+2. **One job:** Komodo UI → Procedures → `<procedure>`:
+   - Is the procedure (or its stage) disabled?
+   - Did it run at the expected time? A schedule that parses wrong fires
+     erratically or never; `schedule_format` must be `Cron`.
+   - Did its DeployStack fail? That pages `KomodoRunFailed` too.
+3. `roborock-cert-apply` and `identity-ldaps-refresh` only restart a service.
+   Their trace is that container's `action=start`, so a deploy restart also
+   counts. After 18 days with neither, check the certificate the service serves
+   before it expires.
+
+Not covered by these rules, and why:
+- `prune-images`: PruneImages runs in periphery, so there is no container.
+  The effect (disk) is `HostDiskSpaceLow` on `/`.
+- `gitops-sync` and `publish-docs`: covered by `KomodoRunFailed`
+  and the docs probe.
+- Jobs with their own rule: grocery-weekly (`GroceryWeeklySilent`),
+  vault-lint, advisory-watch, trivy-scan and cloudflare-watch.
 
 ## Komodo deploy failed
 
