@@ -1,0 +1,129 @@
+// Tests for the Komodo `deploy-failures` action (komodo/resources.toml).
+//
+// Same approach as deploy-changed.test.mjs: the action's file_contents is read
+// straight out of resources.toml; the plain-JS decision block is evaluated on
+// its own, and the whole action runs against a mock `komodo` client.
+//
+// Run: node --test komodo/tests/   (CI: .github/workflows/komodo-actions.yml)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const toml = readFileSync(join(here, "..", "resources.toml"), "utf8");
+
+function actionSource(name) {
+  const at = toml.indexOf(`[[action]]\ntags = ["kdk-lab"]\nname = "${name}"`);
+  assert.ok(at >= 0, `action ${name} not found in resources.toml`);
+  const open = toml.indexOf("file_contents = '''\n", at) + "file_contents = '''\n".length;
+  const close = toml.indexOf("\n'''", open);
+  return toml.slice(open, close);
+}
+const SRC = actionSource("deploy-failures");
+
+const BEGIN = "// ---- decision logic:", END = "// ---- end decision logic ----";
+assert.ok(SRC.includes(BEGIN) && SRC.includes(END), "decision-logic markers missing");
+// The block reads ALERTER from the preamble; give it the same value.
+const pre = SRC.slice(0, SRC.indexOf(BEGIN));
+const block = SRC.slice(SRC.indexOf(BEGIN), SRC.indexOf(END));
+const L = new Function(`${pre}\n${block}\nreturn { failedDeploys, alertFor, ALERTER, LOOKBACK_MS };`)();
+
+const NOW = 1_800_000_000_000;
+const MIN = 60_000;
+const PROCEDURE = "000000000000000000000001";
+const ACTION = "000000000000000000000002";
+const SYNC = "000000000000000000000005";
+const upd = (over = {}) => ({
+  id: "u", operation: "DeployStack", success: false, status: "Complete",
+  operator: ACTION, target: { type: "Stack", id: "s-media" }, start_ts: NOW - 5 * MIN, ...over,
+});
+
+test("failedDeploys keeps finished, failed, Action-run deploys inside the lookback", () => {
+  const keep = upd();
+  const got = L.failedDeploys([
+    keep,
+    upd({ operator: PROCEDURE }),                 // fails its Procedure -> ProcedureFailed
+    upd({ operator: SYNC }),                      // fails RunSync -> gitops-sync ProcedureFailed
+    upd({ status: "InProgress" }),                // not finished yet
+    upd({ success: true }),                       // did not fail
+    upd({ operation: "RestartStack" }),           // other operation
+    upd({ start_ts: NOW - 31 * MIN }),            // older than the 30 min lookback
+    upd({ target: { type: "Deployment", id: "d" } }),
+    null,
+  ], NOW, L.LOOKBACK_MS);
+  assert.deepEqual(got, [keep]);
+  assert.deepEqual(L.failedDeploys(undefined, NOW, L.LOOKBACK_MS), []);
+});
+
+test("a hand deploy (a user id as operator) is reported too", () => {
+  assert.equal(L.failedDeploys([upd({ operator: "6aa40f000000000000000abc" })], NOW, L.LOOKBACK_MS).length, 1);
+});
+
+test("alertFor sends the stack name only, to the one alerter, as WARNING", () => {
+  assert.deepEqual(L.alertFor("media"), {
+    level: "WARNING",
+    message: "DeployStack failed: media",
+    details: "Open the stack's latest Update in Komodo for the reason.",
+    alerters: ["loki-komodo-alerts"],
+  });
+  // The Loki rule KomodoDeployFailed extracts the stack with this pattern.
+  assert.match(L.alertFor("grocery-weekly").message, /^DeployStack failed: [A-Za-z0-9_.-]+$/);
+  // The alerter name must be the [[alerter]] declared in resources.toml.
+  assert.ok(toml.includes(`[[alerter]]\ntags = ["kdk-lab"]\nname = "${L.ALERTER}"`));
+});
+
+// ---- the whole action against a mock client ----
+const dir = mkdtempSync(join(tmpdir(), "deploy-failures-"));
+const mod = join(dir, "action.mts");
+writeFileSync(mod, `export default async function (komodo: any, console: any) {\n${SRC}\n}\n`);
+const run = (await import(pathToFileURL(mod).href)).default;
+
+function world(updates) {
+  const calls = [], logs = [];
+  const komodo = {
+    async read(m, p) {
+      calls.push(["read", m, p]);
+      if (m === "ListUpdates") return { updates, next_page: null };
+      if (m === "GetStack") {
+        if (p.stack === "s-gone") throw new Error("not found");
+        return { name: p.stack.replace(/^s-/, "") };
+      }
+      throw new Error(`unexpected read ${m}`);
+    },
+    async write(m) { calls.push(["write", m]); throw new Error(`unexpected write ${m}`); },
+    async execute(m, p) { calls.push(["execute", m, p]); return {}; },
+  };
+  return { komodo, calls, logs, console: { log: (s) => logs.push(String(s)) } };
+}
+
+test("one SendAlert per failed stack, deduplicated, no variable writes", async () => {
+  const now = Date.now();
+  const w = world([
+    upd({ start_ts: now - 2 * MIN }),
+    upd({ start_ts: now - 9 * MIN }),                                   // same stack again
+    upd({ start_ts: now - 3 * MIN, target: { type: "Stack", id: "s-grocery-weekly" } }),
+    upd({ start_ts: now - 3 * MIN, operator: PROCEDURE, target: { type: "Stack", id: "s-dns-reconcile" } }),
+    upd({ start_ts: now - 4 * MIN, target: { type: "Stack", id: "s-gone" } }),   // GetStack fails -> id
+  ]);
+  await run(w.komodo, w.console);
+  const list = w.calls.find((c) => c[1] === "ListUpdates");
+  assert.deepEqual(list[2], { query: { operation: "DeployStack", success: false } });
+  const sent = w.calls.filter((c) => c[0] === "execute").map((c) => [c[1], c[2].message]);
+  assert.deepEqual(sent, [
+    ["SendAlert", "DeployStack failed: media"],
+    ["SendAlert", "DeployStack failed: grocery-weekly"],
+    ["SendAlert", "DeployStack failed: s-gone"],
+  ]);
+  assert.equal(w.calls.filter((c) => c[0] === "write").length, 0);
+  assert.match(w.logs.at(-1), /alerted: media, grocery-weekly, s-gone/);
+});
+
+test("nothing failed: no alert, one summary line", async () => {
+  const w = world([]);
+  await run(w.komodo, w.console);
+  assert.equal(w.calls.filter((c) => c[0] === "execute").length, 0);
+  assert.match(w.logs.at(-1), /0 failed deploy\(s\) in 30 min; alerted: none/);
+});

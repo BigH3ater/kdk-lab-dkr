@@ -68,6 +68,9 @@ services:
       # ip_unprivileged_port_start=0 default).
       - "10.1.20.21:514:1514/tcp"   # syslog.kmkdp.com -> 10.1.20.21:514 (rsyslog forwarders)
       - "10.1.20.21:514:1514/udp"   # UDP senders (network gear)
+      # Komodo alerter `loki-komodo-alerts` -> loki.source.api raw endpoint
+      # (alloy/syslog.alloy). nft admits :3500 from kdk-dkr-01 only.
+      - "10.1.20.21:3500:3500/tcp"
     volumes:
       - ./alloy/syslog.alloy:/etc/alloy/syslog.alloy:ro
       - alloy-data:/var/lib/alloy/data   # WAL/positions; rootfs is read-only

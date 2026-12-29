@@ -79,3 +79,294 @@ groups:
             reason is in the action's Update log in the Komodo UI. The count of
             failed ticks in a row is the Komodo variable DEPLOY_CHANGED_HEAD_FAILS.
           runbook: docs/runbooks/pushover-alerts.md#deploy-changed-head-lookup-failing
+
+# ---- Komodo's own alerts (alerter loki-komodo-alerts, since 2026-12-29) ----
+# Komodo Core POSTs every Alert of the allowlisted types (komodo/resources.toml
+# [[alerter]]) as one JSON line to the loki.source.api receiver in the loki
+# stack (stacks/loki/alloy/syslog.alloy) -> stream {job="komodo-alerts"}.
+# The line is Komodo's `Alert` struct:
+#   {"ts":..,"resolved":true|false,"level":"OK|WARNING|CRITICAL",
+#    "target":{"type":"Procedure","id":".."},
+#    "data":{"type":"ProcedureFailed","data":{"id":"..","name":"gitops-sync"}},
+#    "resolved_ts":..}
+# Two shapes, and the rules treat them differently:
+#   - point-in-time (ProcedureFailed, ActionFailed, BuildFailed, RepoBuildFailed,
+#     Custom, Test): sent ONCE, already resolved=true, and Komodo sends nothing on
+#     the next success. These rules count lines in a window, so they RESOLVE WHEN
+#     THE WINDOW EXPIRES, not when the job recovers. A RESOLVED for a weekly job
+#     means "no new failure in the window", not "it works now".
+#   - stateful (ServerUnreachable, ServerDockerUnavailable, ServerVersionMismatch,
+#     StackUnhealthy, ContainerUnhealthy): one line when Komodo opens the alert
+#     (resolved=false) and one when it closes it (resolved=true). The rules take
+#     the LAST line per resource over 7d, so a real recovery clears them.
+# Only `job` is a stream label; everything else is parsed with `json`.
+# Local dry run with the pinned images: docs/runbooks/pushover-alerts.md#komodo-alerts
+# Runbook: docs/runbooks/pushover-alerts.md#komodo-alerts
+  - name: komodo-alerts
+    interval: 1m
+    rules:
+      # Failed Procedure / Action / Build runs. One alert name for all of them,
+      # so a failed Action and the Procedure that ran it are one notification.
+      # Thresholds by cadence, from the 2026-12 history (54 gitops-sync failures:
+      # 17 isolated registry/"Resource is busy" flaps, never two ticks in a row,
+      # then 37 in a row on 12-29; hourly jobs failed alone, once each):
+      #   15-min jobs: 2 failures in 40m = two runs in a row (a lone flap is silent)
+      #   hourly jobs: 2 failures in 2h10m = two runs in a row
+      #   everything else (daily, weekly, 6-hourly, and any NEW job): the first
+      #   failure pages. A new 15-min or hourly job must be added to its list
+      #   here, or every isolated failure of it pages.
+      # gitops-reconcile and deploy-changed only run inside gitops-sync, so they
+      # share its cadence.
+      - alert: KomodoRunFailed
+        expr: |
+          sum by (type, name) (count_over_time({job="komodo-alerts"}
+            | json type="data.type", name="data.data.name"
+            | type=~"ProcedureFailed|ActionFailed|BuildFailed|RepoBuildFailed"
+            | name=~"gitops-sync|gitops-reconcile|deploy-changed|wizarr-sync|deploy-failures" [40m])) >= 2
+        for: 0m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+          cadence: 15m
+        annotations:
+          summary: "Komodo {{ $labels.name }} failed twice in a row ({{ $labels.type }})"
+          description: >-
+            {{ $labels.name }} (every 15 min) failed {{ $value }} times in the
+            last 40m, so it is not a lone registry flap. For gitops-sync this
+            means merges are not reaching the fleet. The reason is in its latest
+            Update in the Komodo UI. Clears 40m after the last failure.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-run-failed
+      - alert: KomodoRunFailed
+        expr: |
+          sum by (type, name) (count_over_time({job="komodo-alerts"}
+            | json type="data.type", name="data.data.name"
+            | type=~"ProcedureFailed|ActionFailed|BuildFailed|RepoBuildFailed"
+            | name=~"tdarr-verify|tdarr-remediate|tdarr-backlog|storage-health|koreader-highlights|cloudflare-watch" [2h10m])) >= 2
+        for: 0m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+          cadence: hourly
+        annotations:
+          summary: "Komodo {{ $labels.name }} failed twice in a row ({{ $labels.type }})"
+          description: >-
+            The hourly {{ $labels.name }} failed {{ $value }} times in the last
+            2h10m. The reason is in its latest Update in the Komodo UI. Clears
+            2h10m after the last failure, not when a run succeeds.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-run-failed
+      - alert: KomodoRunFailed
+        expr: |
+          sum by (type, name) (count_over_time({job="komodo-alerts"}
+            | json type="data.type", name="data.data.name"
+            | type=~"ProcedureFailed|ActionFailed|BuildFailed|RepoBuildFailed"
+            | name!~"gitops-sync|gitops-reconcile|deploy-changed|wizarr-sync|deploy-failures|tdarr-verify|tdarr-remediate|tdarr-backlog|storage-health|koreader-highlights|cloudflare-watch|alert-selftest" [90m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+          cadence: other
+        annotations:
+          summary: "Komodo {{ $labels.name }} failed ({{ $labels.type }})"
+          description: >-
+            {{ $labels.name }} failed. It runs daily or less often, so one
+            failure is the signal (grocery-weekly failed 7 Tuesdays in a row
+            before this alert existed). The reason is in its latest Update in
+            the Komodo UI. This clears 90m after the failure on its own. That
+            does NOT mean the job recovered: check its next run.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-run-failed
+      # The alert-selftest Procedure (komodo/resources.toml): same signal, a 10m
+      # window so the self-test page resolves quickly.
+      - alert: KomodoRunFailed
+        expr: |
+          sum by (type, name) (count_over_time({job="komodo-alerts"}
+            | json type="data.type", name="data.data.name"
+            | type=~"ProcedureFailed|ActionFailed"
+            | name="alert-selftest" [10m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+          cadence: selftest
+        annotations:
+          summary: "Komodo alert-selftest failed (expected: self-test)"
+          description: >-
+            Someone ran the alert-selftest Procedure, which always fails. The
+            Komodo alert path works end to end. Clears about 10m later.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-alert-self-test
+
+      # A DeployStack that an Action queued (deploy-changed) and that failed.
+      # Komodo has no deploy-failed alert type; the deploy-failures action
+      # (komodo/resources.toml) sends one Custom alert per failed stack every
+      # 15 min with a 30 min lookback, so a failure is sent once or twice: the
+      # count is per stack, so that is one page. Deploys run by a Procedure
+      # stage or by RunSync fail their parent and page as KomodoRunFailed.
+      - alert: KomodoDeployFailed
+        expr: |
+          sum by (stack) (count_over_time({job="komodo-alerts"}
+            | json type="data.type", message="data.data.message"
+            | type="Custom" | message=~"DeployStack failed: .+"
+            | regexp `DeployStack failed: (?P<stack>[A-Za-z0-9_.-]+)` [90m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+        annotations:
+          summary: "Komodo DeployStack failed: {{ $labels.stack }}"
+          description: >-
+            A deploy of {{ $labels.stack }} that gitops (deploy-changed) queued
+            failed, so the stack is not running the repo's HEAD. Open the
+            stack's latest Update in Komodo for the stage that failed (often
+            pre_deploy or an image pull). Clears 90m after the last report,
+            not on a good deploy.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-deploy-failed
+
+      # Periphery on a server cannot be reached from Core (no deploys, no
+      # state for its stacks). The host itself being down also pages
+      # InstanceDown (critical); this one is warning because a dead
+      # periphery alone stops deploys, not services. Komodo opens it after its
+      # own buffer and closes it on reconnect; `for: 5m` rides out a restart
+      # (2026-12-16: dkr-03 unreachable 3 min during a switch reboot).
+      # `server` is deliberately not `host`: the loki route groups by
+      # alertname+host, so a several-host outage stays one notification.
+      - alert: KomodoServerUnreachable
+        expr: |
+          max by (server) (last_over_time({job="komodo-alerts"}
+            | json type="data.type", server="data.data.name", resolved="resolved"
+            | type="ServerUnreachable"
+            | label_format open=`{{ if eq .resolved "true" }}0{{ else }}1{{ end }}`
+            | drop resolved
+            | unwrap open [7d]) by (server)) > 0
+        for: 5m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+        annotations:
+          summary: "Komodo cannot reach periphery on {{ $labels.server }}"
+          description: >-
+            Komodo Core has had no connection to the periphery agent on
+            {{ $labels.server }} for 5m+: no deploys to it, and its stacks show
+            Unknown. Check `systemctl is-active periphery` on the host, then the
+            firewall path to :8120 from kdk-dkr-01. Clears when Komodo reconnects.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-server-unreachable
+      - alert: KomodoServerDockerUnavailable
+        expr: |
+          max by (server) (last_over_time({job="komodo-alerts"}
+            | json type="data.type", server="data.data.name", resolved="resolved"
+            | type="ServerDockerUnavailable"
+            | label_format open=`{{ if eq .resolved "true" }}0{{ else }}1{{ end }}`
+            | drop resolved
+            | unwrap open [7d]) by (server)) > 0
+        for: 5m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+        annotations:
+          summary: "Komodo: Docker on {{ $labels.server }} does not list containers"
+          description: >-
+            Periphery on {{ $labels.server }} answers but Docker does not list
+            its containers, so every stack there is Unknown to Komodo. Check
+            `systemctl status docker` and `docker ps` on the host. Clears when
+            Komodo can list them again.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-server-unreachable
+
+      # A running stack (or deployment) whose healthcheck has failed for
+      # Komodo's 2-min dwell. docker-event-watch already pages the first
+      # `unhealthy` event per container at once; this one only adds the case
+      # where it STAYS unhealthy (for: 15m) and a RESOLVED when it is healthy
+      # again. Stopped one-shots are not "unhealthy" here (Komodo only counts
+      # running containers), so the nightly backup-* exits do not fire it.
+      - alert: KomodoStackUnhealthy
+        expr: |
+          max by (type, stack) (last_over_time({job="komodo-alerts"}
+            | json type="data.type", stack="data.data.name", resolved="resolved"
+            | type=~"StackUnhealthy|ContainerUnhealthy"
+            | label_format open=`{{ if eq .resolved "true" }}0{{ else }}1{{ end }}`
+            | drop resolved
+            | unwrap open [7d]) by (type, stack)) > 0
+        for: 15m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+        annotations:
+          summary: "{{ $labels.stack }} unhealthy for 15m+ (Komodo {{ $labels.type }})"
+          description: >-
+            A service of {{ $labels.stack }} is running but has failed its
+            healthcheck for over 15 minutes. The Komodo stack page shows which
+            service; the State.Health block of `docker inspect <container>` on
+            the host shows the probe output. Clears when Komodo sees it healthy.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-stack-unhealthy
+
+      # Periphery and Core on different versions (expected for an hour during an
+      # upgrade; a forgotten host after a Core bump is what this catches). Info:
+      # e-mail digest only.
+      - alert: KomodoPeripheryVersionMismatch
+        expr: |
+          max by (server) (last_over_time({job="komodo-alerts"}
+            | json type="data.type", server="data.data.name", resolved="resolved"
+            | type="ServerVersionMismatch"
+            | label_format open=`{{ if eq .resolved "true" }}0{{ else }}1{{ end }}`
+            | drop resolved
+            | unwrap open [7d]) by (server)) > 0
+        for: 1h
+        labels:
+          severity: info
+          source: loki
+          scope: komodo
+        annotations:
+          summary: "Komodo periphery on {{ $labels.server }} is not on Core's version"
+          description: >-
+            {{ $labels.server }} runs a different periphery version from Komodo
+            Core for over an hour. Upgrade it per docs/runbooks/komodo-2.4-upgrade.md
+            (Core and periphery track the same release).
+          runbook: docs/runbooks/pushover-alerts.md#komodo-alerts
+
+      # The Alerter page's "Test Alerter" button (a Test alert is sent whatever
+      # the alerter's filters). Proves Core -> receiver -> Loki -> ruler ->
+      # Alertmanager -> Pushover in about a minute, and resolves 10m later.
+      - alert: KomodoAlerterTest
+        expr: |
+          sum by (name) (count_over_time({job="komodo-alerts"}
+            | json type="data.type", name="data.data.name"
+            | type="Test" [10m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+        annotations:
+          summary: "Komodo alerter test ({{ $labels.name }}): the path works"
+          description: >-
+            Someone pressed Test Alerter on {{ $labels.name }} in Komodo. This
+            page proves the whole path; it clears about 10m later.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-alert-self-test
+
+      # Tripwire on the OTHER log path: Core's own container log, shipped by the
+      # dkr-01 Alloy to Loki :3100. Core retries a send only on 429/5xx; a
+      # refused or timed-out connection (receiver down, a firewall step
+      # missing) drops the alert, and Core logs `Failed to send alert to ...`.
+      # So when this fires, Komodo alerts are being LOST, not delayed.
+      - alert: KomodoAlertDeliveryFailing
+        expr: |
+          sum(count_over_time({host="kdk-dkr-01", container="komodo-core-1"}
+            |~ "Failed to send alert|ERROR sending alerts|alerts are already waiting to be sent" [30m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          source: loki
+          scope: komodo
+        annotations:
+          summary: "Komodo cannot deliver its alerts to the Loki receiver on kdk-log-01"
+          description: >-
+            Komodo Core logged a failed alert send in the last 30m, so Komodo
+            alerts (failed jobs, unreachable servers) are being dropped. Check
+            the loki-syslog container on kdk-log-01 (:3500), the kdk-log-01 nft
+            rule and kdk-dkr-01's DOCKER-USER line for komodo-core-1.
+          runbook: docs/runbooks/pushover-alerts.md#komodo-alert-delivery

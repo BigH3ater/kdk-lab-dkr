@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [komodo-db, komodo-passkey, komodo-jwt-secret, komodo-webhook-secret, komodo-admin, komodo-github-pat]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -53,6 +53,7 @@ In the UI, Servers shows all seven hosts (`kdk-dkr-01/-02/-03/-04`, `kdk-dkr-dmz
 
 | Problem | Cause | Command to validate |
 |---|---|---|
+| A job failed and nobody was told | before 2026-12-29: no alerter. Now: `KomodoAlertDeliveryFailing` should have fired | `sudo docker logs --since 1h komodo-core-1 2>&1 \| grep 'Failed to send alert'` on kdk-dkr-01; see [Komodo alert delivery](../runbooks/pushover-alerts.md#komodo-alert-delivery) |
 | Core pulled 1.19.5 with a v1 UI | `latest` tag lags; must pin | `docker inspect ghcr.io/moghtech/komodo-core:2.3.4 --format '{{.Id}}'` |
 | A stack won't pick up a config change (e.g. new `pre_deploy`) | Sync not applied | Run `RunSync` before `DeployStack` in the UI |
 | Server shows offline | Periphery down on that host | `ssh kdkadmin@<host> systemctl is-active periphery` → `active` |
@@ -73,7 +74,16 @@ In the UI, Servers shows all seven hosts (`kdk-dkr-01/-02/-03/-04`, `kdk-dkr-dmz
 
 ## Observability
 
-No service dashboard. Host reachability via `blackbox-http-app` on [[kdk-mon-01]]; alerts route to Pushover.
+No service dashboard. Host reachability via `blackbox-http-app` on [[kdk-mon-01]].
+
+**Komodo's own alerts** (since 2026-12-29; before that Komodo had no alerter and every `failure_alert` went nowhere) go through the lab's one route. The alerter `loki-komodo-alerts` (`[[alerter]]` in `komodo/resources.toml`, Custom endpoint) POSTs each alert to the receiver on [[kdk-log-01]] `:3500`. From there they go to Loki, then the ruler (`stacks/loki/rules/komodo.yml`, group `komodo-alerts`), then Alertmanager, then Pushover:
+
+- `KomodoRunFailed`: a failed Procedure or Action, debounced by cadence. gitops-sync pages on the second failed tick in a row; a daily or weekly job pages on its first failure.
+- `KomodoDeployFailed`: a deploy queued by deploy-changed failed. Reported by the `deploy-failures` action, because Komodo has no alert type for it.
+- `KomodoServerUnreachable`, `KomodoServerDockerUnavailable`, `KomodoStackUnhealthy`, and `KomodoPeripheryVersionMismatch` (info).
+- `KomodoAlertDeliveryFailing`: Core could not deliver an alert.
+
+Not sent, by design: StackStateChange (the one-shots), ResourceSyncPendingUpdates, ScheduleRun, CPU/memory/disk. Thresholds, what "resolved" means for one-off failures, and the trade-offs: [Komodo alerts](../runbooks/pushover-alerts.md#komodo-alerts). End-to-end test (Test Alerter, then the `alert-selftest` Procedure): [Komodo alert self-test](../runbooks/pushover-alerts.md#komodo-alert-self-test).
 
 ## Architecture
 
@@ -93,7 +103,7 @@ Komodo Actions (`gitops-reconcile`, `deploy-changed`) call `http://localhost:912
 
 | Path / setting | What it is |
 |---|---|
-| `komodo/resources.toml` | Servers, stacks, and Procedures (Resource Sync source of truth) |
+| `komodo/resources.toml` | Servers, stacks, Procedures, Actions and the alerter `loki-komodo-alerts` (Resource Sync source of truth) |
 | `stacks/komodo/compose.yaml` | Core + FerretDB + Postgres definition |
 | `KOMODO_HOST` | `https://komodo.kmkdp.com` (must match the ingress host) |
 | `KOMODO_DISABLE_USER_REGISTRATION` / `KOMODO_ENABLE_NEW_USERS` | `true` / `false`: no self-signup; any new user starts disabled |

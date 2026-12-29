@@ -3,7 +3,7 @@ title: Alerting standards
 status: active
 tier: infra
 tags: [monitoring, prometheus, loki, alertmanager, alerts]
-updated: 2026-11-30
+updated: 2026-12-29
 ---
 
 # Alerting standards
@@ -131,7 +131,8 @@ Live examples (`alertmanager.yml`):
 - `MonitoringBlackout` (service.yml `availability` group; fires when
   `count(up==0) + count(probe_success==0) >= 10`) inhibits `InstanceDown`,
   `EndpointDown`, `SmartHomeEndpointDown`, `CadvisorDown`, `NetExporterDown`,
-  `SmartHomeProbeExporterDown` and `IdracExporterDown`, so a correlated reachability loss pages **once** instead of 15+ times (the
+  `SmartHomeProbeExporterDown`, `IdracExporterDown` and the Komodo-side
+  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, so a correlated reachability loss pages **once** instead of 15+ times (the
   2026-10-27 02:10–02:50 blackout, ~18 targets down across 4 hosts/subnets). The
   per-target detail stays visible in the Alertmanager UI.
 

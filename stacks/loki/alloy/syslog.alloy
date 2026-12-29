@@ -43,6 +43,26 @@ loki.relabel "syslog" {
   }
 }
 
+// Komodo alert receiver. Komodo Core (kdk-dkr-01) has one Custom alerter,
+// `loki-komodo-alerts` (komodo/resources.toml), that POSTs each Alert as one
+// JSON body to http://10.1.20.21:3500/loki/api/v1/raw. The raw endpoint
+// stores each body line as one entry, stamped with the receive time. The
+// Loki ruler turns the stream into Komodo* alerts (rules/komodo.yml).
+// Only `job` is set: a `host` label would put these lines inside the
+// LokiShippingStalled absent_over_time({host=...}) selectors (rules/shipping.yml).
+// No auth on this endpoint: the kdk-log-01 nft allows :3500 from kdk-dkr-01
+// only (komodo_core_v4), and dkr-01's DOCKER-USER allows only komodo-core-1.
+// Not routed through "redact": Komodo alerts carry names, states and
+// connection errors, no device keys.
+loki.source.api "komodo_alerts" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3500
+  }
+  labels     = { job = "komodo-alerts" }
+  forward_to = [loki.write.default.receiver]
+}
+
 loki.source.syslog "in" {
   listener {
     address       = "0.0.0.0:1514"
