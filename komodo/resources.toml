@@ -1187,11 +1187,16 @@ executions = [
 # ProcedureFailed covers it. One queued by an Action does not: deploy-changed
 # queues its DeployStacks and returns, so a failed one fails nothing, and
 # nothing was raised (media x3, grocery-weekly x5 in 2026-12). Every 15 min this
-# action reads the failed, finished DeployStack Updates of the last 30 min
-# (operator Procedure or Resource Sync skipped as already covered) and sends ONE
-# Custom alert per stack, with the stack name only (no log text), to the
-# loki-komodo-alerts alerter. The overlap re-sends a failure once; the Loki rule
-# (KomodoDeployFailed) groups by stack, so that is one page. It writes no
+# action reads the failed, finished DeployStack Updates that STARTED in the last
+# 45 min (operator Procedure or Resource Sync skipped as already covered), so a
+# deploy that takes up to 30 min is still caught, and sends ONE Custom alert per
+# stack, with the stack name only (no log text), to the loki-komodo-alerts
+# alerter. The overlap re-sends a failure up to 3 times; the Loki rule
+# (KomodoDeployFailed) groups by stack, so that is one page. SendAlert reports a
+# failed delivery only in its own Update (not in Core's log, so the
+# KomodoAlertDeliveryFailing tripwire would not see it): the action waits for
+# each SendAlert and throws if one failed, and that ActionFailed goes through
+# Core's logged alert path. It writes no
 # Komodo variable (KomodoDeployChangedHeadLookupFailing counts variable
 # writes by "Action"). :08/:23/:38/:53, off the gitops-sync slots.
 # Tests: komodo/tests/deploy-failures.test.mjs.
@@ -1206,7 +1211,7 @@ schedule_timezone = "America/Chicago"
 failure_alert = true
 file_contents = '''
 const ALERTER = "loki-komodo-alerts";
-const LOOKBACK_MS = 30 * 60 * 1000;
+const LOOKBACK_MS = 45 * 60 * 1000;
 
 // ---- decision logic: plain JS, evaluated on its own by the tests ----
 // System operators whose failed deploys already fail a parent run that
@@ -1242,8 +1247,13 @@ for (const id of ids) {
   try { name = (await komodo.read("GetStack", { stack: id }))?.name ?? id; } catch (e) {}
   names.push(name);
 }
-for (const name of names) await komodo.execute("SendAlert", alertFor(name) as any);
+const lost: string[] = [];
+for (const name of names) {
+  const u: any = await komodo.execute_and_poll("SendAlert", alertFor(name) as any);
+  if (!u?.success) lost.push(name);
+}
 console.log(`deploy-failures: ${failed.length} failed deploy(s) in ${LOOKBACK_MS / 60000} min; alerted: ${names.join(", ") || "none"}`);
+if (lost.length) throw new Error(`SendAlert did not deliver for: ${lost.join(", ")} (see the SendAlert Updates)`);
 '''
 
 # Alert self-test: a harmless Procedure that always fails, to prove the

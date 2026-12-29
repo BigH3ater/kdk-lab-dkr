@@ -65,11 +65,11 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | Rule | File | Severity | Fires when | Runbook |
 |---|---|---|---|---|
 | `KomodoRunFailed` | `komodo.yml` | warning | A Komodo Procedure/Action/Build failed (Komodo's own alert via the `loki-komodo-alerts` alerter): 15-min jobs 2 in 40m, hourly jobs 2 in 2h10m, all others the first failure; clears on window expiry, not on recovery | [komodo-run-failed](../runbooks/pushover-alerts.md#komodo-run-failed) |
-| `KomodoDeployFailed` | `komodo.yml` | warning | A DeployStack queued by deploy-changed failed (reported by the `deploy-failures` action as a Komodo Custom alert) | [komodo-deploy-failed](../runbooks/pushover-alerts.md#komodo-deploy-failed) |
+| `KomodoDeployFailed` | `komodo.yml` | warning | A DeployStack queued by deploy-changed failed (reported by the `deploy-failures` action as a Komodo Custom alert, 45 min lookback); first failure pages | [komodo-deploy-failed](../runbooks/pushover-alerts.md#komodo-deploy-failed) |
 | `KomodoServerUnreachable` / `KomodoServerDockerUnavailable` | `komodo.yml` | warning | Komodo has had no periphery connection (or no Docker container list) for a server for 5m; clears when Komodo closes the alert | [komodo-server-unreachable](../runbooks/pushover-alerts.md#komodo-server-unreachable) |
 | `KomodoStackUnhealthy` | `komodo.yml` | warning | Komodo StackUnhealthy/ContainerUnhealthy open for 15m (docker-event-watch pages the first unhealthy event) | [komodo-stack-unhealthy](../runbooks/pushover-alerts.md#komodo-stack-unhealthy) |
 | `KomodoPeripheryVersionMismatch` | `komodo.yml` | info | A periphery is not on Core's version for 1h | [komodo-alerts](../runbooks/pushover-alerts.md#komodo-alerts) |
-| `KomodoAlerterTest` | `komodo.yml` | warning | Test Alerter pressed on `loki-komodo-alerts`; clears after 10m | [komodo-alert-self-test](../runbooks/pushover-alerts.md#komodo-alert-self-test) |
+| `KomodoAlerterTest` | `komodo.yml` | warning | Test Alerter pressed on `loki-komodo-alerts`; clears after 10-16m | [komodo-alert-self-test](../runbooks/pushover-alerts.md#komodo-alert-self-test) |
 | `KomodoAlertDeliveryFailing` | `komodo.yml` | warning | Komodo Core logged a failed alert send in 30m (alerts are being dropped) | [komodo-alert-delivery](../runbooks/pushover-alerts.md#komodo-alert-delivery) |
 | `EdgeNonUSTraffic` | `edge.yml` | warning | Non-US request reached the origin through the tunnel (…): the Cloudflare geo rule or a skip rule has a gap | [edge](../runbooks/security-alerts.md#edge) |
 | `EdgeAuthFailureBurst` | `edge.yml` | warning | More than 60 401/403 per 5m from tunnel traffic for 5m (credential stuffing or a scanner) | [edge](../runbooks/security-alerts.md#edge) |

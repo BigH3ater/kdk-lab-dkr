@@ -338,12 +338,12 @@ the image-update types (Renovate owns versions).
 | Alert | Severity | Fires when | Clears |
 |---|---|---|---|
 | `KomodoRunFailed` | warning | 15-min jobs (`gitops-sync` and its two actions, `wizarr-sync`, `deploy-failures`): 2 failures in 40m. Hourly jobs (`tdarr-*`, `storage-health`, `koreader-highlights`, `cloudflare-watch`): 2 in 2h10m. Any other name, including a new job: the first failure | window expiry after the last failure (40m / 2h10m / 90m) |
-| `KomodoDeployFailed` | warning | a DeployStack queued by an Action (deploy-changed) failed | 90m after the last report |
+| `KomodoDeployFailed` | warning | a DeployStack queued by an Action (deploy-changed) failed; the first failure pages | about 2h after the failure (90m after the last of up to 3 reports) |
 | `KomodoServerUnreachable` | warning | Core has had no periphery connection to a server for 5m | Komodo reconnects |
 | `KomodoServerDockerUnavailable` | warning | periphery answers but Docker lists no containers, 5m | Docker lists them again |
 | `KomodoStackUnhealthy` | warning | a running service has failed its healthcheck for 15m+ | Komodo sees it healthy |
 | `KomodoPeripheryVersionMismatch` | info (digest) | periphery and Core on different versions for 1h | versions match |
-| `KomodoAlerterTest` | warning | someone pressed **Test Alerter** | 10m later |
+| `KomodoAlerterTest` | warning | someone pressed **Test Alerter** | 10-16m later |
 | `KomodoAlertDeliveryFailing` | warning | Core's own log shows a failed alert send in 30m (alerts are being lost) | 30m after the last failed send |
 
 **What "resolved" means.** ProcedureFailed, ActionFailed and the failed-deploy
@@ -353,7 +353,10 @@ push means "no new failure in the window", **not** "the job works again". A
 weekly job that failed stays broken until its next good run; check that run.
 ServerUnreachable, ServerDockerUnavailable, StackUnhealthy and the version
 mismatch are stateful: Komodo sends an open and a close, the rules keep the
-last state per resource over 7 days, and a real recovery clears them.
+last state per resource over 7 days, and a real recovery clears them. If the
+close message is lost (the receiver was down at that moment), the alert stays
+firing for up to 7 days. Check the resource in Komodo, and if it is fine there,
+silence the alert in Alertmanager.
 
 **Trade-offs, stated plainly.**
 
@@ -366,6 +369,14 @@ last state per resource over 7 days, and a real recovery clears them.
   or timed-out connection; the alert is dropped and Core logs the failure.
   `KomodoAlertDeliveryFailing` reads that log line on the other path (Core's
   container log, via the kdk-dkr-01 Alloy to Loki :3100), so the loss itself pages.
+  One exception: a `SendAlert` (the failed-deploy reports) records a failed
+  delivery only in its own Update, not in Core's log. The `deploy-failures`
+  action therefore waits for each SendAlert and fails if one was not delivered.
+  That `ActionFailed` goes through the logged path and trips this alert.
+- A failed deploy pages on its first failure (about a dozen a month on the
+  2026-12 history, most of them real: grocery-weekly, media). Registry flaps
+  inside gitops-sync (its `dns` stage, dns-reconcile) count as gitops-sync
+  failures and are debounced by the 2-in-40m rule.
 - Komodo's built-in Pushover endpoint was not used: it pages once per failed run
   with no grouping, silences or repeat control. The 2026-12-29 gitops-sync
   break alone would have sent 36 pushes. Jobs that `curl` Pushover directly
@@ -398,10 +409,11 @@ last state per resource over 7 days, and a real recovery clears them.
 failed. Komodo 2.4 has no deploy-failed alert type, and deploy-changed queues
 its deploys without waiting for them. The `deploy-failures` action
 (`komodo/resources.toml`, every 15 min at :08/:23/:38/:53) therefore reads the
-failed, finished DeployStack Updates of the last 30 min. It skips those run
-by a Procedure or by RunSync, which page as `KomodoRunFailed`, and sends one
-Komodo `Custom` alert per stack (`DeployStack failed: <stack>`). Hand deploys
-that fail are reported too.
+failed, finished DeployStack Updates that started in the last 45 min. A deploy
+that runs longer than about 30 min before it fails can be missed. It skips
+deploys run by a Procedure or by RunSync, which page as `KomodoRunFailed`, and
+sends one Komodo `Custom` alert per stack (`DeployStack failed: <stack>`). Hand
+deploys that fail are reported too.
 
 1. Komodo UI → Stacks → `<stack>` → Updates → the failed Deploy: the stage
    (`Pre Deploy`, `Compose Pull`, `Compose Up`) and its error.
@@ -455,15 +467,33 @@ receiver, the rules, Alertmanager, either firewall line). Two harmless tests:
 
 **1. Transport, about 2 minutes.** Komodo UI → Alerters → `loki-komodo-alerts`
 → **Test Alerter**. Within about 2 minutes Pushover shows `[FIRING]
-KomodoAlerterTest`. About 10 minutes later it shows `[RESOLVED]`.
+KomodoAlerterTest`. 10-16 minutes later it shows `[RESOLVED]` (10m window plus
+Alertmanager's 5m group interval).
 
-**2. A failed Procedure, about 2 minutes, clears in about 12.** Komodo UI →
+**2. A failed Procedure, about 2 minutes, clears in 10-16.** Komodo UI →
 Procedures → `alert-selftest` → **Run**. Its only stage runs the
 `alert-selftest` action, which only throws an error. It touches no stack,
 host or file. The Procedure shows Failed, and within about 2 minutes Pushover
 shows `[FIRING] KomodoRunFailed` "Komodo alert-selftest failed (expected:
-self-test)". About 10 minutes later it shows `[RESOLVED]` (its rule has a 10m
+self-test)". 10-16 minutes later it shows `[RESOLVED]` (its rule has a 10m
 window; real jobs use 40m / 2h10m / 90m).
+
+**3. A real recovery, about 15 minutes.** This test shows a stateful alert
+clearing because the fault ended, not because a window ran out. Pick a quiet
+moment, with no merge in flight and not near a :00/:15/:30/:45 gitops tick.
+Stopping periphery stops only Komodo's agent: the containers on the host keep
+running, and only deploys to that host fail while it is down.
+
+**On kdk-dkr-03 as kdkadmin** (`ssh kdkadmin@10.1.30.22`)
+
+```sh
+sudo systemctl stop periphery
+# wait ~8 min: Komodo opens ServerUnreachable, the rule holds it 5m, then
+# Pushover shows [FIRING] KomodoServerUnreachable "Komodo cannot reach periphery on kdk-dkr-03"
+sudo systemctl start periphery
+systemctl is-active periphery   # active
+# within ~1-6 min Pushover shows [RESOLVED] KomodoServerUnreachable
+```
 
 Check each hop if a push does not arrive:
 

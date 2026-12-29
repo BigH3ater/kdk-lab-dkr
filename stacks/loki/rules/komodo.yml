@@ -100,7 +100,6 @@ groups:
 #     (resolved=false) and one when it closes it (resolved=true). The rules take
 #     the LAST line per resource over 7d, so a real recovery clears them.
 # Only `job` is a stream label; everything else is parsed with `json`.
-# Local dry run with the pinned images: docs/runbooks/pushover-alerts.md#komodo-alerts
 # Runbook: docs/runbooks/pushover-alerts.md#komodo-alerts
   - name: komodo-alerts
     interval: 1m
@@ -108,10 +107,13 @@ groups:
       # Failed Procedure / Action / Build runs. One alert name for all of them,
       # so a failed Action and the Procedure that ran it are one notification.
       # Thresholds by cadence, from the 2026-12 history (54 gitops-sync failures:
-      # 17 isolated registry/"Resource is busy" flaps, never two ticks in a row,
-      # then 37 in a row on 12-29; hourly jobs failed alone, once each):
-      #   15-min jobs: 2 failures in 40m = two runs in a row (a lone flap is silent)
-      #   hourly jobs: 2 failures in 2h10m = two runs in a row
+      # 18 isolated registry/"Resource is busy" flaps, never two ticks in a row,
+      # then 36 in a row on 12-29; hourly jobs failed alone, once each):
+      #   15-min jobs: 2 failures in 40m (two in a row, or two of three runs);
+      #     a lone flap is silent
+      #   hourly jobs: 2 failures in 2h10m (likewise)
+      # The windows are wider than two intervals on purpose: a narrower one would
+      # drop below 2 between failures during a continuous outage and flap.
       #   everything else (daily, weekly, 6-hourly, and any NEW job): the first
       #   failure pages. A new 15-min or hourly job must be added to its list
       #   here, or every isolated failure of it pages.
@@ -130,7 +132,7 @@ groups:
           scope: komodo
           cadence: 15m
         annotations:
-          summary: "Komodo {{ $labels.name }} failed twice in a row ({{ $labels.type }})"
+          summary: "Komodo {{ $labels.name }} failed {{ $value }} times recently ({{ $labels.type }})"
           description: >-
             {{ $labels.name }} (every 15 min) failed {{ $value }} times in the
             last 40m, so it is not a lone registry flap. For gitops-sync this
@@ -150,7 +152,7 @@ groups:
           scope: komodo
           cadence: hourly
         annotations:
-          summary: "Komodo {{ $labels.name }} failed twice in a row ({{ $labels.type }})"
+          summary: "Komodo {{ $labels.name }} failed {{ $value }} times recently ({{ $labels.type }})"
           description: >-
             The hourly {{ $labels.name }} failed {{ $value }} times in the last
             2h10m. The reason is in its latest Update in the Komodo UI. Clears
@@ -195,13 +197,14 @@ groups:
           summary: "Komodo alert-selftest failed (expected: self-test)"
           description: >-
             Someone ran the alert-selftest Procedure, which always fails. The
-            Komodo alert path works end to end. Clears about 10m later.
+            Komodo alert path works end to end. Clears 10-16m later (10m window
+            plus Alertmanager's 5m group interval).
           runbook: docs/runbooks/pushover-alerts.md#komodo-alert-self-test
 
       # A DeployStack that an Action queued (deploy-changed) and that failed.
       # Komodo has no deploy-failed alert type; the deploy-failures action
       # (komodo/resources.toml) sends one Custom alert per failed stack every
-      # 15 min with a 30 min lookback, so a failure is sent once or twice: the
+      # 15 min with a 45 min lookback, so a failure is sent up to 3 times: the
       # count is per stack, so that is one page. Deploys run by a Procedure
       # stage or by RunSync fail their parent and page as KomodoRunFailed.
       - alert: KomodoDeployFailed
@@ -221,8 +224,8 @@ groups:
             A deploy of {{ $labels.stack }} that gitops (deploy-changed) queued
             failed, so the stack is not running the repo's HEAD. Open the
             stack's latest Update in Komodo for the stage that failed (often
-            pre_deploy or an image pull). Clears 90m after the last report,
-            not on a good deploy.
+            pre_deploy or an image pull). Clears about 2h after the failure
+            (90m after the last report), not on a good deploy.
           runbook: docs/runbooks/pushover-alerts.md#komodo-deploy-failed
 
       # Periphery on a server cannot be reached from Core (no deploys, no

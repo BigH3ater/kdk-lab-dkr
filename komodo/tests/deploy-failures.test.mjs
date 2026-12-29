@@ -50,7 +50,7 @@ test("failedDeploys keeps finished, failed, Action-run deploys inside the lookba
     upd({ status: "InProgress" }),                // not finished yet
     upd({ success: true }),                       // did not fail
     upd({ operation: "RestartStack" }),           // other operation
-    upd({ start_ts: NOW - 31 * MIN }),            // older than the 30 min lookback
+    upd({ start_ts: NOW - 46 * MIN }),            // started before the 45 min lookback
     upd({ target: { type: "Deployment", id: "d" } }),
     null,
   ], NOW, L.LOOKBACK_MS);
@@ -81,7 +81,7 @@ const mod = join(dir, "action.mts");
 writeFileSync(mod, `export default async function (komodo: any, console: any) {\n${SRC}\n}\n`);
 const run = (await import(pathToFileURL(mod).href)).default;
 
-function world(updates) {
+function world(updates, { undelivered = [] } = {}) {
   const calls = [], logs = [];
   const komodo = {
     async read(m, p) {
@@ -94,7 +94,11 @@ function world(updates) {
       throw new Error(`unexpected read ${m}`);
     },
     async write(m) { calls.push(["write", m]); throw new Error(`unexpected write ${m}`); },
-    async execute(m, p) { calls.push(["execute", m, p]); return {}; },
+    async execute(m) { calls.push(["execute-nowait", m]); throw new Error("use execute_and_poll"); },
+    async execute_and_poll(m, p) {
+      calls.push(["execute", m, p]);
+      return { success: !undelivered.some((n) => p.message.endsWith(`: ${n}`)) };
+    },
   };
   return { komodo, calls, logs, console: { log: (s) => logs.push(String(s)) } };
 }
@@ -125,5 +129,15 @@ test("nothing failed: no alert, one summary line", async () => {
   const w = world([]);
   await run(w.komodo, w.console);
   assert.equal(w.calls.filter((c) => c[0] === "execute").length, 0);
-  assert.match(w.logs.at(-1), /0 failed deploy\(s\) in 30 min; alerted: none/);
+  assert.match(w.logs.at(-1), /0 failed deploy\(s\) in 45 min; alerted: none/);
+});
+
+test("a SendAlert that was not delivered fails the action (ActionFailed), after trying every stack", async () => {
+  const now = Date.now();
+  const w = world([
+    upd({ start_ts: now - 2 * MIN }),
+    upd({ start_ts: now - 3 * MIN, target: { type: "Stack", id: "s-grocery-weekly" } }),
+  ], { undelivered: ["media"] });
+  await assert.rejects(run(w.komodo, w.console), /SendAlert did not deliver for: media/);
+  assert.equal(w.calls.filter((c) => c[0] === "execute").length, 2);
 });
