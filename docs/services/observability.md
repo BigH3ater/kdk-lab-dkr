@@ -139,7 +139,7 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `HostSudoByUnexpectedUser` | `hosts.yml` | warning | sudo used by … on … (only kdkadmin is expected) | [hosts](../runbooks/security-alerts.md#hosts) |
 | `HostUnknownImageOnDmz` | `hosts.yml` | warning | Unknown image … pulled or run on kdk-dkr-dmz-01 | [hosts](../runbooks/security-alerts.md#hosts) |
 | `UpsOnBattery` | `hosts.yml` | warning | upsmon (kdk-dkr-03 upsd container or kdk-hyp-01) logged an on-battery transition in the last 15m | [UPS power](../runbooks/pushover-alerts.md#ups-power) |
-| `UpsLowBattery` | `hosts.yml` | critical | Low battery within 1h of an on-battery line, or upsmon started a power-fail shutdown; low battery on line power alone does not page | [UPS power](../runbooks/pushover-alerts.md#ups-power) |
+| `UpsLowBattery` | `hosts.yml` | critical | Low battery within 30m of an on-battery line, or upsmon started a power-fail shutdown; low battery on line power alone does not page | [UPS power](../runbooks/pushover-alerts.md#ups-power) |
 | `NutClientCommsLost` | `hosts.yml` | warning | A syslog NUT client (kdk-hyp-01) logged `is unavailable` (no upsd answer for 5m+) and no reconnect since, held 2m | [UPS power](../runbooks/pushover-alerts.md#ups-power) |
 | `AdvisoryPinnedImageVulnerable` | `advisories.yml` | warning | …:… is affected by … (…) | [advisories](../runbooks/security-alerts.md#advisories) |
 | `AdvisoryNeedsReview` | `advisories.yml` | info | … (…) for …: pinned tag … not comparable, check by hand | [advisories](../runbooks/security-alerts.md#advisories) |

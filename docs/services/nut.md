@@ -63,8 +63,8 @@ read the upsmon lines from `nut-upsd-1` (kdk-dkr-03) and from kdk-hyp-01's
 
 | Alert | Severity | Fires on |
 |---|---|---|
-| `UpsOnBattery` | warning | `UPS … on battery`, from either source, for 15m |
-| `UpsLowBattery` | critical | `UPS … battery is low` within 1h of an on-battery line, or a power-fail shutdown line |
+| `UpsOnBattery` | warning | `UPS … on battery` (mains loss or possibly a battery self-test), from either source, for 15m; low battery and the shutdown follow about 4-7 min later at today's load |
+| `UpsLowBattery` | critical | `UPS … battery is low` within 30m of an on-battery line, or a power-fail shutdown line; races hyp-01's shutdown (the ruler is a VM on it) |
 | `NutClientCommsLost` | warning | `UPS … is unavailable` (upsmon `NOCOMMWARNTIME`, 300 s default) with no `Communications … established` since; held 2m |
 
 - **Low battery on line power is normal here.** `override.battery.runtime.low=360`
@@ -80,7 +80,9 @@ read the upsmon lines from `nut-upsd-1` (kdk-dkr-03) and from kdk-hyp-01's
   hyp-01 reboot on 2026-12-28); the rule drops that because `established`
   follows within seconds.
 - **Not covered:** kdk-nas-01 (TrueNAS) does not ship logs to Loki, so its
-  client link is not watched. Nothing here reads UPS metrics: a NUT exporter
+  client link is not watched. A network-path outage from hyp-01 is not
+  caught either: its syslog is queued and stamped on arrival, so the
+  `established` line lands with the `is unavailable` lines. Nothing here reads UPS metrics: a NUT exporter
   would add runtime, load and charge trends (follow-up).
 
 ## Troubleshooting
