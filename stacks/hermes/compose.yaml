@@ -51,7 +51,8 @@
 #
 # State: /opt/kdk-lab/hermes/data (= /opt/data: config, sessions, memory, skills,
 # plugins, logs) and the wiki vault /opt/kdk-lab/obsidian/kodiak-wiki, both uid 1000,
-# created by the pre_deploy. NEVER point two Hermes containers at one data dir.
+# created by the pre_deploy. The vault is read-write except its gold layer wiki/, which
+# is mounted again read-only on top. NEVER point two Hermes containers at one data dir.
 name: hermes
 
 x-hardened: &hardened
@@ -129,6 +130,11 @@ services:
     volumes:
       - /opt/kdk-lab/hermes/data:/opt/data
       - /opt/kdk-lab/obsidian/kodiak-wiki:/vault/kodiak-wiki
+      # Gold (wiki/) is read-only to the agent, root included: only the owner's script
+      # writes it, from the host side. A file the host adds, replaces or deletes inside
+      # wiki/ shows up here live. Never replace the host's wiki/ directory itself (rename
+      # or delete, then a new one): the new wiki/ is writable until hermes restarts.
+      - /opt/kdk-lab/obsidian/kodiak-wiki/wiki:/vault/kodiak-wiki/wiki:ro
       # Directory mounts (a single-file bind keeps the old inode after a git update or a
       # certificate renewal). Read at start: the kdk.config-sha label recreates the
       # container on a change. config/boot.sh runs as root at boot from here.

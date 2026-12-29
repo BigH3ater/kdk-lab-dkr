@@ -14,10 +14,10 @@ tags: [homelab/stack, tier/internal, status/new]
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) as a lab
 service: its web app at https://hermes.kmkdp.com, and a wiki vault for its llm-wiki and
-obsidian skills. The model is Claude on the owner's plan, through the official
-`claude-subscription-directsdk` plugin, which drives the Claude Code CLI inside the
-container. The agent container holds no credential and has no direct route to the
-internet, the lab or the host. A separate gateway container holds the Claude token and
+obsidian skills (the vault's gold layer is read-only to the agent). The model is Claude
+on the owner's plan, through the official `claude-subscription-directsdk` plugin, which
+drives the Claude Code CLI inside the container. The agent container holds no credential
+and has no direct route to the internet, the lab or the host. A separate gateway container holds the Claude token and
 relays only the Claude message calls and Authelia's OIDC back channel. A filter container
 checks each message call first, so the agent cannot use Anthropic to reach the internet
 for it (server tools, the MCP connector, images or PDFs by URL). What the agent can
@@ -40,7 +40,7 @@ then Hermes's own sign-in (Authelia, owner only). No DMZ, no Cloudflare tunnel.
 | Image | `nousresearch/hermes-agent:v1.1.2`, `caddy:2.11.9-alpine`, `python:3.12.16-alpine` |
 | Claude Code | npm `@anthropic-ai/claude-code`, pinned in `stacks/hermes/image/Dockerfile`, bumped by Renovate (npm regex manager); advisories via the `kdk/hermes` catalog entry |
 | Plugin | `claude-subscription-directsdk-experimental` 0.5.12, commit `1b6b414` of NousResearch/hermes-official-plugins, baked into the image (`DIRECTSDK_REF`), installed by repo URL so the build does not follow the live catalog; bump it by hand ([Plugin pin](#plugin-pin)) |
-| Data | `/opt/kdk-lab/hermes/data` (= `/opt/data`: config, `.env`, sessions `state.db`, memory, skills, plugins, logs) and the wiki vault `/opt/kdk-lab/obsidian/kodiak-wiki` (= `/vault/kodiak-wiki`, `WIKI_PATH` and `OBSIDIAN_VAULT_PATH`), uid 1000, mode 750 |
+| Data | `/opt/kdk-lab/hermes/data` (= `/opt/data`: config, `.env`, sessions `state.db`, memory, skills, plugins, logs) and the wiki vault `/opt/kdk-lab/obsidian/kodiak-wiki` (= `/vault/kodiak-wiki`, `WIKI_PATH` and `OBSIDIAN_VAULT_PATH`), uid 1000, mode 750. The vault's gold layer `wiki/` is mounted again read-only on top ([Wiki vault](#wiki-vault)) |
 | TLS | `/opt/kdk-lab/hermes/tls` (internal CA certificate + gateway certificate, made by `gateway/make-tls.sh`) |
 | Secrets | `kdk-cluster/hermes-claude-oauth` (`credential`, gateway only). The sign-in needs none |
 | Deploy | Komodo stack `hermes` (`run_build`, `auto_pull = false`, webhook + poll) |
@@ -403,6 +403,69 @@ https://github.com/NousResearch/hermes-official-plugins#claude-subscription-dire
 4. Update the version in the At a glance table. After the deploy, `boot.sh` logs
    `installed plugin ... at <new sha>` once.
 
+## Wiki vault
+
+`/opt/kdk-lab/obsidian/kodiak-wiki` has three layers: `raw/` (bronze, source material),
+`silver/` (drafts the owner reviews) and `wiki/` (gold). Gold is built only from silver
+items the owner approved, by the owner's script, which runs outside the container and
+writes `wiki/` from the host side with rsync.
+
+Gold is read-only to the agent. Compose mounts the vault read-write at
+`/vault/kodiak-wiki`, then mounts `wiki/` again read-only on top of it. Nothing in the
+container can write through a read-only mount, root and its capabilities included. Tested
+locally with the stack's capability set, as root and as uid 1000:
+
+- Inside `wiki/`, create, append, truncate, delete, rename, mkdir, chmod, chown, touch,
+  setxattr and creating or replacing a symlink all fail with `Read-only file system`.
+  Writes through `/proc/self/root` and through a symlink in `silver/` that points into
+  `wiki/` fail the same way.
+- A hard link or a rename between `wiki/` and the rest of the vault fails with `Invalid
+  cross-device link`.
+- The mount point cannot be moved, removed or covered: `mv`, `rmdir` and renaming a
+  directory onto it give `Device or resource busy`, and `rm -rf` stops at the first file
+  with nothing removed. `mv` or `rmdir` of `/vault/kodiak-wiki` itself fails with
+  `Read-only file system` (its parent is the read-only root filesystem).
+  `mount -o remount,rw`, `umount` and `unshare` are refused (no
+  `CAP_SYS_ADMIN`).
+- `raw/`, `silver/` and the top-level files stay writable for uid 1000.
+- Hermes's boot (the s6 cont-init steps and `config/boot.sh`) writes nothing under
+  `/vault`: owner, mode and times of every vault path were the same before and after a
+  first boot.
+
+The pre_deploy creates `wiki/` (uid 1000, mode 750) with the vault, so Docker never
+creates the mount source itself, as root. The owner's sync writes from the host side as
+uid 1000, the directory's owner. The agent can write the rest of the vault, so the
+pre_deploy stops the deploy when `wiki/` is a symlink (`refusing: ... is a symlink`):
+`install -d` runs as root and the bind would follow the link.
+
+Host-side changes inside `wiki/` show up in the running container at once: a new file, a
+file replaced the way rsync does it (temporary file, then rename), a new subdirectory, a
+deleted file.
+
+**Never replace the `wiki/` directory itself.** The read-only mount holds on to that
+directory, not to its path. In a local test the host's `wiki/` was renamed away and a new
+one made in its place: the container kept the read-only mount on the old directory (it
+showed up as `wiki.old`), and the new `wiki/` came through the writable vault mount, so
+uid 1000 could write to it. Deleting `wiki/` and making a new one is expected to end the
+same way (the kernel detaches a mount whose directory is deleted from another mount
+namespace); that case was not run. The owner's script must sync into the existing
+directory, never build a new `wiki/` and swap it in.
+
+If it ever was replaced, the agent could also have put a symlink there, and a restart
+(unlike a deploy) does not check for one. So first check, then restart:
+
+```bash
+ssh kdkadmin@10.1.20.20 'sudo stat -c %F /opt/kdk-lab/obsidian/kodiak-wiki/wiki'   # directory (anything else: fix the path on the host first)
+ssh kdkadmin@10.1.20.20 'sudo docker restart hermes'
+```
+
+In the local test a restart put the read-only mount back on the new `wiki/`; a `docker
+compose up -d` with no config change left the container as it was. Then run the lock
+check under [Verify](#verify), and look for files the agent wrote in the meantime.
+
+A change to the `hermes` service's `volumes:` recreates the hermes container on the next
+deploy, so running chats end.
+
 ## Hand steps
 
 Before the merge (otherwise the deploy stops at `op inject`), on the laptop:
@@ -457,6 +520,17 @@ ssh kdkadmin@10.1.20.20 'sudo docker logs --since 10m hermes-gateway 2>&1 | grep
 ssh kdkadmin@10.1.20.20 'sudo docker logs --since 1h hermes-gateway 2>&1 | grep -c "\"headers\""'   # 0: no line, access or error, carries headers
 ```
 
+The wiki gold lock ([Wiki vault](#wiki-vault)):
+
+```bash
+# A write as the hermes user must fail (the probe file is removed again if it ever succeeds)
+ssh kdkadmin@10.1.20.20 'sudo docker exec -u hermes hermes sh -c "touch /vault/kodiak-wiki/wiki/.kdk-lock-test && echo WRITABLE && rm /vault/kodiak-wiki/wiki/.kdk-lock-test"'   # touch: cannot touch ...: Read-only file system
+# wiki/ is its own read-only mount, the vault above it read-write
+ssh kdkadmin@10.1.20.20 'sudo docker exec hermes grep " /vault/" /proc/self/mountinfo | cut -d" " -f5,6'   # /vault/kodiak-wiki rw,...  /vault/kodiak-wiki/wiki ro,...
+# The container sees the host's gold content: the two listings match
+ssh kdkadmin@10.1.20.20 'sudo ls -A /opt/kdk-lab/obsidian/kodiak-wiki/wiki | sort; echo ---; sudo docker exec -u hermes hermes ls -A /vault/kodiak-wiki/wiki | sort'
+```
+
 The filter refuses what would make Anthropic reach out, before the token is added
 (expect 403 with the reason shown, and no `localhost` line for them in the gateway log).
 Save this as `probe.sh` on the laptop and feed it in on stdin:
@@ -492,10 +566,12 @@ ssh kdkadmin@10.1.20.20 'for n in hermes_agent-net hermes_web-net; do sudo docke
 ssh kdkadmin@10.1.20.20 'sudo docker inspect hermes-filter --format "{{.HostConfig.NetworkMode}}"; sudo docker exec hermes ls /run/kdk-filter'   # none; then "No such file or directory" (hermes cannot see the sockets)
 # The relay passes only the OIDC paths
 ssh kdkadmin@10.1.20.20 'sudo docker exec -u hermes hermes curl -s --cacert /etc/kdk-hermes-ca/ca.pem -o /dev/null -w "%{http_code}\n" https://sso.kmkdp.com/'   # 403
-# From another container on proxy (searxng): nothing of the gateway or of hermes answers
-# (expect "timed out" or "unreachable", never an HTTP status or "refused")
-ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes-gateway --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do for p in 8443 443; do echo "gateway $ip:$p: $(sudo docker exec searxng wget -q -T 5 -O /dev/null --no-check-certificate https://$ip:$p/ 2>&1 | tail -1)"; done; done'
-ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do echo "hermes $ip:9120: $(sudo docker exec searxng wget -q -T 5 -O /dev/null http://$ip:9120/ 2>&1 | tail -1)"; done'
+# From another container on proxy (searxng): nothing of the gateway or of hermes answers.
+# A TCP connect with a 5 s timeout per address and port (searxng has python3). Expect
+# "TimeoutError: timed out" (or "No route to host" / "Network is unreachable") on every
+# line, never CONNECTED or "Connection refused"
+ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes-gateway --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do for p in 8443 443; do echo "gateway $ip:$p: $(sudo docker exec searxng python3 -c "import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5); print(sys.argv[3])" $ip $p CONNECTED 2>&1 | tail -1)"; done; done'
+ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do echo "hermes $ip:9120: $(sudo docker exec searxng python3 -c "import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5); print(sys.argv[3])" $ip 9120 CONNECTED 2>&1 | tail -1)"; done'
 ```
 
 ## Rotate a secret
