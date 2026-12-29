@@ -17,10 +17,19 @@
 #   filter. Caddy also writes Authorization and Cookie as REDACTED wherever a header
 #   would be logged. The real token is set on the upstream request only, which Caddy
 #   does not log at the INFO level used here.
+# - write_idle: Caddy's default (1m) cut a Messages stream whose upstream went silent for
+#   a minute or more after message_stop, before the final chunk (reproduced locally,
+#   also without the filter). It resets before every write, so it never caps a stream's
+#   total length; 10m still drops a client that stopped reading.
 {
 	admin off
 	auto_https off
 	persist_config off
+	servers {
+		timeouts {
+			write_idle 10m
+		}
+	}
 	log default {
 		output stderr
 		format filter {

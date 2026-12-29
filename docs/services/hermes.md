@@ -237,10 +237,11 @@ Resource bounds (the agent is the caller, so it can try to crash the filter):
   32 MiB sent at once to an upstream that waits 10 s before reading (so 4 bodies stay
   held while one is checked; the rest got 503): 192 MiB for a string of escapes, 400 MiB
   for one string with a non-BMP character (4 bytes per character once decoded), 438 and
-  459 MiB at the token cap with dicts and with distinct keys. A 30 MB `{}` bomb is
-  refused by the token cap at 42 MiB. `mem_limit` is 768m (it was 512m, which a 30 MB
-  `{}` bomb alone exceeded). Raise it together with `FILTER_MAX_BODY` if a real chat
-  ever hits the limit.
+  459 MiB at the token cap with dicts and with distinct keys, 417 to 469 MiB at the token
+  cap with a non-BMP character in every key, value or list string. 32 copies of a 30 MB
+  `{}` bomb are all refused by the token cap at 130 MiB. `mem_limit` is 768m (it was
+  512m, which one 30 MB `{}` bomb alone exceeded). Raise it together with
+  `FILTER_MAX_BODY` if a real chat ever hits the limit.
 - A stalled caller can only hold up Hermes's own Claude calls: a stalled body holds one
   of the 4 body slots for at most 30 s, and a waiting request gives up after 60 s. In a
   local test, 140 stalled uploads held open for 100 s: the filter stayed at 34 tasks, a
@@ -288,17 +289,17 @@ Long silences: streams with a silent gap of 65, 70, 130 and 300 s before the las
 events arrived whole, through the gateway and the filter, with a unix and a TCP
 upstream. The reviewer's case is different: the upstream sends `message_stop`, then
 stays silent 60 s or more before the final empty chunk that ends the HTTP response.
-That reproduces locally (65 s and 150 s cut, 58 s fine), also without the filter and
-with a minimal Caddyfile in front of a Python `http.server` stub over HTTP/1.1. No
-transport setting changed it (`flush_interval -1` or 100ms or unset, `keepalive off`,
-`compression off`), so nothing is changed in the Caddyfile. Caddy then closes the
-response without its final chunk; the client already has `message_stop`, and a Claude
-Code turn through the stack with that stub still answered (35 s instead of about 5 s).
-Not tested against the real API, which the token site reaches over TLS (Caddy uses
-HTTP/2 there when offered), not plain HTTP/1.1. Step 4 of the post-merge checks covers
-a real long-thinking answer. If Claude Code ever reports a stream error after a long
-answer, look for `stream broke` in the filter log and `aborting with incomplete
-response` in the gateway log.
+That reproduced locally (65 s and 150 s cut, 58 s fine), also without the filter and
+with a minimal Caddyfile in front of a Python `http.server` stub. The cause is Caddy's
+server option `write_idle` (default 1m), not a `reverse_proxy` setting: with it
+disabled or raised, the same stream ended cleanly. The gateway Caddyfile sets
+`write_idle 10m` for all its servers (the `:8443` site and the token site's socket);
+since it resets before every write, it never caps a stream's total length. After that
+change, 65 s and 150 s end gaps and a 70 s gap before `message_stop` all ended cleanly
+through the whole stack. Not tested against the real API. Step 4 of the post-merge
+checks covers a real long-thinking answer. If Claude Code ever reports a stream error
+after a long answer, look for `stream broke` in the filter log and `aborting with
+incomplete response` in the gateway log.
 
 If the plugin ever turned Claude
 Code's WebSearch on, it would be refused: that is a server tool, and refusing it is the

@@ -42,7 +42,7 @@ UPSTREAM = os.environ.get("FILTER_UPSTREAM", "/run/kdk-filter/upstream.sock")
 # (the bytes, the decoded text and the parsed copy; one character outside the BMP makes
 # text 4 bytes per character), so BODY_SLOTS bodies are held and one is checked at a
 # time (CHECKING). Measured worst case at 32 MiB with 4 bodies held (32 sent at once to a
-# slow upstream): 459 MiB peak; mem_limit is 768m. Raise both together if a real chat
+# slow upstream): 469 MiB peak; mem_limit is 768m. Raise both together if a real chat
 # ever hits the limit.
 MAX_BODY = int(os.environ.get("FILTER_MAX_BODY", str(32 * 1024 * 1024)))
 # Pre-scan caps (bytes only, before json.loads). Claude Code 2.1.358 sends depth 12 and

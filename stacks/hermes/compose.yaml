@@ -194,7 +194,7 @@ services:
       FILTER_LISTEN: /run/kdk-filter/filter.sock
       FILTER_UPSTREAM: /run/kdk-filter/upstream.sock
       # Largest request body passed on (bytes; 32 MiB, see filter.py). mem_limit below is
-      # sized for 4 bodies of that size held, one checked (measured worst case 459 MiB).
+      # sized for 4 bodies of that size held, one checked (measured worst case 469 MiB).
       FILTER_MAX_BODY: "33554432"
     volumes:
       - ./filter:/app:ro
