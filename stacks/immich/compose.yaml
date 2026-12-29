@@ -33,7 +33,7 @@ x-hardened: &hardened
 services:
   immich-server:
     <<: *hardened
-    image: ghcr.io/immich-app/immich-server:v3.4.3@sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440
+    image: ghcr.io/immich-app/immich-server:v4.0.1@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907
     container_name: immich-server
     # The image runs as root but does not need to (Immich FAQ "run as a non-root
     # user": the user needs rw on the upload location and nothing else). Port
@@ -95,12 +95,18 @@ services:
       # this REPLACES Immich's default [linklocal, uniquelocal] (= all of 10/8, i.e.
       # every proxy-dmz container); loopback stays trusted (server/src/app.common.ts).
       IMMICH_TRUSTED_PROXIES: "10.211.2.3/32"
-      # All admin settings come from this file (rendered from immich-config.json.tpl by
+      # Admin settings come from this file (rendered from immich-config.json.tpl by
       # render-config.sh in the Komodo pre_deploy; holds the OIDC client secret, so it is
-      # gitignored and 0400 1000:1000). Setting it makes Administration -> Settings
-      # read-only. Immich reads it at start; the kdk.config-sha label recreates the
-      # container when it changes.
+      # gitignored and 0400 1000:1000). Since v4 it is layered: the keys it sets are
+      # locked in Administration -> Settings, every other key falls back to the DB
+      # (editable in the UI), then to Immich's defaults. Immich reads it at start; the
+      # kdk.config-sha label recreates the container when it changes.
       IMMICH_CONFIG_FILE: /config/immich-config.json
+    # Upstream's v4 compose also mounts ./cache:/cache on the server ("recommended",
+    # for future features). v4.0.1 writes nothing there (geodata still ships in
+    # /build), so it is not mounted yet: a host dir would need a 1000:1000 chown in the
+    # pre_deploy (komodo/resources.toml). If a later v4.x starts using it, the
+    # read_only rootfs shows `Read-only file system` for /cache: add the bind then.
     volumes:
       - /mnt/appdata/immich:/data   # rw NFS (no root squash); chowned 1000:1000 by pre_deploy
       # A DIRECTORY, not the single file: a single-file bind keeps the old inode after
@@ -140,7 +146,7 @@ services:
 
   immich-machine-learning:
     <<: *hardened
-    image: ghcr.io/immich-app/immich-machine-learning:v3.4.3@sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
     container_name: immich-ml
     # Non-root per the Immich FAQ: the user needs rw on /cache (models; the image
     # sets MACHINE_LEARNING_CACHE_FOLDER=/cache and HF_HOME=/cache/hf-cache).
@@ -165,6 +171,9 @@ services:
       # = 4 threads on the 2-core cap; the server's other in-flight requests
       # (smart search 2 + faces 2 + OCR 1 by default) wait in ML's own queue.
       MACHINE_LEARNING_REQUEST_THREADS: "2"
+      # MACHINE_LEARNING_MODEL_REVISION is unset: v4 defaults it to v2 (the same
+      # models re-exported, numerically equivalent, no job re-run; v3 used `main`).
+      # The v2 files download next to the old ones under /cache/clip/<model>/v2/ etc.
     volumes:
       - /opt/kdk-lab/immich/model-cache:/cache   # chowned 1000:1000 by pre_deploy
     healthcheck:
@@ -201,6 +210,9 @@ services:
 
   immich-postgres:
     <<: *hardened
+    # Immich v4 accepts Postgres >= 14 and VectorChord >= 0.4 <2, so this image stays.
+    # Upstream's v4 default is 19-vectorchord1.5.0 (an in-place `-upgrade` image moves
+    # PGDATA to 14.bak/ + 19/); PG14 is EOL and v5 deprecates < 18: separate PR.
     image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
     # Name and service are load-bearing: backup-dmz's pgdump-immich reaches
     # `immich-postgres` over the external network `immich_internal`.

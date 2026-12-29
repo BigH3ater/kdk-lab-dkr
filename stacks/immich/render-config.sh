@@ -38,6 +38,14 @@ checks = {
     "oauth.roleClaim not immich_role": o["roleClaim"] != "immich_role",
     "oauth.autoLaunch off": o["autoLaunch"] is False,
     "passwordLogin.enabled (break-glass)": c["passwordLogin"]["enabled"] is True,
+    # v4 turned passkey login on by default. A passkey signs in without Authelia, so
+    # removing someone from immich-users would not lock them out. Off until the
+    # owner decides otherwise (docs/services/immich.md "Sign-in").
+    "passkey off": c.get("passkey", {}).get("enabled") is False,
+    # v4's default CLIP model is ViT-B-16-SigLIP2__webli; the existing embeddings are
+    # ViT-B-32__openai (a different model would need a full smart-search re-run).
+    "machineLearning.clip.modelName ViT-B-32__openai":
+        c.get("machineLearning", {}).get("clip", {}).get("modelName") == "ViT-B-32__openai",
     "storageTemplate.enabled": c["storageTemplate"]["enabled"] is True,
     "map off": c["map"]["enabled"] is False,
     "newVersionCheck off": c["newVersionCheck"]["enabled"] is False,
