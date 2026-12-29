@@ -126,50 +126,181 @@ for the caller. The filter passes a request on only when all of these hold, and 
 
 - POST to exactly `/v1/messages` or `/v1/messages/count_tokens`, query empty or
   `beta=true` (the raw request target, so `//v1/messages` is refused too).
-- `Content-Type: application/json`, a `Content-Length`, no `Content-Encoding` and no
-  chunked upload. The body is at most 32 MiB (`FILTER_MAX_BODY`; the API takes 128 MB,
-  but a full 1M-token context is about 4 MB of text and each image at most 10 MB of
-  base64). Raise it, with the filter's `mem_limit`, if a real chat ever hits it.
+- Headers: `Content-Type: application/json`, with no parameter or only
+  `charset=utf-8` (any case, quoted or not); a `Content-Length`; `Content-Encoding`
+  absent or `identity`; no `Transfer-Encoding`. `Content-Type`, `Content-Encoding`,
+  `Content-Length` and `Transfer-Encoding` may each appear only once
+  (`repeated-header`). The body is at most 32 MiB (`FILTER_MAX_BODY`; the API takes
+  128 MB, but a full 1M-token context is about 4 MB of text and each image at most
+  10 MB of base64).
+- A byte pre-scan before parsing: nesting at most 64 deep (`too-deep`; Claude Code
+  2.1.358 sends 12) and at most 1,000,000 tokens, counting strings, brackets and commas
+  (`too-many-tokens`; a 4 MB conversation is about 160,000).
 - Strict JSON: UTF-8, an object at the root, no duplicate keys anywhere, no NaN or
   Infinity. A second parser cannot then read a different request than the one checked.
 - Top-level fields from a fixed list: the ones Claude Code 2.1.358 sends through the
   plugin (`context_management`, `max_tokens`, `messages`, `metadata`, `model`,
   `output_config`, `stream`, `system`, `thinking`, `tools`) plus documented fields that
   reach nothing (`cache_control`, `diagnostics`, `inference_geo`, `service_tier`,
-  `speed`, `stop_sequences`, `temperature`, `tool_choice`, `top_k`, `top_p`). So
-  `mcp_servers` (the MCP connector), `container` (code execution containers and skills)
-  and any new field are refused.
-- Every tool definition is a client tool: no `type`, or `type: "custom"`. That covers
-  each `tools` entry and each definition inside a mid-conversation `tool_addition` block
-  (a `role: "system"` message can add tools by value). Every Anthropic-defined type is
-  refused: the server tools (`web_search_*`, `web_fetch_*`, `code_execution_*`,
+  `speed`, `stop_sequences`, `temperature`, `tool_choice`, `top_k`, `top_p`).
+  Everything else is refused (`field`), see "Known refusals".
+- `metadata` holds only `user_id`. `context_management` holds only `edits`, and each edit
+  is `clear_thinking_20251015` (keys `type`, `keep`) or `clear_tool_uses_20250919` (keys
+  `type`, `trigger`, `keep`, `clear_at_least`, `exclude_tools`, `clear_tool_inputs`):
+  they only drop content from what the model sees and return nothing to replay.
+- Every tool definition is a client tool: `type` absent or `"custom"` (an explicit
+  `null` is refused), a string `name`, an object `input_schema`, and otherwise only
+  `description`, `cache_control`, `eager_input_streaming`, `strict`, `input_examples`
+  (`tool-field` for anything else, such as `allowed_callers`, which lets code execution
+  call the tool, `defer_loading` or `max_uses`). That covers each `tools` entry and each
+  definition inside a mid-conversation `tool_addition` block. Every Anthropic-defined
+  type is refused: the server tools (`web_search_*`, `web_fetch_*`, `code_execution_*`,
   `advisor_*`, `tool_search_tool_*`, `mcp_toolset`) and also the client-schema ones
   (`bash_*`, `text_editor_*`, `memory_*`, `computer_*`, `browser_toolset_*`), because
   the plugin sends none of them. `tool_addition`/`tool_removal` may otherwise only name a
-  declared tool (`tool_reference`); the MCP references are refused.
-- Messages carry only `role`, `content` and `output_config` (Claude Code's per-turn
-  effort). Content is a string or a list of known blocks: `text`, `image`, `document`,
-  `search_result`, `thinking`, `redacted_thinking`, `tool_use`, `tool_result`,
-  `tool_addition`, `tool_removal`. Inside a `tool_result`: `text`, `image`, `document`,
-  `search_result`, `tool_reference`. The top-level `system` array: `text` only. Server-tool
-  history blocks (`server_tool_use`, `web_fetch_tool_result`, ...), `container_upload`,
-  `browser_state` and any new type are refused. A `type` that is not a string is refused.
-- Every image or document source is `base64`, `text` or `content` (nested content is
-  checked the same way). A `url` source (an image or PDF that Anthropic would download)
-  and a `file` source (Files API) are refused. `tool_use` inputs and tool schemas are
-  arbitrary JSON and are not inspected.
+  declared tool (`tool_reference`, keys `type` and `name`); the MCP references are refused.
+- Messages: `role` is `user`, `assistant` or `system`, with only `role` and `content`.
+  A `system` message (mid-conversation instructions) may also carry `output_config`
+  (only `effort`: Claude Code's per-turn effort) and `clear_at` (`never`,
+  `next_user_message` or null: whether it renders on later turns).
+- Content is a string or a list of blocks, each with a fixed key list (`block-field`):
 
-The request that passes is the same bytes, rebuilt on a fixed path with the original
-headers except `Authorization`, `X-Api-Key` and the `X-Forwarded-*` set. Responses,
-including server-sent events, are relayed as they arrive. The filter has no network and
-no secret: the token is added after it, by the token site. It logs one line per refusal
-(`[hermes-filter] refused POST /v1/messages reason=tool-type detail=web_fetch_20250910
-bytes=148`), never the body, headers or query.
+  | Block | Keys | Where |
+  |---|---|---|
+  | `text` | `type`, `text`, `cache_control`, `citations` | everywhere |
+  | `image` | `type`, `source`, `cache_control` | user/assistant messages, tool results, document content |
+  | `document` | `type`, `source`, `cache_control`, `citations`, `context`, `title` | user/assistant messages, tool results |
+  | `search_result` | `type`, `source` (a label string), `title`, `content` (text blocks), `cache_control`, `citations` | user/assistant messages, tool results |
+  | `thinking` / `redacted_thinking` | `type`, `thinking`, `signature` / `type`, `data` | user/assistant messages |
+  | `tool_use` | `type`, `id`, `name`, `input`, `cache_control`, `caller`, `toolset_name` (null only) | user/assistant messages |
+  | `tool_result` | `type`, `tool_use_id`, `content`, `is_error`, `cache_control` | user/assistant messages |
+  | `tool_reference` | `type`, `tool_name`, `cache_control` | tool results |
+  | `tool_addition` / `tool_removal` | `type`, `tool`, `cache_control` | all messages |
+
+  The `tool_use` keys are the ones the API returns (Claude Code replays its answers),
+  checked against the GA and beta response schemas. A `system` message takes `text`,
+  `tool_addition` and `tool_removal` only; the top-level `system` array takes `text`
+  only. Every other type is refused (`block-type`): server-tool history
+  (`server_tool_use`, `web_fetch_tool_result`, ...), `compaction`, `fallback`,
+  `container_upload`, `browser_state`, `mcp_*` and any new type. A `type` that is not a
+  string is refused. `text`, `thinking`, `signature`, `data`, `media_type`, `id`, `name`,
+  `tool_use_id`, `tool_name` and a `search_result`'s `source` must be strings, `title`
+  and `context` strings or null (`block-field` / `source-field`).
+- `tool_use.caller`, when present, is exactly `{"type": "direct"}` (`caller`): the other
+  documented forms (`code_execution_20250825`, `code_execution_20260120`) name a code
+  execution tool that called it inside Anthropic's container.
+- Sources: an image takes only `base64` (`type`, `media_type`, `data`); a document takes
+  `base64` or `text` (same keys) or `content` (`type`, `content`: text and image blocks,
+  checked the same way). A `url` source (Anthropic would download it), a `file` source
+  (Files API) and any extra key on a source (`source-field`) are refused.
+- Allowed keys whose values are not walked, because they only shape the model call and
+  name nothing Anthropic would reach: `model`, `max_tokens`, `stream`, `thinking`,
+  top-level `output_config`, `tool_choice`, `stop_sequences`, `temperature`, `top_k`,
+  `top_p`, `service_tier`, `speed`, `inference_geo`, `diagnostics`, every
+  `cache_control`, `metadata.user_id`, the values inside a context-management edit
+  (`keep`, `trigger`, ...), a tool's `input_schema` and `input_examples`, a `tool_use`'s
+  `input`, `tool_result.is_error`, `citations`. The `anthropic-beta` header is not
+  checked either: a beta only enables a body shape, and the body is checked.
+
+The request that passes is the same bytes, rebuilt on a fixed path with a fixed
+`Content-Type: application/json`, a recomputed `Content-Length` and only the request
+headers Claude Code 2.1.358 sends: `Accept`, `Accept-Encoding`, `anthropic-beta`,
+`anthropic-version`, `anthropic-dangerous-direct-browser-access`, `User-Agent`, `X-App`,
+`X-Claude-Code-Session-Id` and the `X-Stainless-*` set it uses. Everything else is
+dropped, not refused: `Authorization` and `X-Api-Key` (the token site sets the token),
+`Cookie`, `Forwarded`, `Via`, `Expect`, the `X-Forwarded-*` set the `:8443` site adds,
+and any header a caller invents. The token site's Caddy then adds `Via: 1.1 Caddy` (seen
+at a local stub) and the real `Authorization` toward Anthropic. Responses, including
+server-sent events, are relayed as they arrive. The filter has no network and no
+secret. It logs one line per refusal (`[hermes-filter] refused POST /v1/messages
+reason=tool-type detail=web_fetch_20250910 bytes=148`), never the body, headers or
+query.
+
+Resource bounds (the agent is the caller, so it can try to crash the filter):
+
+- At most 32 connections at a time (one thread each; `pids_limit` is 128). Past that a
+  connection gets `503 gateway filter: busy, retry` at once (log line `busy: connection
+  limit 32`).
+- At most 4 request bodies are in memory at once (read, checked, sent to the token
+  site), and one of them is parsed and checked at a time. A request that waits 60 s for
+  a body slot or for its check gets the same 503 (`busy: no body slot in 60s`, `busy: no
+  check slot in 60s`). A body must arrive within 30 s, otherwise the connection is
+  closed (`body not received: TimeoutError`); sending it on to the token site has the
+  same 30 s limit. The answer is not timed: a stream may stay silent for as long as the
+  model thinks.
+- Thread stacks are 16 MiB. On the image's musl libc the default 128 KiB overflowed
+  inside `json.loads` at about 10,000 nested brackets and killed the process
+  (SIGSEGV); now even 1,000,000 levels without the pre-scan end in a clean `bad-json`.
+- The pre-scan regex uses possessive quantifiers. The plain form kept backtracking
+  state for every escape in a string: about 1.3 GiB for one string of 8 million `\n`.
+- Memory: checking one body takes up to about 10x its size. Measured peaks, 32 bodies of
+  32 MiB sent at once to an upstream that waits 10 s before reading (so 4 bodies stay
+  held while one is checked; the rest got 503): 192 MiB for a string of escapes, 400 MiB
+  for one string with a non-BMP character (4 bytes per character once decoded), 438 and
+  459 MiB at the token cap with dicts and with distinct keys. A 30 MB `{}` bomb is
+  refused by the token cap at 42 MiB. `mem_limit` is 768m (it was 512m, which a 30 MB
+  `{}` bomb alone exceeded). Raise it together with `FILTER_MAX_BODY` if a real chat
+  ever hits the limit.
+- A stalled caller can only hold up Hermes's own Claude calls: a stalled body holds one
+  of the 4 body slots for at most 30 s, and a waiting request gives up after 60 s. In a
+  local test, 140 stalled uploads held open for 100 s: the filter stayed at 34 tasks, a
+  new request got 503 at first and was answered again 40 s in, while the stalls were
+  still open.
+
+### Known refusals
+
+Documented Messages features that the filter refuses on purpose. If a Claude Code
+bump starts sending one, chats fail with `blocked by gateway filter: <reason>` and the
+filter's log names it:
+
+| Feature | Why refused | Log line |
+|---|---|---|
+| `mcp_servers` (MCP connector) | Anthropic connects to the server | `reason=field detail=mcp_servers` |
+| `container` (code execution container, skills) | runs code on Anthropic's side | `reason=field detail=container` |
+| `thread` (message threads beta) | server-held conversation: a `continue` request leaves `tools` out, so the filter cannot see the tools it runs with (another client on the same account could have created it) | `reason=field detail=thread` |
+| `compaction` field, `compact_20260112` edit, `compaction` blocks | returns a block that must be replayed and can carry tool changes | `reason=field detail=compaction`, `reason=context-edit detail=compact_20260112`, `reason=block-type detail=compaction` |
+| `fallbacks` (server-side fallback beta) | a fallback answer comes back with a `fallback` block that later requests would have to replay; not sent by Claude Code 2.1.358 | `reason=field detail=fallbacks`, `reason=block-type detail=fallback` |
+| `resumption`, `billing_policy`, `server_timeout_minutes`, `fallback_credit_token` | server-held state or billing, not needed | `reason=field detail=<name>` |
+| a non-direct `tool_use.caller` | programmatic tool calling from code execution | `reason=caller detail=code_execution_20260120` |
+| `allowed_callers`, `defer_loading` on a tool | code execution may call it; tool search | `reason=tool-field detail=<key>` |
+| a non-null `toolset_name`, `tool_result.status`, `image.transformations` | toolsets, the wait tool, beta image handling | `reason=block-field detail=<key>` |
+
+The `inline-tools-2026-09-15` beta needs nothing here: the filter never looked at
+`anthropic-beta`, and the beta only lets a `tool_addition` define a tool by value; those
+definitions are checked like `tools` entries (a server tool is refused). Allowed after a
+check of the Claude API docs: `clear_at` reminders on `system` messages (render scope
+only, no tool changes).
+
+### Normal traffic
 
 What a normal chat sends (captured locally from Claude Code 2.1.358 through the plugin,
 with a dummy token and a logging stub): the plugin runs Claude Code with `--tools ''`, so
 Claude Code's own tools, WebSearch and WebFetch included, are never offered. Hermes's
-tools arrive as plain `mcp__hermes__*` client tools, and a turn after a tool call replays `thinking`, `tool_use` and `tool_result` blocks (checked locally against a streaming stub). If the plugin ever turned Claude
+tools arrive as plain `mcp__hermes__*` client tools (`name`, `description`,
+`input_schema`, `eager_input_streaming`), and a turn after a tool call replays
+`thinking`, `tool_use` and `tool_result` blocks. A local 6-turn session with 5 tool
+round trips (20 messages) passed with no refusal, with the stub answering in the API's
+response shapes (`caller: {"type": "direct"}`, `toolset_name: null`, `citations: null`),
+and the headers that reached the stub were the same before and after the header
+allowlist.
+
+Long silences: streams with a silent gap of 65, 70, 130 and 300 s before the last
+events arrived whole, through the gateway and the filter, with a unix and a TCP
+upstream. The reviewer's case is different: the upstream sends `message_stop`, then
+stays silent 60 s or more before the final empty chunk that ends the HTTP response.
+That reproduces locally (65 s and 150 s cut, 58 s fine), also without the filter and
+with a minimal Caddyfile in front of a Python `http.server` stub over HTTP/1.1. No
+transport setting changed it (`flush_interval -1` or 100ms or unset, `keepalive off`,
+`compression off`), so nothing is changed in the Caddyfile. Caddy then closes the
+response without its final chunk; the client already has `message_stop`, and a Claude
+Code turn through the stack with that stub still answered (35 s instead of about 5 s).
+Not tested against the real API, which the token site reaches over TLS (Caddy uses
+HTTP/2 there when offered), not plain HTTP/1.1. Step 4 of the post-merge checks covers
+a real long-thinking answer. If Claude Code ever reports a stream error after a long
+answer, look for `stream broke` in the filter log and `aborting with incomplete
+response` in the gateway log.
+
+If the plugin ever turned Claude
 Code's WebSearch on, it would be refused: that is a server tool, and refusing it is the
 point. Hermes's own `web_search`/`web_extract` tools run in the hermes container, which
 has no route out, so they fail.
@@ -258,6 +389,10 @@ ssh kdkadmin@10.1.20.20 'sudo docker logs hermes 2>&1 | grep -E "kdk-boot|exited
 # 3. Claude answers through the gateway (the real CPU check too, see "CPU")
 ssh kdkadmin@10.1.20.20 'sudo docker exec -u hermes hermes hermes --provider claude-subscription-directsdk-experimental -m sonnet -z "say pong"'
 ssh kdkadmin@10.1.20.20 'sudo docker logs hermes-filter 2>&1 | grep -c refused'   # 0 after the pong
+# 4. A long-thinking answer arrives whole (a stream with long silent gaps; costs one
+#    high-effort call). It must print a final answer, not a stream or connection error.
+ssh kdkadmin@10.1.20.20 'time sudo docker exec -u hermes hermes hermes --provider claude-subscription-directsdk-experimental -m sonnet --reasoning max -z "Think it through carefully before answering: how many ways can 8 non-attacking queens be placed on a chessboard, and why? End with one line: ANSWER <n>"'   # ... ANSWER 92
+ssh kdkadmin@10.1.20.20 'sudo docker logs --since 15m hermes-filter 2>&1 | grep -c -E "refused|stream broke|busy|body not received"'   # 0
 ```
 
 Then sign in: a private window → https://hermes.kmkdp.com (it redirects straight to

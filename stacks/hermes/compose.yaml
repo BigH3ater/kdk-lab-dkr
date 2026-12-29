@@ -194,12 +194,12 @@ services:
       FILTER_LISTEN: /run/kdk-filter/filter.sock
       FILTER_UPSTREAM: /run/kdk-filter/upstream.sock
       # Largest request body passed on (bytes; 32 MiB, see filter.py). mem_limit below is
-      # sized for a parsed body of that size.
+      # sized for 4 bodies of that size held, one checked (measured worst case 459 MiB).
       FILTER_MAX_BODY: "33554432"
     volumes:
       - ./filter:/app:ro
       - filter-sock:/run/kdk-filter
-    mem_limit: 512m
+    mem_limit: 768m
     cpus: 1
     healthcheck:
       test: ["CMD", "python", "-I", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/run/kdk-filter/filter.sock')"]

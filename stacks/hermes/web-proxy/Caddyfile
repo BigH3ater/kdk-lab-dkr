@@ -33,7 +33,7 @@
 		# browser sends it here too. Hermes never needs it: remove that one cookie and keep
 		# the rest (Hermes's own session and PKCE cookies). Applied in order to each Cookie
 		# header: drop the pair, then tidy the separators it leaves.
-		header_up Cookie "(^|;)\s*authelia_session=[^;]*" "$1"
+		header_up Cookie "(^|;)\s*authelia_session\s*=[^;]*" "$1"
 		header_up Cookie "^[;\s]+|[;\s]+$" ""
 		header_up Cookie ";(\s*;)+\s*" "; "
 	}
