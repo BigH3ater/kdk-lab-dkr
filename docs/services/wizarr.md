@@ -327,7 +327,7 @@ and the wizard's **External URL** is `https://jellyfin.kmkdp.com` for what invit
 | `wizarr-ldap` (kdk-cluster) | Wizarr's lldap service account (invite creates) | 🟢 self-service | rotate in lldap + Wizarr Settings → LDAP |
 | `lldap-admin` (kdk-cluster) | `wizarr-sync` GraphQL (add to jellyfin-users) | 🔴 identity core | rotate carefully; shared with Authelia/lldap |
 | `jellyfin-api-wizarr` → `api-key` (kdk-cluster) | Wizarr's own media-server key (invite creates the Jellyfin account, library scan); stored in Wizarr's sqlite `media_server` table, not in a host file | 🟢 self-service | mint a new key in Jellyfin → Dashboard → API Keys, update 1P in the same step, set it in Wizarr → Settings → Servers (or the DB with the container stopped), check Settings → Servers connects, then revoke the old key |
-| `jellyfin-api-wizarr-sync` → `api-key` (kdk-cluster) | `wizarr-sync` sets the Jellyfin LDAP provider + invitee policy (App=`wizarr-sync`) | 🟢 self-service | mint a new key, update 1P; the next run re-renders `.env` from `.env.tpl` (`pre_deploy` `op inject`) and must exit 0; then revoke the old key |
+| `jellyfin-api-wizarr-sync` → `api-key` (kdk-cluster) | `wizarr-sync` sets the Jellyfin LDAP provider + invitee policy (App=`wizarr-sync`) | 🟢 self-service | mint a new key in Jellyfin → Dashboard → API Keys (app name `wizarr-sync-<date>`) and update the 1P item in the same step; the next 15-min run re-renders `.env` from `.env.tpl` (`pre_deploy` `op inject`); after it, `ssh kdkadmin@192.168.191.20 'sudo docker inspect wizarr-sync --format "{{.State.ExitCode}}"'` must print `0`; then revoke the old key |
 
 ## User Guide
 
