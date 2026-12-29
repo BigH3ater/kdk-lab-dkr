@@ -48,7 +48,7 @@ test("failedDeploys keeps finished, failed, Action-run deploys inside the lookba
   const got = L.failedDeploys([
     keep,
     on("s-a", { operator: PROCEDURE }),           // fails its Procedure -> ProcedureFailed
-    on("s-b", { operator: SYNC }),                // fails RunSync; no green RunSync since
+    on("s-b", { operator: SYNC }),                // fails RunSync; no RunSync finished since
     on("s-c", { status: "InProgress" }),          // not finished yet
     on("s-d", { success: true }),                 // did not fail
     on("s-e", { operation: "RestartStack" }),     // other operation
@@ -85,15 +85,18 @@ const sync = (over = {}) => ({
   operator: PROCEDURE, target: { type: "ResourceSync", id: "kdk-lab-dkr" }, start_ts: NOW - 1 * MIN, ...over,
 });
 
-test("a failed sync deploy is reported only once a LATER RunSync finished green", () => {
+test("a failed sync deploy is reported only once a LATER RunSync finished without retrying it", () => {
   const bad = on("s-silo", { operator: SYNC, start_ts: NOW - 23 * MIN });
   const parent = sync({ start_ts: NOW - 23 * MIN - 2000 });     // the RunSync that queued it
   // its own RunSync started before it: never counts, green or not (2.3.x left it green)
   assert.deepEqual(L.failedDeploys([bad], NOW, L.LOOKBACK_MS, [parent]), []);
   assert.deepEqual(L.failedDeploys([bad], NOW, L.LOOKBACK_MS, []), []);
-  // next tick's RunSync failed (it retried and failed again, or broke): KomodoRunFailed's job
+  // next tick's RunSync retried it and failed again: the retry is the newest (its parent is red)
+  assert.deepEqual(L.failedDeploys([on("s-silo", { operator: SYNC, start_ts: NOW - 8 * MIN + 2000 }), bad],
+    NOW, L.LOOKBACK_MS, [sync({ start_ts: NOW - 8 * MIN, success: false }), parent]), []);
+  // next tick's RunSync red for ANOTHER stack and did not retry this one: reported
   assert.deepEqual(L.failedDeploys([bad], NOW, L.LOOKBACK_MS,
-    [sync({ start_ts: NOW - 8 * MIN, success: false }), parent]), []);
+    [sync({ start_ts: NOW - 8 * MIN, success: false }), parent]), [bad]);
   // next tick's RunSync still running: not yet
   assert.deepEqual(L.failedDeploys([bad], NOW, L.LOOKBACK_MS,
     [sync({ start_ts: NOW - 1 * MIN, status: "InProgress", success: false }), parent]), []);
@@ -103,7 +106,7 @@ test("a failed sync deploy is reported only once a LATER RunSync finished green"
   // ... unless a later deploy (that sync's retry, deploy-changed, a hand deploy) fixed it
   assert.deepEqual(L.failedDeploys([on("s-silo", { success: true, start_ts: NOW - 8 * MIN + 2000 }), bad],
     NOW, L.LOOKBACK_MS, [sync({ start_ts: NOW - 8 * MIN }), parent]), []);
-  // a green RunSync does not uncover a Procedure-stage failure (it fails its Procedure)
+  // a later RunSync does not uncover a Procedure-stage failure (it fails its Procedure)
   assert.deepEqual(L.failedDeploys([on("s-dns-reconcile", { operator: PROCEDURE, start_ts: NOW - 23 * MIN })],
     NOW, L.LOOKBACK_MS, [sync({ start_ts: NOW - 8 * MIN })]), []);
   // non-RunSync or malformed entries in the sync list are ignored
@@ -250,18 +253,20 @@ test("a deploy fixed by a later deploy is not reported by the action", async () 
   assert.deepEqual(list[2], { query: { operation: "DeployStack" }, page: 0 });
 });
 
-test("a failed sync deploy that a later green RunSync did not retry is sent; one still failing is not", async () => {
+test("a failed sync deploy the next RunSync did not retry is sent; one retried every tick is not", async () => {
   const now = Date.now();
+  // hermes is retried and fails on every tick (each RunSync red); silo failed
+  // once, 23 min ago, and the red RunSync since did not retry it
   const w = world([
     upd({ start_ts: now - 23 * MIN, operator: SYNC, target: { type: "Stack", id: "s-silo" } }),
+    upd({ start_ts: now - 23 * MIN, operator: SYNC, target: { type: "Stack", id: "s-hermes" } }),
     upd({ start_ts: now - 8 * MIN, operator: SYNC, target: { type: "Stack", id: "s-hermes" } }),
   ], { syncs: [
-    sync({ start_ts: now - 8 * MIN - 2000, success: false }),   // queued hermes' failed deploy
-    sync({ start_ts: now - 23 * MIN - 2000, success: false }),  // queued silo's failed deploy
+    sync({ start_ts: now - 8 * MIN - 2000, success: false }),
+    sync({ start_ts: now - 23 * MIN - 2000, success: false }),
   ] });
   await run(w.komodo, w.console);
-  // the newest RunSync is red: nothing yet (gitops-sync is failing, KomodoRunFailed's job)
-  assert.equal(w.calls.filter((c) => c[0] === "execute").length, 0);
+  assert.deepEqual(w.calls.filter((c) => c[0] === "execute").map((c) => c[2].message), ["DeployStack failed: silo"]);
   const g = world([
     upd({ start_ts: now - 23 * MIN, operator: SYNC, target: { type: "Stack", id: "s-silo" } }),
   ], { syncs: [sync({ start_ts: now - 8 * MIN }), sync({ start_ts: now - 23 * MIN - 2000, success: false })] });

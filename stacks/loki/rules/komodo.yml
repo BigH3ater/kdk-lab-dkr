@@ -210,8 +210,8 @@ groups:
       # 15 min with a 45 min lookback, so a failure is sent up to 3 times: the
       # count is per stack, so that is one page. Deploys run by a Procedure
       # stage fail it and page as KomodoRunFailed; so do RunSync's while
-      # gitops-sync keeps failing. A failed RunSync deploy that a later green
-      # sync did not retry (old containers still up) is reported here.
+      # gitops-sync keeps failing. A failed RunSync deploy that the next sync
+      # did not retry (old containers still up) is reported here.
       - alert: KomodoDeployFailed
         expr: |
           sum by (stack) (count_over_time({job="komodo-alerts"}
@@ -230,7 +230,7 @@ groups:
             sync run reported it: one queued by deploy-changed or another
             Action, a hand deploy, a git webhook, Auto Redeploy (none of them
             raise a Komodo alert of their own), or a RunSync deploy that the
-            next, green sync did not retry. The stack may not be running the
+            next sync run did not retry. The stack may not be running the
             repo's HEAD. Open the stack's latest
             Update in Komodo for the stage that failed (often pre_deploy or an
             image pull). Reports stop once a later deploy succeeds, and the

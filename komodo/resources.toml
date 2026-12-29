@@ -1210,8 +1210,9 @@ executions = [
 # it is not Running or its config/files differ: a failed deploy that left the
 # old containers up is not retried, gitops-sync fails once (KomodoRunFailed
 # needs 2) and the next sync is green. So a failed sync deploy is reported here
-# once a LATER RunSync finished green and it is still the stack's newest
-# deploy: a failure the next tick fixes stays silent, one that fails every tick
+# once a LATER RunSync has finished (green or red: red may be another stack)
+# and it is still the stack's newest deploy, i.e. that sync did not retry it: a
+# failure the next tick fixes stays silent, one retried and failing every tick
 # pages as KomodoRunFailed only. A deploy queued by an Action fails nothing:
 # deploy-changed queues its DeployStacks and returns, so nothing was raised
 # (media x3, grocery-weekly x5 in 2026-12). Every 15 min this action reads the
@@ -1248,14 +1249,14 @@ const LOOKBACK_MS = 45 * 60 * 1000;
 // ---- decision logic: plain JS, evaluated on its own by the tests ----
 // System operators (user ids from komodo_client entities/user.rs). A failed
 // deploy by PROCEDURE fails its Procedure (ProcedureFailed). One by
-// RESOURCE_SYNC fails RunSync, but the sync may go green on the next tick
-// without retrying it, so it counts as reported only until a RunSync that
-// started after it finished green.
+// RESOURCE_SYNC fails RunSync, but the next RunSync may not retry it (then it
+// is still the newest deploy), so it counts as reported only until a RunSync
+// that started after it has finished.
 const PROCEDURE = "000000000000000000000001";
 const RESOURCE_SYNC = "000000000000000000000005";
-function greenSyncSince(syncs, ts) {
+function syncFinishedSince(syncs, ts) {
   return (syncs || []).some((s) => s && s.operation === "RunSync" && s.status === "Complete"
-    && s.success === true && typeof s.start_ts === "number" && s.start_ts > ts);
+    && typeof s.start_ts === "number" && s.start_ts > ts);
 }
 // The newest finished DeployStack per stack inside the lookback, kept only if
 // it failed and no parent run reports it.
@@ -1269,7 +1270,7 @@ function failedDeploys(updates, now, lookbackMs, syncs) {
     if (!prev || u.start_ts > prev.start_ts) newest.set(u.target.id, u);
   }
   return [...newest.values()].filter((u) => u.success === false && u.operator !== PROCEDURE
-    && (u.operator !== RESOURCE_SYNC || greenSyncSince(syncs, u.start_ts)));
+    && (u.operator !== RESOURCE_SYNC || syncFinishedSince(syncs, u.start_ts)));
 }
 function alertFor(name) {
   return {
