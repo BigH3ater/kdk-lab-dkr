@@ -12,7 +12,7 @@ vmid: kdkdkr04
 console: TrueNAS UI → Virtualization → kdkdkr04 → Console
 standards: baseline-at-build
 secrets: []
-updated: 2026-12-12
+updated: 2026-12-29
 tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
@@ -128,9 +128,9 @@ dkr-01 (dkr-04 is not yet packed into the offsite set — see `docs/backups.md`)
 
 ## Secret Rotation
 
-Host holds no credential of its own beyond the periphery auth line (passkeys,
-rendered from `op://kdk-cluster/komodo-passkey`) and, once the agents deploy,
-`/etc/kdk/pushover.env` (copied 0600 from kdk-dkr-01). Both follow the lab-wide
+Host holds no credential of its own beyond the periphery key pair
+(`/etc/komodo/keys/periphery.key`, made by periphery itself; Core pins its
+public key) and, once the agents deploy, `/etc/kdk/pushover.env` (copied 0600 from kdk-dkr-01). Both follow the lab-wide
 rotation in [[komodo]] and [[observability]]. Since the B2 photo copy also
 `/etc/kdk/backup-photos-b2/b2.env` (root 600 in a root 700 dir: the B2 key and the B2
 crypt password + salt for `backup-photos`, written from 1Password `kdk-ops/b2-photos-app-key`
@@ -147,14 +147,23 @@ GiB, `cpu_mode HOST-MODEL`, UEFI, autostart, RTC `UTC`) with a DISK, two VIRTIO 
 (`br20` MAC `00:a0:98:dd:04:20`, `br0` MAC `00:a0:98:dd:04:52`) and the seed
 CDROM, then starts it.
 
+Periphery needs no auth hand step. cloud-init runs the pinned v2.4.0
+`setup-periphery.py` (sha256 checked) with `--core-public-keys=<Core key>`: it
+writes Core's public key to `/etc/komodo/keys/core.pub` before periphery first
+starts, then the unit is enabled. That file is Periphery 2.4's default pin, so
+the config has **no** `core_public_keys` line, unlike the hosts pinned by hand
+in the [Komodo 2.4 upgrade](../runbooks/komodo-2.4-upgrade.md) step 2. Its
+journal check prints `core_public_keys: None` here, which is expected: the pin
+is the file. If Core's key ever changes, update the key in both cloud-init
+files ([[komodo]] § Secret Rotation).
+
 Hand steps after the VM is up:
 
-1. Append the periphery passkeys line (never printed):
+1. Check the pin and the version:
    ```sh
-   op read 'op://kdk-cluster/komodo-passkey/credential' \
-     | ssh kdkadmin@10.1.20.22 'read -r PK; printf "passkeys = [\"%s\"]\n" "$PK" \
-       | sudo tee -a /etc/komodo/periphery.config.toml >/dev/null'
-   ssh kdkadmin@10.1.20.22 'sudo systemctl enable --now periphery'
+   ssh kdkadmin@10.1.20.22 '/usr/local/bin/periphery --version; systemctl is-enabled periphery; systemctl is-active periphery'   # periphery 2.4.0, enabled, active
+   ssh kdkadmin@10.1.20.22 'sudo sed -n 2p /etc/komodo/keys/core.pub'   # MCowBQYDK2VuAyEAJbYLCywY6awc9Rcq3kguzuN6TY2nmDXICPvelDp/O2E=
+   ssh kdkadmin@10.1.20.22 'sudo stat -c "%a %U" /etc/komodo/periphery.config.toml'   # 600 root
    ```
 2. Stage Pushover creds for `docker-event-watch` before the agents deploy:
    ```sh
@@ -162,6 +171,13 @@ Hand steps after the VM is up:
      'sudo install -m 600 -o root -g root /dev/stdin /etc/kdk/pushover.env'
    ```
    (or copy kdk-dkr-01's `/etc/kdk/pushover.env` 1:1).
+3. Accept the new periphery key. A rebuild makes a new `periphery.key`, and
+   Core 2.4 has the old one pinned for the Server `kdk-dkr-04`, so the Server
+   shows **Invalid Pubkey**. Compare the key in the dialog with
+   `ssh kdkadmin@10.1.20.22 'sudo sed -n 2p /etc/komodo/keys/periphery.pub'`,
+   then accept it. Accepting lets deploys start, so do step 2 first. The
+   Server then turns green, and `ls /etc/komodo/keys` gains `core.pq` (the
+   post-quantum pin, written at Core's first login).
 
 RTC: the VM was built with `"time": "LOCAL"`; it was switched to `UTC` on 2026-12-12
 (`vm.update 24 '{"time": "UTC"}'`) and takes effect at its next start from TrueNAS

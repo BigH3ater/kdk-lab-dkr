@@ -41,12 +41,13 @@ write_files:
       [Resolve]
       LLMNR=no
   # Komodo periphery (inbound mode: Core on kdk-dkr-01 connects here).
-  # setup-periphery.py keeps an existing config, so this file wins. The auth
-  # line (passkeys / core_public_keys) is NOT in git: it is rendered from
-  # 1Password (op://kdk-cluster/komodo-passkey) over ssh after build, then the
-  # unit is enabled (docs/hosts/kdk-dkr-04.md "Provisioning").
+  # setup-periphery.py keeps an existing config, so this file wins. No auth
+  # line here: the runcmd installer pins Core's public key (not a secret) at
+  # /etc/komodo/keys/core.pub, the Periphery 2.4 default pin, and leaves
+  # core_public_keys unset (docs/hosts/kdk-dkr-04.md "Provisioning").
+  # 0600: the installer would chmod a group/world-readable config to 0600 anyway.
   - path: /etc/komodo/periphery.config.toml
-    permissions: "0640"
+    permissions: "0600"
     content: |
       root_directory = "/etc/komodo"
       # Same clone location as kdk-dkr-01 (/opt/kdk-lab/stacks/<stack>).
@@ -56,7 +57,6 @@ write_files:
       # Defence in depth behind the nft host_guard rule: only Komodo Core's host.
       allowed_ips = ["10.1.20.20"]
       ssl_enabled = true
-      # OWNER/op: append the passkeys line after build, then enable periphery.
   # >>> kdk host baseline (generated from hosts/ by scripts/check-host-files-sync.py --write; edit hosts/, not this block)
   - path: /etc/docker/daemon.json
     content: |
@@ -742,11 +742,15 @@ runcmd:
   - systemctl enable --now mnt-immich.mount || true
   # rpcbind not needed (NFS is v4.1 only); mask it (hosts report M-07).
   - systemctl mask --now rpcbind.socket rpcbind.service || true
-  # Periphery pinned to Core's release line (docs/services/komodo.md: 2.3.4).
-  # Installed but left STOPPED and DISABLED until the passkeys line is in place:
-  # with neither passkeys nor core_public_keys, periphery accepts any caller.
+  # Periphery pinned to Core's release line (docs/services/komodo.md: 2.4).
+  # The installer is pinned to the v2.4.0 commit and its sha256 is checked
+  # before it runs (docs/runbooks/komodo-2.4-upgrade.md "Installer pins").
+  # --core-public-keys writes Core's public key to /etc/komodo/keys/core.pub
+  # before periphery first starts, so it only ever accepts that Core (without
+  # the file, an inbound 2.4 periphery trusts the first caller). The installer
+  # restarts the unit but never enables it: enable only when every step passed.
+  # A Core key change must update the key here and in kdk-log-01's cloud-init.
   # HOME must be set: cloud-init runcmd has no HOME and the installer reads
   # os.environ["HOME"] (KeyError on the first build, 2026-10-28, PR #67).
-  - curl -fsSL https://raw.githubusercontent.com/moghtech/komodo/v2.3.4/scripts/setup-periphery.py | HOME=/root python3 - --version v2.3.4
-  - systemctl disable --now periphery
+  - curl -fsSL -o /root/setup-periphery.py https://raw.githubusercontent.com/moghtech/komodo/92fd75dedf355ed0f92bfcdcb8e3fa32ce869451/scripts/setup-periphery.py && echo "789c0edb10815449230d50b3a3a32ad06d752f4edf511c4b6501a857420b8144  /root/setup-periphery.py" | sha256sum -c - && HOME=/root python3 /root/setup-periphery.py --version v2.4.0 --core-public-keys=MCowBQYDK2VuAyEAJbYLCywY6awc9Rcq3kguzuN6TY2nmDXICPvelDp/O2E= && systemctl enable periphery; rm -f /root/setup-periphery.py
   - touch /var/lib/cloud/kdk-dkr-04-ready

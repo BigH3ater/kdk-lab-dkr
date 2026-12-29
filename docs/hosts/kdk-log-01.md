@@ -12,7 +12,7 @@ vmid: 320
 console: Proxmox → VM 320 → Console
 standards: compliant
 secrets: []
-updated: 2026-12-06
+updated: 2026-12-29
 tags: [homelab/host, role/log-host, status/live, tier/internal]
 ---
 
@@ -63,7 +63,7 @@ ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | gre
 |---|---|---|
 | A host's logs stop, `LokiShippingStalled` fires | that host's Alloy down, or its source IP is not in the nft allowlist | `docker logs alloy` on the sender; `sudo nft list set inet kdk-input log_clients_v4` here |
 | SSH times out from a new admin box | not in `admin_v4` | Proxmox console, add the address to `hosts/kdk-log-01/nftables.conf` + `/etc/nftables.conf`, `sudo systemctl reload nftables` |
-| Komodo shows the server offline | periphery stopped, or auth line missing | `systemctl status periphery`; compare the auth line with kdk-dkr-01's `/etc/komodo/periphery.config.toml` |
+| Komodo shows the server offline | periphery stopped, or Core's key not pinned (`Invalid Pubkey` after a rebuild: a new periphery key) | `systemctl status periphery`; `sudo sed -n 2p /etc/komodo/keys/core.pub` = Core's key ([[komodo]]); after a rebuild, accept the Server's new key in the UI once it matches `sudo sed -n 2p /etc/komodo/keys/periphery.pub` |
 | A published port answers from anywhere | the NIC is not called `eth0`, so the guard chain never matches | `ip -br link`; fix `define WAN` in the nft file |
 | Docker NAT gone after an nft change | someone ran `nft flush ruleset` | `sudo systemctl restart docker` (re-creates its tables); our unit drop-in only deletes `inet kdk-input` |
 
@@ -125,17 +125,20 @@ Docker-published ports are DNATed before INPUT, so the rules live in a preroutin
 | `/etc/docker/daemon.json` | from `hosts/kdk-log-01/daemon.json` |
 | `/etc/ssh/sshd_config.d/98-kdk-admin.conf` | sshd baseline |
 | `/etc/rsyslog.d/90-kdk-loki.conf` | forwarder (from `hosts/_common/rsyslog.d/`) |
-| `/etc/komodo/periphery.config.toml` | periphery; auth line copied from kdk-dkr-01 at build, not in git |
+| `/etc/komodo/periphery.config.toml` | periphery; from cloud-init. The live file also has `core_public_keys = "file:/etc/komodo/keys/core.pub"` (added by hand in the Komodo 2.4 upgrade); a rebuild relies on the same file as the 2.4 default pin |
+| `/etc/komodo/keys/core.pub` | Core's public key (not a secret), written by the installer's `--core-public-keys` at build |
 | `/etc/kdk/pushover.env` | Pushover creds for `docker-event-watch` (copied from kdk-dkr-01, 0600) |
 
 ## Secret Rotation
 
-Host holds no credential of its own beyond the periphery auth line and `/etc/kdk/pushover.env`; both follow the lab-wide rotation in [[komodo]] and [[observability]].
+Host holds no credential of its own beyond the periphery key pair (`/etc/komodo/keys/periphery.key`, made by periphery; Core pins its public key) and `/etc/kdk/pushover.env`; both follow the lab-wide rotation in [[komodo]] and [[observability]].
 
 ## Out-of-band changes
 
-None by design. Build-time hand steps: the periphery auth line and `/etc/kdk/pushover.env`.
+None by design. Build-time hand steps: `/etc/kdk/pushover.env`, and accepting the new periphery key in the Komodo UI after a rebuild.
 
 ## Provisioning
 
 Built by `scripts/create-vm-kdk-log-01.sh` + `cloud-init/kdk-log-01-vendor-data.yaml` (`qm clone 9000`, VM 320). Rebuild: restore VM 320 from PBS, or replay the script and redeploy the `loki` stack (an empty Loki loses history only).
+
+Periphery needs no auth hand step: cloud-init runs the pinned v2.4.0 `setup-periphery.py` (sha256 checked) with `--core-public-keys=<Core key>`, which writes `/etc/komodo/keys/core.pub` before the first start, then enables the unit. The rebuilt config has no `core_public_keys` line (the file is Periphery 2.4's default pin), so the upgrade runbook's journal check prints `core_public_keys: None`; that is expected. After a script replay (not a PBS restore), the periphery key is new: in the UI the Server shows **Invalid Pubkey**. Compare the dialog's key with `ssh kdkadmin@10.1.20.21 'sudo sed -n 2p /etc/komodo/keys/periphery.pub'`, stage `/etc/kdk/pushover.env`, then accept it.
