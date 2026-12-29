@@ -31,7 +31,10 @@
 #     stream is up AND a bounded `docker events --since/--until` call through
 #     the proxy succeeds. Otherwise it logs "event-watch heartbeat SKIPPED".
 #     Loki rule DockerEventWatchBlind (stacks/loki/rules/shipping.yml) fires
-#     when a host still ships Docker logs but no heartbeat. Never paged from
+#     when a host still ships Docker logs but no heartbeat. The ticker runs
+#     beside the event loop, so it shows the watcher stopped, the stream down
+#     or the Docker API unreachable; it does not prove the loop below is still
+#     reading (a stuck reader would keep beating). Never paged from
 #     here: if the proxy is down this script cannot reach Docker either, and
 #     Alloy (same proxy) cannot ship these lines until it recovers, so the
 #     per-host LokiShippingStalled rule owns that case.
@@ -100,7 +103,9 @@ rm -f "$STREAM_UP" "$FAILING"
 ( sleep 15   # let the first stream connect
   while true; do
     now=$(date +%s)
-    if [ -f "$STREAM_UP" ] && docker events --since "$((now - 1))" --until "$now" \
+    # timeout: --until bounds the query, not the wait (the proxy's events
+    # backend has no server timeout), and a hung probe would stop the ticker.
+    if [ -f "$STREAM_UP" ] && timeout 10 docker events --since "$((now - 1))" --until "$now" \
          --filter type=container >/dev/null 2>&1; then
       if [ -f "$FAILING" ]; then
         read -r fs ft 2>/dev/null < "$FAILING" || { fs=$now; ft=0; }

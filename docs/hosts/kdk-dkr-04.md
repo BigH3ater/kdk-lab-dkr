@@ -12,7 +12,7 @@ vmid: kdkdkr04
 console: TrueNAS UI → Virtualization → kdkdkr04 → Console
 standards: baseline-at-build
 secrets: []
-updated: 2026-12-12
+updated: 2026-12-29
 tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
@@ -76,7 +76,8 @@ ssh kdkadmin@10.1.20.22 'sudo ss -lntp | grep -E ":22 |:8120 "'   # sshd + perip
   `host="kdk-dkr-04"`.
 - Alloy ships container logs to Loki on `10.1.20.21:3100`; rsyslog forwards host
   syslog to `10.1.20.21:514`. `LokiShippingStalled{host="kdk-dkr-04"}` alerts on
-  30 min of silence (`stacks/loki/rules/shipping.yml`).
+  30 min without a Docker container log line (`{job="docker"}`; syslog does
+  not count) (`stacks/loki/rules/shipping.yml`).
 - `blackbox-icmp` pings `10.1.20.22`.
 
 ## Standards compliance

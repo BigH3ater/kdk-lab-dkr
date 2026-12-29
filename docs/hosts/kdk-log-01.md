@@ -62,7 +62,7 @@ ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | gre
 | Symptom | Cause | Fix |
 |---|---|---|
 | `KomodoAlertDeliveryFailing` fires | Core cannot reach the receiver on `:3500` (loki-syslog down, or the `tcp dport 3500 ip saddr @komodo_core_v4` nft line missing) | `sudo ss -lnt \| grep ':3500 '`; `sudo nft list chain inet kdk-input allow_new \| grep 3500`; [Komodo alert delivery](../runbooks/pushover-alerts.md#komodo-alert-delivery) |
-| A host's logs stop, `LokiShippingStalled` fires | that host's Alloy down, or its source IP is not in the nft allowlist | `docker logs alloy` on the sender; `sudo nft list set inet kdk-input log_clients_v4` here |
+| A host's logs stop, `LokiShippingStalled` fires | compose host (`job="docker"`): its `obs-socket-proxy` or Alloy down; kdk-gw-01 / kdk-dns-01 / kdk-hyp-01 (`job="syslog"`): its forwarder, or the syslog receiver here. Either way, maybe its source IP is not in the nft allowlist | `docker logs alloy` on the sender (see [shipping](../runbooks/security-alerts.md#shipping)); `sudo nft list set inet kdk-input log_clients_v4` here |
 | SSH times out from a new admin box | not in `admin_v4` | Proxmox console, add the address to `hosts/kdk-log-01/nftables.conf` + `/etc/nftables.conf`, `sudo systemctl reload nftables` |
 | Komodo shows the server offline | periphery stopped, or auth line missing | `systemctl status periphery`; compare the auth line with kdk-dkr-01's `/etc/komodo/periphery.config.toml` |
 | A published port answers from anywhere | the NIC is not called `eth0`, so the guard chain never matches | `ip -br link`; fix `define WAN` in the nft file |
