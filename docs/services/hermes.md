@@ -139,14 +139,24 @@ for the caller. The filter passes a request on only when all of these hold, and 
   `speed`, `stop_sequences`, `temperature`, `tool_choice`, `top_k`, `top_p`). So
   `mcp_servers` (the MCP connector), `container` (code execution containers and skills)
   and any new field are refused.
-- Every `tools` entry is a client tool: no `type`, or `type: "custom"`. Every
-  Anthropic-defined type is refused: the server tools (`web_search_*`, `web_fetch_*`,
-  `code_execution_*`, `advisor_*`, `tool_search_tool_*`, `mcp_toolset`) and also the
-  client-schema ones (`bash_*`, `text_editor_*`, `memory_*`, `computer_*`,
-  `browser_toolset_*`), because the plugin sends none of them.
-- Every content block source (in messages, `system`, `tool_result` content and nested
-  document content) is `base64`, `text`, `content` or `file`. A `url` source (an image or
-  PDF that Anthropic would download) is refused. `tool_use` inputs and tool schemas are
+- Every tool definition is a client tool: no `type`, or `type: "custom"`. That covers
+  each `tools` entry and each definition inside a mid-conversation `tool_addition` block
+  (a `role: "system"` message can add tools by value). Every Anthropic-defined type is
+  refused: the server tools (`web_search_*`, `web_fetch_*`, `code_execution_*`,
+  `advisor_*`, `tool_search_tool_*`, `mcp_toolset`) and also the client-schema ones
+  (`bash_*`, `text_editor_*`, `memory_*`, `computer_*`, `browser_toolset_*`), because
+  the plugin sends none of them. `tool_addition`/`tool_removal` may otherwise only name a
+  declared tool (`tool_reference`); the MCP references are refused.
+- Messages carry only `role`, `content` and `output_config` (Claude Code's per-turn
+  effort). Content is a string or a list of known blocks: `text`, `image`, `document`,
+  `search_result`, `thinking`, `redacted_thinking`, `tool_use`, `tool_result`,
+  `tool_addition`, `tool_removal`. Inside a `tool_result`: `text`, `image`, `document`,
+  `search_result`, `tool_reference`. The top-level `system` array: `text` only. Server-tool
+  history blocks (`server_tool_use`, `web_fetch_tool_result`, ...), `container_upload`,
+  `browser_state` and any new type are refused. A `type` that is not a string is refused.
+- Every image or document source is `base64`, `text` or `content` (nested content is
+  checked the same way). A `url` source (an image or PDF that Anthropic would download)
+  and a `file` source (Files API) are refused. `tool_use` inputs and tool schemas are
   arbitrary JSON and are not inspected.
 
 The request that passes is the same bytes, rebuilt on a fixed path with the original
@@ -159,7 +169,7 @@ bytes=148`), never the body, headers or query.
 What a normal chat sends (captured locally from Claude Code 2.1.358 through the plugin,
 with a dummy token and a logging stub): the plugin runs Claude Code with `--tools ''`, so
 Claude Code's own tools, WebSearch and WebFetch included, are never offered. Hermes's
-tools arrive as plain `mcp__hermes__*` client tools. If the plugin ever turned Claude
+tools arrive as plain `mcp__hermes__*` client tools, and a turn after a tool call replays `thinking`, `tool_use` and `tool_result` blocks (checked locally against a streaming stub). If the plugin ever turned Claude
 Code's WebSearch on, it would be refused: that is a server tool, and refusing it is the
 point. Hermes's own `web_search`/`web_extract` tools run in the hermes container, which
 has no route out, so they fail.

@@ -49,7 +49,7 @@ NORMAL = {
     ],
     "messages": [
         {"role": "user", "content": [{"type": "text", "text": "run echo hi"}]},
-        {"role": "system", "content": "note"},
+        {"role": "system", "content": "note", "output_config": {"effort": "medium"}},  # per-turn effort
         {"role": "assistant", "content": [
             {"type": "tool_use", "id": "toolu_1", "name": "mcp__hermes__terminal",
              # tool_use input is arbitrary JSON and is not inspected
@@ -107,7 +107,7 @@ def test_unknown_top_level_field_refused():
     "code_execution_20250825", "code_execution_20260521", "advisor_20260301",
     "tool_search_tool_regex_20251119", "tool_search_tool_bm25", "mcp_toolset",
     "bash_20250124", "text_editor_20250728", "memory_20250818", "computer_toolset_20260801",
-    "browser_toolset_20260801", "wait_20261101", "Custom", "", 7, False,
+    "browser_toolset_20260801", "wait_20261101", "Custom", "",
 ])
 def test_non_client_tool_types_refused(kind):
     tools = NORMAL["tools"] + [{"type": kind, "name": "x"}]
@@ -139,19 +139,99 @@ def test_url_sources_refused_everywhere(block):
     msgs = NORMAL["messages"] + [{"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": "t", "content": [block]}]}]
     assert refused(body(messages=msgs)) == "source-type"
-    # in the system prompt
-    assert refused(body(system=[{"type": "text", "text": "s"}, block])) == "source-type"
+    # in a system message; the top-level system array takes text blocks only
+    msgs = NORMAL["messages"] + [{"role": "system", "content": [block]}]
+    assert refused(body(messages=msgs)) == "source-type"
+    assert refused(body(system=[{"type": "text", "text": "s"}, block])) == "block-type"
 
 
 def test_allowed_sources_pass():
     msgs = [{"role": "user", "content": [
         {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "x"}},
         {"type": "document", "source": {"type": "content", "content": [{"type": "text", "text": "x"}]}},
-        {"type": "image", "source": {"type": "file", "file_id": "file_1"}},
         {"type": "search_result", "source": "https://example.com", "title": "t",
          "content": [{"type": "text", "text": "x"}]},
         {"type": "text", "text": "q"}]}]
     F.check_body(body(messages=msgs))
+
+
+def test_file_source_refused():
+    msgs = [{"role": "user", "content": [{"type": "image", "source": {"type": "file", "file_id": "f"}}]}]
+    assert refused(body(messages=msgs)) == "source-type"
+
+
+def test_multi_turn_with_thinking_passes():
+    msgs = [
+        {"role": "user", "content": "run it"},
+        {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "plan", "signature": "sig"},
+            {"type": "redacted_thinking", "data": "xyz"},
+            {"type": "text", "text": "running"},
+            {"type": "tool_use", "id": "t1", "name": "mcp__hermes__terminal", "input": {"command": "ls"}}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "is_error": False,
+             "content": [{"type": "text", "text": "a b"}, {"type": "tool_reference", "tool_name": "x"}]}]},
+        {"role": "assistant", "content": [{"type": "thinking", "thinking": "done", "signature": "s"},
+                                          {"type": "text", "text": "a b"}]},
+        {"role": "user", "content": "thanks"},
+    ]
+    F.check_body(body(messages=msgs))
+
+
+def test_tool_changes():
+    # A reference to a declared tool and a plain definition pass ...
+    ok = [{"role": "user", "content": "hi"}, {"role": "system", "content": [
+        {"type": "text", "text": "tools changed"},
+        {"type": "tool_removal", "tool": {"type": "tool_reference", "name": "mcp__hermes__terminal"}},
+        {"type": "tool_addition", "tool": {"type": "tool_reference", "name": "mcp__hermes__terminal"}},
+        {"type": "tool_addition", "tool": {"type": "tool_definition", "definition": {
+            "name": "db", "description": "d", "input_schema": {"type": "object"}}}}]}]
+    F.check_body(body(messages=ok))
+    # ... a server tool or an MCP toolset defined inside a message does not.
+    for definition in ({"type": "web_fetch_20250910", "name": "web_fetch"},
+                       {"type": "web_search_20260318", "name": "web_search"},
+                       {"type": "mcp_toolset", "mcp_server_name": "calendar"}):
+        msgs = [{"role": "user", "content": "hi"}, {"role": "system", "content": [
+            {"type": "tool_addition", "tool": {"type": "tool_definition", "definition": definition}}]}]
+        assert refused(body(messages=msgs)) == "tool-type"
+    for tool in ({"type": "mcp_toolset_reference", "server_name": "c"},
+                 {"type": "mcp_tool_reference", "server_name": "c", "name": "n"},
+                 {"type": "tool_definition", "definition": {"name": "x"}},  # removal by value
+                 "web_fetch", None):
+        msgs = [{"role": "user", "content": "hi"}, {"role": "system", "content": [
+            {"type": "tool_removal", "tool": tool}]}]
+        assert refused(body(messages=msgs)) in ("tool-change", "tool")
+
+
+@pytest.mark.parametrize("block", [
+    {"type": "server_tool_use", "id": "s", "name": "web_fetch", "input": {"url": "https://e.example"}},
+    {"type": "web_fetch_tool_result", "tool_use_id": "s", "content": {}},
+    {"type": "container_upload", "file_id": "f"},
+    {"type": "browser_state", "tabs": []},
+    {"type": "something_new"},
+    {"text": "no type"},
+])
+def test_unknown_block_types_refused(block):
+    msgs = NORMAL["messages"] + [{"role": "user", "content": [block]}]
+    assert refused(body(messages=msgs)) == "block-type"
+
+
+def test_shapes_refused():
+    assert refused(body(messages=[{"role": "user", "content": "x", "mcp_servers": []}])) == "message-field"
+    assert refused(body(messages=["hi"])) == "message"
+    assert refused(body(messages=[{"role": "user", "content": {"type": "text"}}])) == "content"
+    assert refused(body(messages=[{"role": "user", "content": ["hi"]}])) == "block"
+    assert refused(body(system=[{"type": "image", "source": {"type": "base64", "data": ""}}])) == "block-type"
+    assert refused(body(messages=[{"role": "user", "content": [{"type": "image"}]}])) == "source-type"
+
+
+@pytest.mark.parametrize("bad", [[], {}, 1, True])
+def test_unhashable_or_odd_types_refused(bad):
+    assert refused(body(tools=[{"type": bad, "name": "x"}])) == "bad-type"
+    msgs = [{"role": "user", "content": [{"type": bad}]}]
+    assert refused(body(messages=msgs)) == "bad-type"
+    msgs = [{"role": "user", "content": [{"type": "image", "source": {"type": bad}}]}]
+    assert refused(body(messages=msgs)) == "bad-type"
 
 
 @pytest.mark.parametrize("raw,reason", [
@@ -345,6 +425,11 @@ def test_count_tokens_and_keepalive(stack):
     ("/v1/messages", body(tools=[{"type": "web_search_20250305", "name": "web_search"}]), "application/json"),
     ("/v1/messages", b"{malformed", "application/json"),
     ("/v1/messages", NORMAL, "text/plain"),
+    ("/v1/messages", body(messages=[{"role": "user", "content": "hi"}, {"role": "system", "content": [
+        {"type": "tool_addition", "tool": {"type": "tool_definition",
+                                           "definition": {"type": "web_fetch_20250910", "name": "w"}}}]}]),
+     "application/json"),
+    ("/v1/messages", body(tools=[{"type": [], "name": "x"}]), "application/json"),
     ("//v1/messages", NORMAL, "application/json"),
     ("/v1/files", NORMAL, "application/json"),
 ])
