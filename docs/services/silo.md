@@ -6,7 +6,7 @@ tier: dmz
 status: new
 storage: yes
 secrets: [silo-secret-key, proton-bridge-smtp]
-updated: 2026-12-13
+updated: 2026-12-29
 tags: [homelab/service, tier/dmz, status/new, media]
 ---
 
@@ -27,8 +27,8 @@ OIDC sign-in is a separate follow-up change.
 | URLs (LAN + tailnet) | `https://silo.kmkdp.com` (web + Silo apps), `https://silo-jf.kmkdp.com` (Jellyfin apps) |
 | Host | [[kdk-dkr-dmz-01]], DMZ Traefik `websecure` entrypoint only (no `tunnel`) |
 | Stack | `stacks/silo` |
-| Image | `ghcr.io/silo-server/silo-server:build-3485` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay) |
-| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published) |
+| Image | `ghcr.io/silo-server/silo-server:0.24.0` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay; release tags since 0.24.0, see [Upgrades](#upgrades)) |
+| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published; turned off in the admin, see [Upgrades](#upgrades)) |
 | Auth | Silo's own accounts; public sign-up and invite codes off (users by admin create or personal invitation). No Authelia ForwardAuth (it would break the native and Jellyfin apps) |
 | GPU | `/dev/dri` (Arc A380, shared with Jellyfin and Immich); the image adds the `silo` user to the render group (gid 991) itself |
 | Limits | `mem_limit: 4g`, `cpus: 2`, `cpu_shares: 512` (half weight), `pids_limit: 1024`, 2 scanner + 2 matcher workers (reasoning in the compose file) |
@@ -290,6 +290,64 @@ A start that fails at boot raises **no alert**: there is no container `die` even
 docker-event-watch and no blackbox probe for Silo. After any dmz-01 reboot, check
 `sudo docker ps -a --filter name=silo` by hand (lists `silo` and `silo-smtp-relay`).
 
+## Upgrades
+
+Since 0.24.0 (2026-12-29) Silo has release tags: `X.Y.Z` (pinned here), `0.Y` and
+`latest` (newest release), `dev` and `build-N` / `<sha>` (every main commit, the
+pre-0.24 behaviour). Until 1.0 the minor goes up every Sunday, with patch releases
+in between. Renovate opens a PR only for `X.Y.Z`, and only after the box on the
+Dependency Dashboard is ticked. Read the release notes first
+(`gh release view vX.Y.Z -R Silo-Server/silo-server`).
+
+**Data.** A release can run one-way migrations on the bundled PostgreSQL. Before
+migrating, Silo writes a DB-only `<time>-before-upgrade` dump next to its nightly
+backups (`/mnt/appdata/silo/artwork/backups/<server-id>/`) and refuses to start if
+that dump fails; it skips the dump if nightly backups are turned off (they are on).
+Migrations run before the listener starts, so the container shows `health: starting`
+until they finish (`start_period` 20m).
+
+**Before merging** (owner, one minute of downtime): a cold copy of the local state.
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo \
+  && sudo cp -a /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.pre-<version> \
+  && sudo docker start silo && sudo docker start silo-smtp-relay'
+```
+
+**After the deploy:** the [Verify](#verify) checks, plus the new before-upgrade folder:
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -E "backed up the database before migrations|applying database migrations"'
+ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -maxdepth 2 -name "*-before-upgrade"'
+```
+
+**Direct connections.** 0.24.0 changed the default of `direct_connections.enabled`
+to on (port mapping was already on), for servers with no saved choice. This stack
+is LAN-only and does not publish `8094/udp`, so turn both switches off in the
+admin (Direct connections) until the "Go public" decision. Check they are saved:
+
+```bash
+ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgresql -d silo -Atc \"select key, value from server_settings where key in ('direct_connections.enabled','direct_connections.port_mapping')\""
+# direct_connections.enabled|false
+# direct_connections.port_mapping|false
+```
+
+**Rollback of an upgrade.** Silo cannot downgrade its DB in place: do not just pin
+the old tag on the migrated data.
+
+1. Stop: `ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo'`.
+2. Put the cold copy back:
+   `ssh kdkadmin@192.168.191.20 'sudo mv /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.failed-<version> && sudo cp -a /opt/kdk-lab/silo/config.pre-<version> /opt/kdk-lab/silo/config'`.
+3. Revert the upgrade PR; the gitops sync deploys the old tag on the old data (or
+   Komodo, `silo`, **Deploy**).
+4. Artwork written by the new version stays on the NFS share; if the old version
+   complains about it, restore `/mnt/appdata/silo/artwork` from the hourly
+   `tankz3/appdata` snapshot taken before the merge.
+
+Without a cold copy, restore the `<time>-before-upgrade` dump (or the last nightly)
+with `silo backup restore` on the old version (upstream `docs/architecture/backups.md`).
+Delete the `config.pre-<version>` copy once the new version has run for a week.
+
 ## Rollback
 
 Jellyfin is untouched, so a rollback only removes Silo.
@@ -338,7 +396,7 @@ Only after a `homelab-security-review` of Silo, and after the OIDC step:
 | Mail relay sidecar, bridge cert pin + install | `silo-smtp-relay` in the compose file; `stacks/silo/smtp-ca.sha256`, `stacks/silo/smtp-ca-refresh.sh` |
 | DOCKER-USER rule (silo → bridge :25) | `hosts/kdk-dkr-dmz-01/kdk-docker-user.conf` |
 | Komodo stack + `pre_deploy` | `komodo/resources.toml` (`name = "silo"`) |
-| Image updates | Renovate: each `build-N` is a "major", one PR behind a Dependency Dashboard tick (builds can migrate the DB one way; Silo takes a before-upgrade backup first) |
+| Image updates | Renovate tracks only `X.Y.Z` release tags (not `build-N`, `<sha>`, `0.Y`, `latest`, `dev`); every release is one `silo`-group PR behind a Dependency Dashboard tick (releases can migrate the DB one way). Procedure: [Upgrades](#upgrades) |
 
 ## Secret Rotation
 

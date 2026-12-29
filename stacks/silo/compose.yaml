@@ -11,7 +11,8 @@
 # + Redis, each as its own account (silo = PUID, postgres 999, redis 998), with
 # their state under /config/<service>. Ports, data paths and the init behaviour
 # below were read from upstream docker-compose.yml, Dockerfile, omnibus/Dockerfile
-# and omnibus/rootfs/etc/s6-overlay/scripts/ (build-3485, commit 0462d07).
+# and omnibus/rootfs/etc/s6-overlay/scripts/ (build-3485, commit 0462d07; re-checked
+# for 0.24.0, commit 582e671: same ports, PG 18, init and env names).
 #
 # Storage:
 #   /opt/kdk-lab/silo/config -> /config  LOCAL disk: postgres/ (live cluster, never on
@@ -68,9 +69,10 @@ x-hardened: &hardened
 services:
   silo:
     <<: *hardened
-    # build-N tags are immutable; Renovate tracks them (regex versioning, each new
-    # build waits for a Dependency Dashboard tick: migrations are one-way).
-    image: ghcr.io/silo-server/silo-server:build-3485@sha256:543633d138f4fb67f21aca176b507ab9cc62ac1548b2bd6abf402dc10968a6a9
+    # Release tags X.Y.Z (since 0.24.0; build-N is now the dev channel). Renovate
+    # tracks only X.Y.Z, and every release waits for a Dependency Dashboard tick:
+    # migrations are one-way (docs/services/silo.md, "Upgrades").
+    image: ghcr.io/silo-server/silo-server:0.24.0@sha256:e71b812e97f5cea227841afe4398e812b8e3a330486ce44e4ce0efcd67fc82d8
     container_name: silo
     # s6 root init (init-adduser, init-config, init-postgres) maps the silo account
     # onto PUID/PGID, lays out /config, chowns each service dir to its account and
