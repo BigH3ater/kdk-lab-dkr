@@ -52,9 +52,6 @@ With `default-address-pools` set, **any** new compose network auto-allocates a s
 `/24` inside the host's `/16` — no per-stack pinning required. Pin an explicit subnet
 (`networks.default.ipam.config.subnet`) only when a stack needs a stable, known range
 (e.g. for firewall rules). Never let a stack use `192.168.176.0/20`–`192.168.191.0/24`.
-Pinned on kdk-dkr-01 today, high in the /16 so the pool's sequential allocations never
-reach them: `10.208.200.0/24` (`wger_backend`) and `10.208.201.0/24` (`hermes_web-net`),
-both for a fixed trusted-proxy address.
 
 ## Rollout runbook (per host)
 
