@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: []
-updated: 2026-11-23
+updated: 2026-12-29
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -23,7 +23,7 @@ Audiobook, ebook and podcast server on the DMZ node. Its router serves the DMZ T
 | Purpose | Audiobooks and ebooks (LazyLibrarian-managed, read-only) and podcasts (RSS auto-download) |
 | Host | [[kdk-dkr-dmz-01]] |
 | Endpoint | `https://audiobookshelf.kmkdp.com` (native `/audiobookshelf` base path) |
-| Image | `ghcr.io/advplyr/audiobookshelf:2.39.0` (digest-pinned in `stacks/audiobookshelf/compose.yaml`) |
+| Image | `ghcr.io/advplyr/audiobookshelf:3.0.1` (digest-pinned in `stacks/audiobookshelf/compose.yaml`; v3 notes: [v3](#v3)) |
 | Deploy | Komodo stack `audiobookshelf` (git-linked) |
 | Storage | config + metadata (SQLite DB) local in `/opt/kdk-lab/audiobookshelf`; audiobooks RO from `/mnt/media/books/audiobook`; ebooks RO from `/mnt/media/books/ebook`; podcasts rw on NFS `/mnt/appdata/audiobookshelf/podcasts` |
 | Blast radius | No audiobook/podcast streaming or phone/browser ebook reading; progress sync pauses. The reMarkable can still open books already downloaded, but cannot fetch new ones (its OPDS catalogue, [Reading sync](reading-sync.md), reads from ABS) |
@@ -41,7 +41,8 @@ ssh kdkadmin@192.168.191.20 'ls /mnt/appdata/audiobookshelf/podcasts | head'    
 |---|---|---|
 | New podcast episodes fail to download | `/mnt/appdata` NFS not mounted or not writable by the container user | `findmnt /mnt/appdata`; NAS dir is `1000:1000` (works as root today and as uid 1000 after hardening) |
 | New LazyLibrarian audiobooks never appear in the library | the library watcher does not fire for writes made on the NFS **server** (LazyLibrarian writes `/data/media/books/audiobook` on kdk-dkr-01 → the same `tankz3/media` dataset ABS mounts read-only); inotify events are not delivered to dmz-01, and the `audiobooks` library has no scheduled scan (`autoScanCronExpression` unset) | set a scan schedule on the library (Settings → Libraries → audiobooks → Schedule automatic scans) or trigger a manual scan / `POST /api/libraries/<id>/scan` after an import; a server restart also re-scans |
-| Client assets 404 at the bare domain | base path changed | keep `ROUTER_BASE_PATH=/audiobookshelf` (see compose comment) |
+| Container restart-loops with `ENOENT ... mkdir '/app/client-react/.next/abs-base-path-snapshot'` | `ROUTER_BASE_PATH` changed from `/audiobookshelf`: v3 then rewrites its client build at startup, which `read_only` forbids | keep `ROUTER_BASE_PATH=/audiobookshelf` (see compose comment) |
+| An app logs in, then every request fails 401 / "token refresh failed" after the v3 upgrade | the app still uses the legacy user token, which v3 rejects | update the app (Plappa 2.0+, official app 0.10.1-beta+); if it persists, remove the server in the app and add it again |
 
 ## Configuration
 
@@ -61,12 +62,23 @@ Loki rules (`stacks/loki/rules/`), runbook [security alerts → mobile apps](../
 |---|---|---|---|
 | `AbsLoginFailures` | `mobile-apps.yml` | warning | more than 5 `[LocalAuth] Failed login attempt` lines in 10m |
 | `AbsNewUserOrApiKey` | `mobile-apps.yml` | warning | `[ApiKeyController] Created API key` or `[User] openid: Auto-registering user` |
-| `AbsLoginFromInternet` | `mobile-apps.yml` | info, `notify: phone` | tunnel `POST /login` 200 or OIDC callback 200/302 |
-| `AbsMassDownload` | `mobile-apps.yml` | warning | more than 10 item/file/library download requests from one client in 15m |
+| `AbsLoginFromInternet` | `mobile-apps.yml` | info, `notify: phone` | tunnel `POST /login` (apps) or `POST /audiobookshelf/internal-api/login` (v3 web) 200, or OIDC callback 200/302 |
+| `AbsMassDownload` | `mobile-apps.yml` | warning | more than 10 item/file/library download requests from one client in 15m (`/api/…` and the v3 web `/internal-api/…` proxies) |
 | `EdgeAbsAdminPathHit` | `edge.yml` | critical | a non-probe admin API request reached Traefik through the tunnel |
 | `EdgeAbsAdminPathProbe` | `edge.yml` | warning | the edge probe's own admin row reached Traefik (rule 1 is missing a path) |
 
 `scripts/edge-probe.sh` has ABS rows (client paths, admin 403s, `/login` + `/api/authorize` rate-limit bursts); they SKIP until the hostname has a public A record.
+
+## v3
+
+Upgraded from 2.39.0 to 3.0.1 (upstream release notes: v3.0.0, v3.0.1; auth background: upstream discussion #4460).
+
+- **Legacy tokens are gone.** The server accepts API keys (`type: api`) and the short-lived JWT access tokens only. Every lab consumer (abs-opds, kosync-helper, BookBridge, `abs-notify`, `abs_collections.py`) uses an API key. BookBridge used the legacy user token only for its live socket; on v3 it falls back to its API key (log line `Using API token directly`).
+- **New web client.** It is a Next.js app that runs inside the server process. Web logins go to `POST /audiobookshelf/internal-api/login`, token refreshes go to `/audiobookshelf/internal-api/refresh`, and web downloads and uploads go through `/audiobookshelf/internal-api/…`. The admin pages call `/api/…` from the server over localhost, so Traefik and Cloudflare never see those calls. In 3.0.1 a web login is logged `from ip ::1`; the Traefik log still has the real client. The Loki rules and the edge-probe rows cover the new paths.
+- **Apps.** Plappa needs 2.0 or later. The official app needs 0.10.0-beta or later (0.10.1-beta or later on iOS). An app that kept a legacy token gets 401 or "token refresh failed": sign in again, or remove the server in the app and add it back.
+- **No database migration.** v3 adds no schema migration; only `migrationsMeta` moves to 3.0.1. Going back to 2.39.0 needs only the image pin reverted (rehearsed on throw-away data: 2.39.0 → 3.0.1 → 2.39.0, with login, API key and progress intact).
+- **Known 3.0.1 web-client bugs.** These are fixed in client v1.2.0, which no server release bundles yet. A paused web player can resume on its own when its session is re-created, and overwrite newer progress from another device (client #401). An OIDC logout URL gets a localhost redirect (client #402; not used here, `authOpenIDLogoutURL` is unset). Several reverse-proxy token-refresh cases fail (client #405; refresh worked in the rehearsal with Traefik-style single-value `X-Forwarded-*` headers).
+- **Publishing.** The [Publishing](#publishing) plan and its readiness review were written for 2.x. Because the v3 admin UI runs server-side, the WAF's admin-path branch now protects the API only, not the web admin pages. Re-review before adding the tunnel hostname.
 
 ## Publishing
 
@@ -74,7 +86,7 @@ Repo side is done (router `entrypoints: websecure,tunnel`, `abs-headers` middlew
 
 ### Pre-publish hand steps (owner)
 
-1. **C1 — legacy tokens and API keys (ABS UI, from the LAN).** Settings → Users → each of `kdkadmin`, `jmack`, `admin` → *Regenerate API token* (invalidates the never-expiring legacy `users.token`). Settings → API keys → give `readarr` and `kdk-cluster` an expiry (recreate them with one if the UI cannot edit it; a key's value is shown once). Move `abs-notify` onto an API key **in the same step**, on the laptop:
+1. **C1 — API keys (ABS UI, from the LAN).** The never-expiring legacy per-user tokens are dead since v3 (the server rejects them), so there is nothing to regenerate. Settings → API keys → give `readarr` and `kdk-cluster` an expiry (recreate them with one if the UI cannot edit it; a key's value is shown once). Move `abs-notify` onto an API key **in the same step**, on the laptop:
 
    ```bash
    op item edit audiobookshelf-api-root --vault kdk-ops 'credential=<the new API key>'
@@ -97,16 +109,18 @@ Repo side is done (router `entrypoints: websecure,tunnel`, `abs-headers` middlew
 
    ```
    or (http.host eq "audiobookshelf.kmkdp.com" and (
-     (lower(http.request.uri.path) contains "/api/" and (lower(http.request.uri.path) contains "/users" or lower(http.request.uri.path) contains "/backups" or lower(http.request.uri.path) contains "/filesystem" or lower(http.request.uri.path) contains "/api-keys" or lower(http.request.uri.path) contains "/settings" or lower(http.request.uri.path) contains "/tools" or lower(http.request.uri.path) contains "/cache" or lower(http.request.uri.path) contains "/emails" or lower(http.request.uri.path) contains "/notifications" or lower(http.request.uri.path) contains "/share" or lower(http.request.uri.path) contains "/upload" or lower(http.request.uri.path) contains "/custom-metadata"))
+     (lower(http.request.uri.path) contains "api/" and (lower(http.request.uri.path) contains "/users" or lower(http.request.uri.path) contains "/backups" or lower(http.request.uri.path) contains "/filesystem" or lower(http.request.uri.path) contains "/api-keys" or lower(http.request.uri.path) contains "/settings" or lower(http.request.uri.path) contains "/tools" or lower(http.request.uri.path) contains "/cache" or lower(http.request.uri.path) contains "/emails" or lower(http.request.uri.path) contains "/notifications" or lower(http.request.uri.path) contains "/share" or lower(http.request.uri.path) contains "/upload" or lower(http.request.uri.path) contains "/custom-metadata"))
      or (http.request.method ne "GET" and lower(http.request.uri.path) contains "/api/libraries")
    ))
    ```
+
+   `"api/"`, not `"/api/"`, so the v3 web client's `/audiobookshelf/internal-api/backups/…` and `/internal-api/items/upload` proxies are covered too (one byte shorter). The rest of the v3 web admin UI calls `/api/…` server-side over localhost, so the edge cannot see it ([v3](#v3)).
 
    Byte budget: the deployed rule is 3893 B of the 4096 B limit; the long one-path-per-line form would land at ~4180 B (rejected). The compact form is about +150 B → ~4040 B, ~50 B spare (the editor shows the count). If it is still rejected, drop `/upload` and `/custom-metadata` first (admin-only, LAN use). `/settings` also covers `/auth-settings`.
 5. **Rate-limit rule** ("Ratelimit Jellyfin /users"): add to the `in {…}` set
 
    ```
-   "/login" "/audiobookshelf/login" "/api/authorize" "/audiobookshelf/api/authorize" "/auth/refresh" "/audiobookshelf/auth/refresh"
+   "/login" "/audiobookshelf/login" "/api/authorize" "/audiobookshelf/api/authorize" "/auth/refresh" "/audiobookshelf/auth/refresh" "/audiobookshelf/internal-api/login" "/audiobookshelf/internal-api/refresh"
    ```
 
    and the line
@@ -115,14 +129,14 @@ Repo side is done (router `entrypoints: websecure,tunnel`, `abs-headers` middlew
    or starts_with(lower(http.request.uri.path), "/auth/openid")
    ```
 
-   (covers `/auth/openid`, `/auth/openid/callback`, `/auth/openid/mobile-redirect`). ABS has no lockout and its own limiter is 40 / 10 min per IP: the edge rule is the real brake.
+   (covers `/auth/openid`, `/auth/openid/callback`, `/auth/openid/mobile-redirect`). ABS has no lockout and its own limiter is 40 / 10 min in one shared bucket (not per IP): the edge rule is the real brake. The `internal-api` pair is the v3 web client's login and token refresh.
 6. **Transform rule** "Strip client X-Forwarded-For": add `"audiobookshelf.kmkdp.com"` to the host set. Cosmetic since `cf-realip@file` on the `tunnel` entrypoint does the real work; keep the convention (every tunnel hostname is in the set).
 7. **Baseline:** `scripts/edge-probe.sh --no-ratelimit`: ABS rows SKIP, every other row PASS.
 
 ### Publish
 
 8. Zero Trust → Networks → Tunnels → `cloudflare-tunnel-credentials` → Public hostname → Add `audiobookshelf.kmkdp.com` → service **HTTPS** `traefik:8443` → TLS → **Origin Server Name** `audiobookshelf.kmkdp.com` (the convention for every tunnel hostname: without it the origin TLS name is `traefik` and the edge answers 502/530), No TLS Verify off. The proxied CNAME appears with it.
-9. **Post-publish probes:** `scripts/edge-probe.sh` (with the rate-limit bursts) → ABS rows PASS: `/ping`, `/status` 200, `/login` 200/301, `/api/authorize` 401, the nine admin paths 403, and a 429 in both burst tails (the `/login` burst fires `AbsLoginFailures` once; expected). One real login per platform from off Wi-Fi → `AbsLoginFromInternet` pings the phone. Then check Security → Events for unexpected 403s.
+9. **Post-publish probes:** `scripts/edge-probe.sh` (with the rate-limit bursts) → ABS rows PASS: `/ping`, `/status` 200, `/login` 200/301, `/api/authorize` 401, the eleven admin paths 403, and a 429 in both burst tails (the `/login` burst fires `AbsLoginFailures` once; expected). One real login per platform from off Wi-Fi → `AbsLoginFromInternet` pings the phone. Then check Security → Events for unexpected 403s.
 
 **Rollback:** delete the public hostname (the CNAME goes with it): edge 530 within a minute. The router label can stay (the `tunnel` entrypoint only receives what cloudflared sends) or be reverted to `websecure`; the Cloudflare rule edits are inert without the host.
 
