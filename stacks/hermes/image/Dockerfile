@@ -17,11 +17,9 @@ RUN npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claud
 # The Claude subscription model provider (official, experimental), installed at build time
 # into a seed home. config/boot.sh copies it into /opt/data/plugins on a boot where it is
 # missing or at another revision, so a bump here reaches the running instance.
-# Installed from the official repo URL at our own reviewed commit (0.5.12), not by catalog
-# name: the live catalog's pin moves upstream, and an install off that pin is scanned as a
-# community source whose caution findings need --force (a dangerous verdict still blocks;
-# the kill list still applies). No default plugins (LAZY_INSTALLS off). The check fails the
-# build unless the seed holds exactly this plugin, source and commit. Bump: docs/services/hermes.md.
+# By repo URL at our reviewed commit (0.5.12), not by catalog name: the live catalog pin moves,
+# and off that pin the scan's caution verdict needs --force (dangerous still blocks). The check
+# fails unless the seed holds only this plugin, source and commit. Bump: docs/services/hermes.md.
 ARG DIRECTSDK_REF=1b6b4148f3c6d11617caa9bca7b5ad634cba7df6
 RUN mkdir -p /opt/kdk-seed/home \
  && HERMES_HOME=/opt/kdk-seed/home HERMES_DISABLE_LAZY_INSTALLS=1 /opt/hermes/.venv/bin/hermes plugins install \

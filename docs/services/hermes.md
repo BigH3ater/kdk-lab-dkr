@@ -365,12 +365,14 @@ https://github.com/NousResearch/hermes-official-plugins#claude-subscription-dire
 
 - **Why the repo URL and not the catalog name.** The live plugin catalog
   (hermes-assets.nousresearch.com) moves its pin whenever upstream releases. An install by
-  name with a `--ref` that differs from the pin is treated as a community source, and its
-  caution scan verdict blocks the build. That is how the first deploy failed on
-  2026-12-29, when the catalog moved from 0.5.12 to 0.5.13 (`94a700a1`). An install by
+  name accepts the scan's caution verdict without a prompt only when the commit is the
+  catalog's current pin. Off the pin, the verdict needs a confirmation that a
+  non-interactive build cannot give, so the build is blocked. That is how the first
+  deploy failed on 2026-12-29, when the catalog moved from 0.5.12 to 0.5.13 (`94a700a1`). An install by
   name also refuses when the live entry's `requires_hermes` or platforms change. The URL
-  install reads nothing from the catalog except the kill list, and builds with the catalog
-  hosts unreachable.
+  install uses the catalog for the kill list, and to note whether our commit happens to
+  be the catalog's pin. Only a kill-list entry fails the build, and that is on purpose.
+  The build also passes with the catalog hosts unreachable.
 - **What `--force` does here.** The installer's own scan still runs. It reports 59
   findings for 0.5.12 and gives a caution verdict. `--force` accepts that verdict, which
   is what the catalog path does for a tree at its reviewed pin. A dangerous verdict still
@@ -382,9 +384,9 @@ https://github.com/NousResearch/hermes-official-plugins#claude-subscription-dire
   whatever the catalog pinned).
 - **The build check.** It fails unless the seed holds exactly one plugin, recorded with
   this source, `pinned: true` and `revision == DIRECTSDK_REF`. The install record has no
-  `catalog` block, because the plugin was not installed by catalog name. Hermes
-  therefore treats it as held at our commit and never updates it on its own. The
-  container is offline anyway.
+  `catalog` block, because the plugin was not installed by catalog name. The container
+  has no route out, and `boot.sh` puts the image's revision back at every boot where it
+  differs.
 
 **Bumping the plugin** (by hand. A Hermes FROM bump does not need a plugin bump):
 
