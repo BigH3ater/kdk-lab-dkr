@@ -202,5 +202,8 @@ inhibit_rules:
   # every one of these is part of the same incident. SmartHomeProbeExporterDown
   # and IdracExporterDown (up==0 targets the blackout counts) added 2026-11-04.
   # AlertmanagerDown is deliberately NOT inhibited: it is the pipeline itself.
+  # KomodoServerUnreachable / KomodoServerDockerUnavailable (Loki rules on
+  # Komodo's own alerts, stacks/loki/rules/komodo.yml) added 2026-12-29: a
+  # blackout also cuts Core off from the peripheries, the same incident.
   - source_matchers: ['alertname="MonitoringBlackout"']
-    target_matchers: ['alertname=~"InstanceDown|EndpointDown|SmartHomeEndpointDown|CadvisorDown|NetExporterDown|SmartHomeProbeExporterDown|IdracExporterDown"']
+    target_matchers: ['alertname=~"InstanceDown|EndpointDown|SmartHomeEndpointDown|CadvisorDown|NetExporterDown|SmartHomeProbeExporterDown|IdracExporterDown|KomodoServerUnreachable|KomodoServerDockerUnavailable"']
