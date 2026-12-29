@@ -36,7 +36,7 @@
         "ecosystem": "Go",
         "package": "github.com/caddyserver/caddy/v2"
       },
-      "note": "stacks/opencode-agent: credential gateway + web UI proxy"
+      "note": "stacks/opencode-agent and stacks/hermes: credential gateways + web UI proxies"
     },
     "cloudflare/cloudflared": {
       "github": "cloudflare/cloudflared",
@@ -327,6 +327,13 @@
       "tag_is_version": false,
       "note": "built from stacks/opencode-agent/agent/Dockerfile (opencode + npm @anthropic-ai/claude-code, pinned in the Dockerfile and bumped by Renovate's npm regex manager) + alpine git, vim, ripgrep, nodejs, python3, sqlite. github = Claude Code's advisories (the image tag is `latest`, so tag_is_version is false); OpenCode's are watched through the base entry"
     },
+    "kdk/hermes": {
+      "local": true,
+      "base": "nousresearch/hermes-agent",
+      "github": "anthropics/claude-code",
+      "tag_is_version": false,
+      "note": "built from stacks/hermes/image/Dockerfile (Hermes + npm @anthropic-ai/claude-code, pinned in the Dockerfile and bumped by Renovate's npm regex manager, + the claude-subscription-directsdk plugin at a pinned commit). github = Claude Code's advisories (the image tag is `latest`, so tag_is_version is false); Hermes's are watched through the base entry"
+    },
     "kdk/roborock-map": {
       "local": true,
       "base": "python",
@@ -372,6 +379,10 @@
     "node": {
       "github": "nodejs/node",
       "feed": "https://nodejs.org/en/feed/vulnerability.xml"
+    },
+    "nousresearch/hermes-agent": {
+      "github": "NousResearch/hermes-agent",
+      "note": "Hermes Agent, base of kdk/hermes (stacks/hermes/image/Dockerfile); tag vX.Y.Z = Hermes release"
     },
     "nodered/node-red": {
       "github": "node-red/node-red",

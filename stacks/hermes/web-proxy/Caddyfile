@@ -1,0 +1,46 @@
+# Web app proxy (stacks/hermes, service hermes-web-proxy). Token-free: it holds no secret
+# and only forwards to the Hermes web app (10.208.201.20:9120 on web-net), where the
+# self-hosted OIDC sign-in (Authelia, owner only) does the authentication.
+# The only service of this stack on the shared `proxy` network: internal Traefik
+# (TLS for https://hermes.kmkdp.com) -> here -> hermes on the internal web-net.
+# Its web-net address 10.208.201.10 is pinned in compose.yaml and listed in Hermes's
+# dashboard.trusted_proxies (config/managed.yaml): keep the three in sync.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		# Keep Traefik's X-Forwarded-Proto: https (and -Host, -For). Without this Caddy
+		# replaces them with its own view (http), Hermes would build http:// links and drop
+		# the Secure flag on its cookies. 10.208.0.0/16 = kdk-dkr-01's Docker address pool
+		# (docs/reference/docker-ipam.md), as in opencode-agent: neither the `proxy` subnet
+		# nor Traefik's address on it is pinned, so there is nothing narrower that stays
+		# true. Residual: any container on `proxy` can reach :9120 here directly, skip
+		# admin-sources@file and set these headers itself. Hermes's OIDC sign-in still
+		# gates every request (docs/services/hermes.md, "Auth and exposure").
+		trusted_proxies static 10.208.0.0/16
+	}
+}
+
+# No access log here: Traefik's access log already records each request, and the sign-in
+# callback carries its one-time code in the query string.
+:9120 {
+	# By address, not name: names on `proxy` are shared by every stack.
+	reverse_proxy 10.208.201.20:9120 {
+		# Stream server-sent events, WebSockets and long responses without buffering.
+		flush_interval -1
+		# Authelia's session cookie is set for the parent domain (kmkdp.com), so the
+		# browser sends it here too. Hermes never needs it: remove that one cookie and keep
+		# the rest (Hermes's own session and PKCE cookies). Applied in order to each Cookie
+		# header: drop the pair, then tidy the separators it leaves.
+		header_up Cookie "(^|;)\s*authelia_session\s*=[^;]*" "$1"
+		header_up Cookie "^[;\s]+|[;\s]+$" ""
+		header_up Cookie ";(\s*;)+\s*" "; "
+	}
+}
+
+# Healthcheck only: loopback, so nothing on the networks can reach it.
+:8081 {
+	bind 127.0.0.1
+	respond "ok" 200
+}

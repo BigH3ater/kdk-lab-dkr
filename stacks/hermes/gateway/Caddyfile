@@ -1,0 +1,148 @@
+# Credential gateway (stacks/hermes, service gateway). The ONLY container of this stack
+# that holds a secret (CLAUDE_UPSTREAM_TOKEN, from .env) and the only one with a way out.
+# - On agent-net (internal) plus egress. NEVER on `proxy` or web-net: its sites do not
+#   authenticate callers, so any container that can reach it can spend the owner's plan.
+# - TLS with the stack's own CA (/opt/kdk-lab/hermes/tls, made by gateway/make-tls.sh in
+#   the pre_deploy): the Claude plugin accepts only an https upstream for a non-loopback
+#   host, and the OIDC issuer must be https://sso.kmkdp.com.
+# - Each site passes only the exact request targets listed in it (raw request-URI,
+#   case-sensitive, so `//v1/messages`, `/V1/messages` or `/v1/%6dessages` do not
+#   match). Every other target, host or port gets 403.
+# - Claude Messages calls go through the filter container (stacks/hermes/filter) before
+#   the token is added: hermes -> :8443 here -> unix filter.sock -> filter (body check)
+#   -> unix upstream.sock -> the token site here -> api.anthropic.com. The token site
+#   listens only on that socket, in a volume that hermes does not mount.
+# - Logs: the access logs drop request headers, TLS details and response headers. Error
+#   lines (an upstream failure, for example) go to the default logger, which has the same
+#   filter. Caddy also writes Authorization and Cookie as REDACTED wherever a header
+#   would be logged. The real token is set on the upstream request only, which Caddy
+#   does not log at the INFO level used here.
+# - write_idle: Caddy's default (1m) cut a Messages stream whose upstream went silent for
+#   a minute or more after message_stop, before the final chunk (reproduced locally,
+#   also without the filter). It resets before every write, so it never caps a stream's
+#   total length; 10m still drops a client that stopped reading.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		timeouts {
+			write_idle 10m
+		}
+	}
+	log default {
+		output stderr
+		format filter {
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+		}
+	}
+}
+
+(nolog_headers) {
+	log {
+		output stdout
+		format filter {
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+		}
+	}
+}
+
+(sso_upstream) {
+	reverse_proxy https://192.168.191.20 {
+		header_up Host sso.kmkdp.com
+		header_up -Cookie
+		transport http {
+			tls_server_name sso.kmkdp.com
+		}
+	}
+}
+
+# Claude (owner's plan, via the Claude Code CLI that the Hermes plugin drives). Hermes sends
+# a placeholder token. Claude Code 2.1.358 calls POST /v1/messages?beta=true. The filter
+# repeats these checks and then checks the body.
+https://gateway:8443 {
+	tls /tls/gw.pem /tls/gw.key
+	import nolog_headers
+	@claude {
+		method POST
+		expression `{http.request.uri} in ["/v1/messages", "/v1/messages?beta=true", "/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"]`
+	}
+	handle @claude {
+		reverse_proxy unix//run/kdk-filter/filter.sock {
+			# Stream server-sent events without buffering.
+			flush_interval -1
+		}
+	}
+	handle {
+		respond "blocked by gateway" 403
+	}
+}
+
+# The token site: only the filter reaches it (a unix socket in the filter-sock volume,
+# which the hermes container does not mount). The placeholder is replaced here.
+http://localhost {
+	bind unix//run/kdk-filter/upstream.sock|0600
+	import nolog_headers
+	@claude {
+		method POST
+		expression `{http.request.uri} in ["/v1/messages", "/v1/messages?beta=true", "/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"]`
+	}
+	handle @claude {
+		reverse_proxy https://api.anthropic.com {
+			header_up Host api.anthropic.com
+			header_up -X-Api-Key
+			header_up Authorization "Bearer {env.CLAUDE_UPSTREAM_TOKEN}"
+			flush_interval -1
+		}
+	}
+	handle {
+		respond "blocked by gateway" 403
+	}
+}
+
+# Authelia's OIDC back channel, for the web app's sign-in (Hermes fetches discovery and the
+# signing keys, then trades the code at the token endpoint; the browser talks to the real
+# sso.kmkdp.com). Hermes reaches this site because `sso.kmkdp.com` is a network alias of
+# this container on agent-net. No secret is added: Hermes is a public PKCE client.
+# Upstream by IP (the DMZ Traefik, allowed for dkr-01 containers by DOCKER-USER
+# `allow_dst 192.168.191.20 tcp 443`): the name would resolve to this container's own
+# alias. The real certificate is verified against sso.kmkdp.com.
+https://sso.kmkdp.com:443 {
+	tls /tls/gw.pem /tls/gw.key
+	import nolog_headers
+	@oidc_get {
+		method GET
+		expression `{http.request.uri} in ["/.well-known/openid-configuration", "/jwks.json"]`
+	}
+	@oidc_post {
+		method POST
+		expression `{http.request.uri} in ["/api/oidc/token", "/api/oidc/revocation"]`
+	}
+	handle @oidc_get {
+		import sso_upstream
+	}
+	handle @oidc_post {
+		import sso_upstream
+	}
+	handle {
+		respond "blocked by gateway" 403
+	}
+}
+
+# Any other host name on either port (an IP, another alias, a Host that does not match
+# the SNI): 403, never Caddy's empty 200.
+https://:443, https://:8443 {
+	tls /tls/gw.pem /tls/gw.key
+	import nolog_headers
+	respond "blocked by gateway" 403
+}
+
+# Healthcheck only: loopback, so nothing on the networks can reach it.
+:8081 {
+	bind 127.0.0.1
+	respond "ok" 200
+}

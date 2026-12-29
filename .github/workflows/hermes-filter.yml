@@ -1,0 +1,48 @@
+# hermes-filter (docs/services/hermes.md, "Messages filter"): pytest for the gateway's
+# Messages-body filter in stacks/hermes/filter (stdlib only): the body, target and header
+# checks, the resource bounds, and the server end to end on unix sockets in front of a
+# counting fake upstream (refusals never reach it, SSE streams unbuffered).
+# The tests run inside the filter's own image, read from compose.yaml (Renovate bumps
+# it there): some failures are specific to its musl libc (thread stack size), so a
+# glibc Python on the runner would not see them.
+name: hermes-filter
+
+on:
+  pull_request:
+    paths:
+      - "stacks/hermes/filter/**"
+      - "stacks/hermes/tests/**"
+      - "stacks/hermes/compose.yaml"
+      - ".github/workflows/hermes-filter.yml"
+  push:
+    branches: [main]
+    paths:
+      - "stacks/hermes/filter/**"
+      - "stacks/hermes/tests/**"
+      - "stacks/hermes/compose.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Filter image from compose.yaml
+        id: image
+        run: |
+          img=$(awk '/^  filter:/ {f = 1; next} f && /^  [a-z]/ {exit} f && $1 == "image:" {print $2; exit}' stacks/hermes/compose.yaml)
+          case "$img" in
+            python:*-alpine@sha256:*) echo "image=$img" >> "$GITHUB_OUTPUT"; echo "$img" ;;
+            *) echo "unexpected filter image: '$img'"; exit 1 ;;
+          esac
+      - name: Tests (in the filter image)
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          docker run --rm -v "$PWD:/w:ro" -w /w -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -c \
+            'pip install -q --disable-pip-version-check --root-user-action=ignore pytest==8.4.2 && python -m pytest -q -p no:cacheprovider stacks/hermes/tests'
