@@ -154,6 +154,15 @@ def test_x_wr_timezone_header_does_not_change_or_break_expansion(events, hdr):
     assert homecal.expand(feed, MON, 21, TZ) == events
 
 
+def test_x_wr_timezone_places_floating_times_in_the_header_zone():
+    # a floating 09:00 in a feed that declares New York is 8 AM in Chicago
+    feed = (b"BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//test//EN\n"
+            b"X-WR-TIMEZONE:America/New_York\nBEGIN:VEVENT\nUID:float@test\n"
+            b"DTSTART:20261110T090000\nDTEND:20261110T100000\nSUMMARY:Floating\n"
+            b"END:VEVENT\nEND:VCALENDAR\n")
+    assert _titles(homecal.expand(feed, MON, 7, TZ), datetime.date(2026, 11, 10)) == ["8 AM Floating"]
+
+
 def test_broken_series_is_skipped():
     bad = ICS.replace(b"RRULE:FREQ=WEEKLY;BYDAY=MO", b"RRULE:FREQ=WEEKLY;BYDAY=XX")
     got = homecal.expand(bad, MON, 7, TZ)
