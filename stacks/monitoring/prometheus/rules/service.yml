@@ -80,6 +80,128 @@ groups:
           runbook: docs/runbooks/pushover-alerts.md#service-and-host-alerts
           description: "Less than 10% free on / for 30m on {{ $labels.instance }}."
 
+      # Inodes on the ext4/xfs disks (every VM/Pi root). ZFS allocates inodes on
+      # demand and NFS reports the server's count, so both are left out; a full
+      # ZFS dataset is ZfsDatasetSpaceLow. Lowest on 2026-12-29: 86% free (dmz-01 /).
+      - alert: HostInodesLow
+        expr: >-
+          node_filesystem_files_free{fstype=~"ext4|xfs"}
+          / node_filesystem_files{fstype=~"ext4|xfs"} < 0.10
+        for: 30m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "host: {{ $labels.mountpoint }} below 10% free inodes ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "{{ $value | humanizePercentage }} of the inodes on {{ $labels.mountpoint }} are free on {{ $labels.instance }}: new files will fail with 'No space left on device' while df still shows free space. Look for a directory with millions of small files (docker build cache, a log or thumbnail tree)."
+
+      # ZFS pool health (kdk-hyp-01 rpool; kdk-nas-01 boot-pool, tankz3, vmpool).
+      # node_exporter reads /proc/spl/kstat/zfs/<pool>/state and emits one series
+      # per possible state, value 1 on the current one, so a pool that is
+      # DEGRADED/FAULTED/SUSPENDED/UNAVAIL/... has exactly one non-online 1.
+      - alert: ZfsPoolNotOnline
+        expr: node_zfs_zpool_state{state!="online"} == 1
+        for: 5m
+        labels: {severity: critical, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS pool {{ $labels.zpool }} is {{ $labels.state }} ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "Pool {{ $labels.zpool }} on {{ $labels.instance }} has been {{ $labels.state }} for 5m. A disk failed or dropped out: run `sudo zpool status -x {{ $labels.zpool }}` on the host and replace or reseat the disk before a second one goes."
+
+      # ZFS pool free space. A dataset's df size is its own data + the pool's free
+      # space, so a percentage of a pool ROOT dataset stays ~100% until the pool
+      # is full, and node_exporter has no pool-size metric. The pool root's avail
+      # IS the pool's free space (no quota on a root), so the threshold is an
+      # absolute amount per pool, ~10% of its usable size:
+      #   tankz3 ~85 TiB usable (48 TiB referenced + 38 TiB free, 2026-12-29) -> 8 TiB
+      #   vmpool 1.73 TB SSD mirror (~1.6 TiB)                                -> 160 GiB
+      #   rpool  1.45 TiB (`zpool list` on kdk-hyp-01)                        -> 150 GiB
+      #   boot-pool (NAS boot, ~443 GiB; its root is not mounted, `/` is
+      #     boot-pool/ROOT/<version> and has the pool's free space)           -> 40 GiB
+      # A new pool needs a line here. The PBS datastore is tankz3/PBS (no quota),
+      # so tankz3's line covers it.
+      - alert: ZfsPoolSpaceLow
+        expr: >-
+          label_replace(
+            node_filesystem_avail_bytes{fstype="zfs",device="tankz3"} < 8 * 2^40
+            or node_filesystem_avail_bytes{fstype="zfs",device="vmpool"} < 160 * 2^30
+            or node_filesystem_avail_bytes{fstype="zfs",device="rpool"} < 150 * 2^30
+            or node_filesystem_avail_bytes{fstype="zfs",device=~"boot-pool/ROOT/[^/]+",mountpoint="/"} < 40 * 2^30,
+            "zpool", "$1", "device", "([^/]+).*")
+        for: 30m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS pool {{ $labels.zpool }} below ~10% free ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "Only {{ $value | humanize1024 }}B free in pool {{ $labels.zpool }} on {{ $labels.instance }} for 30m. ZFS slows down past ~90% full and every dataset in the pool runs out together. Find the growth (`sudo zfs list -o name,used,usedbysnapshots -s used -r {{ $labels.zpool }}`), then prune snapshots or data."
+
+      # A ZFS dataset with a quota near its limit (e.g. tankz3/laptop-backup, a
+      # 300 GiB quota). Percentage AND an absolute floor: without a quota a
+      # dataset's df size is its data + the pool's free space, so the
+      # percentage alone would also fire for every big dataset of a pool that is
+      # merely filling (ZfsPoolSpaceLow's job); the < 100 GiB floor keeps it to
+      # real quota limits and to a pool that is truly out of space. `/` is
+      # HostDiskSpaceLow's. The k3s leftovers under vmpool/nfs/vols/pvc-* (democratic-
+      # csi volumes, k3s retired 2026-09) are excluded: two are at 0 free and would
+      # fire at once; they are an owner clean-up item, not an incident.
+      - alert: ZfsDatasetSpaceLow
+        expr: >-
+          (
+            node_filesystem_avail_bytes{fstype="zfs",mountpoint!="/",mountpoint!~"/mnt/vmpool/nfs/vols/pvc-.*"}
+            / node_filesystem_size_bytes{fstype="zfs"} < 0.10
+          )
+          and node_filesystem_avail_bytes{fstype="zfs"} < 100 * 2^30
+        for: 30m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS dataset {{ $labels.device }} below 10% free ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "{{ $labels.device }} ({{ $labels.mountpoint }}) on {{ $labels.instance }} has {{ $value | humanizePercentage }} free for 30m. If ZfsPoolSpaceLow is not firing, the dataset's quota is the limit: raise it or clean up the writer (`sudo zfs get quota,refquota,used {{ $labels.device }}`)."
+
+      # NFS client mounts on every host whose node_exporter sees them (kdk-dkr-01,
+      # kdk-dkr-04, kdk-dkr-dmz-01). The mounts are `hard`, so a dead NAS path
+      # hangs statfs(); node_exporter gives up after --collector.filesystem.mount-
+      # timeout (5s), marks the mount stuck and from then on reports it with
+      # node_filesystem_device_error 1 (device_error="mountpoint timeout") and no
+      # size series, until the call returns. Any statfs error (ESTALE, EIO) is 1 too.
+      # The first scrape after a hang can time out as a whole (one up==0 sample).
+      # storage-health (hourly, dkr-01 + dkr-04) pages the same condition straight
+      # to Pushover; this is the only check on kdk-dkr-dmz-01 and pages within 5m.
+      - alert: NfsMountUnresponsive
+        expr: node_filesystem_device_error{fstype=~"nfs4?"} == 1
+        for: 5m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: NFS mount {{ $labels.mountpoint }} not responding ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "statfs on {{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.instance }} has failed for 5m ({{ $labels.device_error }}). Processes using it will hang in D state. Check the NAS and the storage path: docs/runbooks/storage-network.md#troubleshoot-a-hung-mount."
+
+      # A DMZ NFS mount that is gone (unmounted, or the unit failed at boot): its
+      # series simply disappear, so the expected set is listed here. It mirrors
+      # the mnt-*.mount units on kdk-dkr-dmz-01 (docs/runbooks/storage-network.md);
+      # dkr-01 and dkr-04 get the same check from storage-health's NFS_MOUNTS.
+      # Not while the exporter is down (InstanceDown) or while the mount is hung
+      # (NfsMountUnresponsive, which also drops the size series).
+      # /mnt/appdata/silo-scratch is deliberately NOT listed: it has no unit, it
+      # is an NFSv4 submount the kernel mounts on first access below /mnt/appdata
+      # and unmounts again when idle, so its series comes and goes (absent for
+      # most of the 30 days before 2026-12-29). Silo's pre_deploy checks it.
+      - alert: NfsMountMissing
+        expr: >-
+          (
+            absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/media"})
+            or absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/backup"})
+            or absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/appdata"})
+            or absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/insta360-flat"})
+          )
+          unless on (instance) up{job="node-external"} == 0
+          unless on (instance, mountpoint) node_filesystem_device_error == 1
+        for: 10m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: NFS mount {{ $labels.mountpoint }} missing ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "{{ $labels.mountpoint }} is not mounted on {{ $labels.instance }} (10m): apps there now write to the root disk or see an empty library. `systemctl status 'mnt-*.mount'` on the host, then `sudo systemctl restart <unit>`. If the mount was retired on purpose, delete its line from NfsMountMissing."
+
       # kdk-nas-01 (10.1.3.5) is excluded: its RAM is ZFS ARC, which is
       # reclaimable and reported as "used" — 90%+ is normal, not pressure.
       - alert: HostMemoryHigh

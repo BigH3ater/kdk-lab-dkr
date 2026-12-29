@@ -175,7 +175,7 @@ ssh kdkadmin@10.1.20.21 'sudo docker logs loki 2>&1 | grep -i -E "rule|ruler" | 
 
 ## Observability
 
-This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `cadvisor` (7, one per compose host), `blackbox-icmp/-dns/-http-app`, `blackbox-service` (26 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). All route to Pushover; Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
+This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `cadvisor` (7, one per compose host), `blackbox-icmp/-dns/-http-app`, `blackbox-service` (26 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert, plus storage: ZFS pool state and free space, quota datasets, inodes, NFS mounts hung or missing, see [Storage alerts](../runbooks/pushover-alerts.md#storage-alerts)), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). All route to Pushover; Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
 
 ## Architecture
 
