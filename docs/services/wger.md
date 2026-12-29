@@ -85,7 +85,7 @@ depth) are slot comments.
 phone / browser ──https──▶ Traefik (10.1.20.20:443)
    router wger       Host(wger.kmkdp.com)                → wger-strip-remote → forwardauth@file (Authelia two_factor, group dashboard-users) → nginx
    router wger-open  … && PathPrefix /api/ /static/ /media/ /ps/ /allauth/app/ → wger-strip-remote (no forward-auth)               → nginx
-nginx (10.208.200.10) ── Remote-User/-Email/-Name only if the request came from the proxy network ──▶ gunicorn (web:8000)
+nginx (10.208.200.10) ── Remote-User/-Email/-Name only if the request came from the proxy network ──▶ gunicorn (wger-web:8000)
 wger: AUTH_PROXY_HEADER=HTTP_REMOTE_USER, trusted IP = nginx; acts ONLY on /user/login → logs in (creates) the Authelia user
 ```
 
