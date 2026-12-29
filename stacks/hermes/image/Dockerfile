@@ -16,14 +16,16 @@ RUN npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claud
 
 # The Claude subscription model provider (official, experimental), installed at build time
 # into a seed home. config/boot.sh copies it into /opt/data/plugins on a boot where it is
-# missing or at another revision, so a bump here reaches the running instance. The pin
-# is the commit Hermes v1.1.2's catalog names; the check fails the build if the installer
-# resolved anything else. Bump it together with the FROM line.
+# missing or at another revision, so a bump here reaches the running instance.
+# By repo URL at our reviewed commit (0.5.12), not by catalog name: the live catalog pin moves,
+# and off that pin the scan's caution verdict needs --force (dangerous still blocks). The check
+# fails unless the seed holds only this plugin, source and commit. Bump: docs/services/hermes.md.
 ARG DIRECTSDK_REF=1b6b4148f3c6d11617caa9bca7b5ad634cba7df6
 RUN mkdir -p /opt/kdk-seed/home \
- && HERMES_HOME=/opt/kdk-seed/home /opt/hermes/.venv/bin/hermes plugins install claude-subscription-directsdk \
-      --ref "$DIRECTSDK_REF" --yes-deps --no-enable \
- && /opt/hermes/.venv/bin/python -I -c 'import json, sys; m = json.load(open("/opt/kdk-seed/home/plugins/.install-metadata.json")); r = m["claude-subscription-directsdk-experimental"]["revision"]; sys.exit(0 if r == sys.argv[1] else "plugin revision " + r + " != " + sys.argv[1])' "$DIRECTSDK_REF" \
+ && HERMES_HOME=/opt/kdk-seed/home HERMES_DISABLE_LAZY_INSTALLS=1 /opt/hermes/.venv/bin/hermes plugins install \
+      "https://github.com/NousResearch/hermes-official-plugins#claude-subscription-directsdk" \
+      --ref "$DIRECTSDK_REF" --force --yes-deps --no-enable \
+ && /opt/hermes/.venv/bin/python -I -c 'import json, sys; m = json.load(open("/opt/kdk-seed/home/plugins/.install-metadata.json")); e = m.get("claude-subscription-directsdk-experimental") or {}; want = {"revision": sys.argv[1], "source": "https://github.com/NousResearch/hermes-official-plugins#claude-subscription-directsdk", "pinned": True}; got = {k: e.get(k) for k in want}; sys.exit(0 if got == want and list(m) == ["claude-subscription-directsdk-experimental"] else "seed plugins %s, record %s != %s" % (sorted(m), got, want))' "$DIRECTSDK_REF" \
  && test -f /opt/kdk-seed/home/plugins/claude-subscription-directsdk-experimental/plugin.yaml \
  && chmod -R a+rX /opt/kdk-seed
 

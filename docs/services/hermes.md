@@ -6,7 +6,7 @@ tier: internal
 status: new
 storage: yes
 secrets: [hermes-claude-oauth]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/internal, status/new]
 ---
 
@@ -39,7 +39,7 @@ then Hermes's own sign-in (Authelia, owner only). No DMZ, no Cloudflare tunnel.
 | Stack | `stacks/hermes`: `hermes` (local build `kdk/hermes`), `gateway` and `hermes-web-proxy` (both Caddy), `filter` (Python stdlib, `filter/filter.py`) |
 | Image | `nousresearch/hermes-agent:v1.1.2`, `caddy:2.11.9-alpine`, `python:3.12.16-alpine` |
 | Claude Code | npm `@anthropic-ai/claude-code`, pinned in `stacks/hermes/image/Dockerfile`, bumped by Renovate (npm regex manager); advisories via the `kdk/hermes` catalog entry |
-| Plugin | `claude-subscription-directsdk-experimental` 0.5.12, commit `1b6b414` of NousResearch/hermes-official-plugins, baked into the image (`DIRECTSDK_REF`); bump it by hand with the FROM line |
+| Plugin | `claude-subscription-directsdk-experimental` 0.5.12, commit `1b6b414` of NousResearch/hermes-official-plugins, baked into the image (`DIRECTSDK_REF`), installed by repo URL so the build does not follow the live catalog; bump it by hand ([Plugin pin](#plugin-pin)) |
 | Data | `/opt/kdk-lab/hermes/data` (= `/opt/data`: config, `.env`, sessions `state.db`, memory, skills, plugins, logs) and the wiki vault `/opt/kdk-lab/obsidian/kodiak-wiki` (= `/vault/kodiak-wiki`, `WIKI_PATH` and `OBSIDIAN_VAULT_PATH`), uid 1000, mode 750 |
 | TLS | `/opt/kdk-lab/hermes/tls` (internal CA certificate + gateway certificate, made by `gateway/make-tls.sh`) |
 | Secrets | `kdk-cluster/hermes-claude-oauth` (`credential`, gateway only). The sign-in needs none |
@@ -355,6 +355,53 @@ test on a fresh data dir and each broke the boot (CHOWN, SETUID, SETGID: never h
 DAC_OVERRIDE: no config written, Hermes on defaults; FOWNER: a cont-init step exits 1;
 KILL: `docker stop` waits the full 10 s). `compose-baseline-check.py` passes
 with no skip label.
+
+### Plugin pin
+
+The image installs the plugin with `hermes plugins install
+https://github.com/NousResearch/hermes-official-plugins#claude-subscription-directsdk
+--ref $DIRECTSDK_REF --force --yes-deps --no-enable` into a seed home, with
+`HERMES_DISABLE_LAZY_INSTALLS=1`.
+
+- **Why the repo URL and not the catalog name.** The live plugin catalog
+  (hermes-assets.nousresearch.com) moves its pin whenever upstream releases. An install by
+  name accepts the scan's caution verdict without a prompt only when the commit is the
+  catalog's current pin. Off the pin, the verdict needs a confirmation that a
+  non-interactive build cannot give, so the build is blocked. That is how the first
+  deploy failed on 2026-12-29, when the catalog moved from 0.5.12 to 0.5.13 (`94a700a1`). An install by
+  name also refuses when the live entry's `requires_hermes` or platforms change. The URL
+  install uses the catalog for the kill list, and to note whether our commit happens to
+  be the catalog's pin. Only a kill-list entry fails the build, and that is on purpose.
+  The build also passes with the catalog hosts unreachable.
+- **What `--force` does here.** The installer's own scan still runs. It reports 59
+  findings for 0.5.12 and gives a caution verdict. `--force` accepts that verdict, which
+  is what the catalog path does for a tree at its reviewed pin. A dangerous verdict still
+  blocks, `--force` or not. A plugin on the catalog kill list still fails the build. The
+  only other effect of `--force` is to replace an existing install, and the seed home is
+  empty. Enabling, dependencies and the plugin's settings are not affected.
+- **No default plugins.** `HERMES_DISABLE_LAZY_INSTALLS=1` stops the installer from also
+  fetching the catalog's default plugins (it used to put `google` in the seed, at
+  whatever the catalog pinned).
+- **The build check.** It fails unless the seed holds exactly one plugin, recorded with
+  this source, `pinned: true` and `revision == DIRECTSDK_REF`. The install record has no
+  `catalog` block, because the plugin was not installed by catalog name. The container
+  has no route out, and `boot.sh` puts the image's revision back at every boot where it
+  differs.
+
+**Bumping the plugin** (by hand. A Hermes FROM bump does not need a plugin bump):
+
+1. Choose a commit that the official catalog has pinned (`hermes plugins search
+   claude-subscription-directsdk` in a scratch container shows the short SHA). Get the full
+   40-character SHA from the hermes-official-plugins repository. `--force` skips the catalog's own sign-off on that tree, so
+   reviewing the diff in step 2 replaces it.
+2. Read `git diff <old>..<new> -- claude-subscription-directsdk/` in the
+   hermes-official-plugins repository. Look for anything that changes the request body
+   (new fields, tool types, betas), the network targets, or the `upstream_*` settings.
+3. Set `DIRECTSDK_REF`, build locally with `--no-cache`, then run one chat through a
+   logging stub with the filter (as in [Normal traffic](#normal-traffic)), with zero
+   `refused` lines. A new field means a filter change in the same PR.
+4. Update the version in the At a glance table. After the deploy, `boot.sh` logs
+   `installed plugin ... at <new sha>` once.
 
 ## Hand steps
 
