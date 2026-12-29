@@ -41,6 +41,15 @@ route:
   group_interval: 5m
   repeat_interval: 4h
   routes:
+    # HEARTBEAT: the always-firing Watchdog (prometheus/rules/alerting-pipeline.yml).
+    # It must reach Alertmanager (stacks/deadman on kdk-dkr-03 reads it back from
+    # /api/v2/alerts and pages Pushover directly when it goes missing) but must
+    # never notify, so it lands on a receiver with no integrations. Matched
+    # FIRST and without `continue`, so no route below can page it.
+    - matchers: ['severity="heartbeat"']
+      receiver: blackhole
+      group_by: ["alertname"]
+      repeat_interval: 24h
     # CRITICAL (any source, Loki or Prometheus): high-priority Pushover AND an
     # e-mail to the owner. The `critical-ops` receiver carries BOTH notifiers, so a
     # critical is never e-mail-only and never Pushover-only -- it is the single
@@ -92,6 +101,9 @@ route:
       repeat_interval: 12h
 
 receivers:
+  # No integrations: the Watchdog heartbeat route ends here (see routes above).
+  - name: blackhole
+
   - name: pushover
     pushover_configs:
       - user_key_file: /etc/alertmanager/pushover-user-key

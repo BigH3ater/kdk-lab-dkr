@@ -14,6 +14,26 @@
 groups:
   - name: alerting-pipeline
     rules:
+      # Dead-man's switch heartbeat (2026-12-29). Always firing BY DESIGN, and
+      # routed to the `blackhole` receiver (alertmanager.yml), so it never pages.
+      # The deadman stack on kdk-dkr-03 reads Alertmanager's /api/v2/alerts every
+      # minute; when this alert is missing (Prometheus stopped evaluating or
+      # delivering, or Alertmanager / kdk-mon-01 is down) for 10m it pages
+      # Pushover directly. Do not delete, rename or silence it: a missing
+      # Watchdog IS the page. `severity: heartbeat` is the one exception to the
+      # critical/warning/info set (docs/reference/alerting-standards.md §1).
+      - alert: Watchdog
+        expr: vector(1)
+        labels: {severity: heartbeat, source: external-monitor, scope: alerting-pipeline}
+        annotations:
+          summary: "Alerting pipeline heartbeat (always firing, never pages)"
+          runbook: docs/runbooks/pushover-alerts.md#dead-mans-switch
+          description: >-
+            Always firing by design. The deadman checker on kdk-dkr-03 pages
+            Pushover directly when this alert disappears from Alertmanager for
+            10m. It is routed to the blackhole receiver and hidden from the
+            admin page; nothing to do while it fires.
+
       # The published :9093 (what kdk-log-01's ruler and amtool from log-01 use)
       # is unreachable. This is the direct detector for the 2026-10-30 incident.
       - alert: AlertmanagerDown

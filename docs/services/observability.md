@@ -1,7 +1,7 @@
 ---
 title: Observability (metrics, logs, fan control)
 host: kdk-mon-01, kdk-log-01
-stack: monitoring, loki, observability-agent, node-exporter
+stack: monitoring, loki, observability-agent, node-exporter, deadman
 tier: infra
 status: live
 storage: yes
@@ -23,7 +23,7 @@ Metrics + alerting live on the independent monitor [[kdk-mon-01]]; logs live on 
 | Field | Value |
 |---|---|
 | Metrics/alerts | Prometheus + Alertmanager (→ Pushover for all; **critical also → email** via the Proton bridge) + Grafana on [[kdk-mon-01]]. Standard: [alerting](../runbooks/pushover-alerts.md#the-standard) |
-| Logs | Loki 3.7.11 on [[kdk-log-01]] (`10.1.20.21`), storage on the VM disk (`/opt/kdk-lab/loki/data`, PBS vzdump of VM 320), 30-day retention; ruler: 17 rule files / 107 alerts (`stacks/loki/rules/`, see Alert rules) → Alertmanager |
+| Logs | Loki 3.7.11 on [[kdk-log-01]] (`10.1.20.21`), storage on the VM disk (`/opt/kdk-lab/loki/data`, PBS vzdump of VM 320), 30-day retention; ruler: 18 rule files / 109 alerts (`stacks/loki/rules/`, see Alert rules) → Alertmanager |
 | Collection | per-host `observability-agent` (cAdvisor + Alloy + **docker-event-watch**); `node-exporter` stack on kdk-dkr-01, kdk-dkr-dmz-01, kdk-log-01 and kdk-dkr-04 |
 | Images | `prom/prometheus:v3.17.0`, `prom/alertmanager:v0.35.1`, `prom/blackbox-exporter:v0.30.0`, `grafana/grafana:13.4.1`, `ghcr.io/mrlhansen/idrac_exporter:2.6.3`, `tigerblue77/dell_idrac_fan_controller:v1.117` (`monitoring`); `grafana/loki:3.7.11`, `grafana/alloy:v1.23.0` (`loki`); `ghcr.io/google/cadvisor:v0.62.0`, `grafana/alloy:v1.23.0`, `docker:29.10.2-cli`, `ghcr.io/tecnativa/docker-socket-proxy:v0.5.0` (`observability-agent`); `prom/node-exporter:v1.13.1` (`node-exporter`); all digest-pinned |
 | Weekly security jobs | [[advisory-watch]] (upstream advisories vs pinned tags, kdk-log-01) and [[trivy-scan]] (Trivy on every compose host, 7), both into Loki; Grafana → Security → Security Advisories |
@@ -39,7 +39,7 @@ Metrics + alerting live on the independent monitor [[kdk-mon-01]]; logs live on 
 ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/ready'        # ready (Loki; from an allowlisted source)
 curl -s http://10.1.20.30:9090/api/v1/targets | grep -c '"up"'        # cadvisor/node/blackbox targets up
 ssh kdkadmin@10.1.20.30 'curl -sG http://10.1.20.21:3100/loki/api/v1/label/host/values'   # 10 hosts: the 7 compose hosts + kdk-hyp-01, kdk-gw-01, kdk-dns-01
-ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'    # 95 (16 groups, see Alert rules)
+ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'    # 109 (19 groups, see Alert rules)
 ssh kdkadmin@10.1.20.30 'sudo docker logs --tail 3 fanctl-hyp'        # temps logged, profile applied
 ```
 
@@ -154,6 +154,8 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `VaultLintMissing` | `vault-lint.yml` | warning | No vault-lint line in Loki for 26h (daily run missed or push failed), held 1h | [vault-lint](vault-lint.md#alerts) |
 | `GroceryWeeklySilent` | `grocery.yml` | warning | No weekly grocery `task_created` line (`{container="grocery-planner"}`) for 172h (7 d 4 h), held 1h: a missed Tuesday alerts that night | [grocery-planner](../runbooks/grocery-planner.md#troubleshooting) |
 | `UnifiControllerUnresponsive` | `network.yml` | warning | The UDM Pro's mcad agent logged `transition Managed -> Selfrun` (it could not reach the local UniFi controller); resolves after the 10m window, not on recovery | [unifi-network](../runbooks/pushover-alerts.md#unifi-network) |
+| `DeadmanCheckerSilent` | `deadman.yml` | warning | No `{job="deadman"}` heartbeat for 20m, held 10m: the dead-man's switch on kdk-dkr-03 is not running, so nothing independent watches kdk-mon-01 | [dead-mans-switch](../runbooks/pushover-alerts.md#dead-mans-switch) |
+| `DeadmanCannotPage` | `deadman.yml` | warning | Two heartbeats in 15m report `pushover=rejected` or `missing`: the dead-man's switch could not page | [dead-mans-switch](../runbooks/pushover-alerts.md#dead-mans-switch) |
 | `KomodoManualDeploy` | `komodo.yml` | info | A person ran `DeployStack`/`RestartStack` by hand (Komodo Core log line not authenticated as the gitops `Action`) | [komodo-manual-deploy](../runbooks/pushover-alerts.md#komodo-manual-deploy) |
 
 Not in Loki: long-lived HA tokens (`ha_llat_count`, Prometheus on kdk-mon-01). Rules marked *inferred wording* match log text that was not yet observed in this lab; confirm with one test event and tighten.
@@ -161,7 +163,7 @@ Not in Loki: long-lived HA tokens (`ha_llat_count`, Prometheus on kdk-mon-01). R
 Check after a deploy:
 
 ```bash
-ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'   # 95 (via mon-01)
+ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'   # 109 (via mon-01)
 ssh kdkadmin@10.1.20.21 'sudo docker logs loki 2>&1 | grep -i -E "rule|ruler" | grep -i -E "err|fail" | tail'   # empty
 ```
 
@@ -175,7 +177,9 @@ ssh kdkadmin@10.1.20.21 'sudo docker logs loki 2>&1 | grep -i -E "rule|ruler" | 
 
 ## Observability
 
-This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `cadvisor` (7, one per compose host), `blackbox-icmp/-dns/-http-app`, `blackbox-service` (26 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). All route to Pushover; Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
+This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `cadvisor` (7, one per compose host), `blackbox-icmp/-dns/-http-app`, `blackbox-service` (26 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller), `alerting-pipeline.yml` (Alertmanager / Loki ruler delivery, plus the always-firing `Watchdog`). All route to Pushover (except `Watchdog`, which goes to the `blackhole` receiver); Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
+
+**Who watches mon-01.** The `deadman` stack on [[kdk-dkr-03]] checks every minute that Alertmanager lists `Watchdog` and Prometheus is ready, and pages Pushover directly (not through Alertmanager) after 10 min of failure, once, then once on recovery. Its own heartbeat goes to Loki (`deadman.yml`). A whole-site power or internet loss is still silent until it ends. See [Dead-man's switch](../runbooks/pushover-alerts.md#dead-mans-switch).
 
 ## Architecture
 
@@ -187,6 +191,7 @@ This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `ca
 |---|---|
 | `stacks/loki/` | Loki + syslog Alloy (git-linked to kdk-log-01); `rules/` = Loki ruler rules |
 | `stacks/observability-agent/`, `stacks/node-exporter/` | per-host agents |
+| `stacks/deadman/` | dead-man's switch for mon-01 on kdk-dkr-03 (long-running, `deploy = true`; state in the named volume `deadman_deadman-state`; reads `/etc/kdk/pushover.env`) |
 | `stacks/monitoring/` | the mon-01 stack, git-linked as Komodo stack `monitoring-ext` (`auto_pull = false`; secrets hand-rendered on the Pi, mon-01 has no `op`); `post_deploy` reloads Alertmanager |
 | `/opt/kdk-lab/loki/data` on kdk-log-01 | Loki data (VM disk). The old `/mnt/loki` NFS dataset on kdk-dkr-01 is released after 2026-11-28 |
 

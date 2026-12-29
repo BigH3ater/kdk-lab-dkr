@@ -1979,6 +1979,27 @@ pre_deploy.command = "sh -c 'echo AGENT_CONFIG_SHA=$(cat alloy/config.alloy dock
 environment = "LOKI_HOST=10.1.20.21\nNODE_NAME=kdk-dkr-03\nBIND_IP=10.1.30.22"
 webhook_enabled = true
 
+# Dead-man's switch for kdk-mon-01's Prometheus + Alertmanager (2026-12-29):
+# long-running checker that pages Pushover DIRECTLY when the always-firing
+# Watchdog alert is missing from Alertmanager for 10m (stacks/deadman,
+# docs/runbooks/pushover-alerts.md#dead-mans-switch). On kdk-dkr-03 so it
+# shares no host with mon-01, kdk-dkr-01 (Core) or kdk-log-01 (Loki). Not a
+# Procedure: once deployed it runs without Komodo. Reuses /etc/kdk/pushover.env.
+# pre_deploy: deadman.py is a single-file bind mount (compose does not hash it),
+# so its sha goes into the kdk.config-sha label; `>` is safe, no `environment`.
+[[stack]]
+tags = ["kdk-lab"]
+name = "deadman"
+deploy = true
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-03"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/deadman"
+pre_deploy.command = "sh -c 'echo DEADMAN_SHA=$(sha256sum deadman.py | cut -c1-12) > .env'"
+webhook_enabled = true
+
 [[stack]]
 tags = ["kdk-lab"]
 name = "observability-agent-dkr04"
