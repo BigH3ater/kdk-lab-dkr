@@ -131,7 +131,9 @@ services:
     logging: *log
 
   # Read-only Docker API for alloy and docker-event-watch (security batch 7;
-  # hosts report M-03). The only docker.sock mount in this stack. GET/HEAD only
+  # hosts report M-03). Alloy and docker-event-watch reach Docker only through
+  # it; cAdvisor reads docker.sock directly via its own /var/run bind (see its
+  # docker-sock exception). GET/HEAD only
   # (POST=0: no create/start/stop/exec), and only these endpoints:
   #   CONTAINERS  list/inspect/logs -- alloy discovery + log tailing, event-watch inspect
   #   NETWORKS    list -- alloy's discovery.docker (Prometheus docker SD) lists
@@ -157,17 +159,32 @@ services:
       SOCKET_PATH: /host-run/docker.sock
     volumes:
       # Bind the DIRECTORY, not the socket file. Every host has live-restore, so
-      # a Docker CE upgrade restarts dockerd but not this container; dockerd
-      # then recreates /run/docker.sock with a new inode. A file bind keeps the
-      # old, deleted inode and every request 503s until the container restarts
-      # (dkr-02, dkr-03, mon-01 after the 2026-12-28 apt upgrade: Alloy shipped
-      # no container logs and docker-event-watch went blind). A directory bind
+      # a Docker CE package upgrade restarts docker.service and the systemd
+      # docker.socket unit but not this container. docker.socket then recreates
+      # /run/docker.sock with a new inode; a file bind keeps the old, deleted
+      # inode and every request 503s until the container restarts (dkr-02,
+      # dkr-03, mon-01 after the 2026-12-28 apt upgrade: Alloy shipped no
+      # container logs and docker-event-watch went blind). A directory bind
       # resolves docker.sock afresh on each connect. Not mounted over /run in
-      # the container: that is the tmpfs HAProxy writes its pid to. Trade-off:
-      # the proxy can see the rest of the host's /run read-only; it already
-      # holds docker.sock (root-equivalent), and the endpoint filter above is
-      # what its consumers get.
-      - /run:/host-run:ro
+      # the container: that is the tmpfs HAProxy writes its pid to.
+      # recursive: disabled = only the /run tmpfs itself. Without it the bind
+      # also carries every mount under /run (/run/user/*, /run/credentials/*,
+      # /run/lock, and the /run/docker/netns/* namespace files, which this
+      # container would then pin).
+      # Exposure, stated plainly: :ro stops file writes, not connect(). As uid 0
+      # this container can connect to every socket on the /run tmpfs (docker,
+      # containerd and shim sockets, systemd's private socket, the D-Bus system
+      # bus) and read root-only files there (cloud-init's
+      # instance-data-sensitive.json, NetworkManager's runtime connections on the
+      # Pis). docker.sock alone was already root on the host, so this widens the
+      # surface without changing the trust level; what its consumers get is
+      # still only the endpoint allowlist above.
+      - type: bind
+        source: /run
+        target: /host-run
+        read_only: true
+        bind:
+          recursive: disabled
     networks: [sockproxy]
     read_only: true
     tmpfs: [/tmp, /run]   # the entrypoint renders /tmp/haproxy.cfg; HAProxy writes /run/haproxy.pid
