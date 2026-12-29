@@ -1,17 +1,21 @@
 ---
 title: Komodo 2.3.4 → 2.4 upgrade (keys, encryption, passkey removal)
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/process, komodo]
 ---
 
 # Komodo 2.3.4 → 2.4 upgrade
 
-> **Do not merge or hand-deploy Renovate PR #711 (komodo-core 2.4.0) before
-> step 5.** A 2.4 Core cannot log in to a periphery that has only `passkeys`.
-> An early 2.4 start turns **all 7 servers red at once**, and going back needs
-> the DB restore in step 5.
-> Suggested (owner): convert #711 to a draft in GitHub until step 5, so it
-> cannot be merged by accident.
+> **Progress (2026-12-29).** Steps 1–6 and 7.1 are done: Core 2.4.0, all 7
+> peripheries on 2.4.0 with `core_public_keys = "file:/etc/komodo/keys/core.pub"`
+> and no `passkeys` line. The step 6 follow-up PR and step 7.2 are the PR
+> `chore/komodo-2.4-followup`; 7.2 needs the step 5 hand deploy after merge
+> (`komodo` is `deploy = false`). Still open, owner steps: 7.3 (archive
+> `komodo-passkey`, only after the 7.2 deploy shows the count `0`), 7.4, and
+> 7.5 a few days later (rollback copies and the hold containers).
+>
+> The rest of this page is the procedure as planned on 2026-12-28. Its
+> "Fact" table describes the state before step 1.
 
 Komodo 2.4 removes **passkey** auth between Core and Periphery, adds a
 post-quantum key to every key file, and **encrypts secrets on the database with
@@ -45,7 +49,9 @@ Losing Komodo control (a server shows red) never stops running containers, and
 SSH to every host keeps working. Each lockout below is fixed over SSH.
 
 Current Core public key (public, safe to compare against):
-`MCowBQYDK2VuAyEAJbYLCywY6awc9Rcq3kguzuN6TY2nmDXICPvelDp/O2E=`
+`MCowBQYDK2VuAyEAJbYLCywY6awc9Rcq3kguzuN6TY2nmDXICPvelDp/O2E=`. Since the 2.4
+start, Core logs it followed by `.wsSmvUYDK8NAWWmnoHrxggnSD7HM/c4uB0DVu5MXVRM=`,
+the fingerprint of its post-quantum key.
 
 **Hosts.** Every periphery runs the systemd unit `periphery`, with the binary
 `/usr/local/bin/periphery`, the config `/etc/komodo/periphery.config.toml` and
@@ -62,7 +68,8 @@ the keys in `/etc/komodo/keys/`:
 | kdk-dkr-03 | `10.1.30.22` |
 
 All were installed with the upstream `setup-periphery.py`. The repo pins the
-periphery version only in the cloud-init of kdk-dkr-04 and kdk-log-01.
+periphery version only in the cloud-init of kdk-dkr-04 and kdk-log-01 (v2.4.0
+since the step 6 follow-up).
 
 **Timing rule.** Do every Core recreate **and every periphery restart** (steps
 1, 2, 5, 6 and 7) more than 2 minutes away from a :00/:15/:30/:45 `gitops-sync`
@@ -577,12 +584,17 @@ ssh kdkadmin@<ip> 'curl -fsSL -o /tmp/setup-periphery.py https://raw.githubuserc
 Then, in the UI, accept the Server's key. The dialog drops the post-quantum key
 that Core keeps for it.
 
-After the last host, open a follow-up PR:
+After the last host, open a follow-up PR (done: `chore/komodo-2.4-followup`,
+with step 7.2):
 
 - Bump both cloud-init installs (`kdk-dkr-04-user-data.yaml`,
   `kdk-log-01-vendor-data.yaml`) to `v2.4.0` at the pinned commit, with
   `--core-public-keys=<Core key>` in place of the passkeys hand step
   (`docs/hosts/kdk-dkr-04.md` "Provisioning").
+  With one key and v2.4.0, the installer writes it to `keys/core.pub`, the
+  2.4 default pin, and does **not** set `core_public_keys` (it comments out an
+  existing line). A rebuilt host therefore prints `core_public_keys: None` in
+  the step 2 journal check, which there is expected.
 - Set the "pin both" line in `docs/services/komodo.md` to 2.4.
 
 ## Step 7 — remove passkeys (last)
@@ -590,15 +602,25 @@ After the last host, open a follow-up PR:
 All 7 peripheries are on 2.4, and step 2's `core_public_keys` is in place. On
 2.4, `passkeys` is ignored.
 
+Status 2026-12-29: 1 done; 2 is the PR `chore/komodo-2.4-followup`, deploy
+pending; 3–5 open.
+
 1. On each host, in VS Code, delete the `passkeys` line. Run the parse check
    from step 2, restart (timing rule), and run the step 2 journal checks. Check
    that the server is green.
 2. In a PR, drop `KOMODO_PASSKEY` from `stacks/komodo/compose.yaml` and
    `.env.tpl`. In `docs/services/komodo.md`, remove `komodo-passkey` from the
    secrets, and add `komodo-encryption-key` and `komodo-core-key`. Hand deploy
-   as in step 5. Then check that
+   as in step 5 (fetch and reset the clone, check the `komodo-core:` tag reads
+   `2.4.0`, `sudo docker compose up -d --no-deps core`). Then check that
    `sudo docker exec komodo-core-1 env | grep -c '^KOMODO_PASSKEY='` returns `0`.
-3. Archive the item: `env -u OP_SERVICE_ACCOUNT_TOKEN op item delete komodo-passkey --vault kdk-cluster --archive`.
+   The rendered `.env` on the host keeps the old line until the next
+   `pre_deploy` render; compose no longer reads it, so that is harmless.
+   Upstream check: the v2.4.0 source (commit `92fd75dedf35`) has no
+   `KOMODO_PASSKEY` and no Core `passkey` setting, and the release notes say
+   `passkey` / `passkeys` "are now ignored".
+3. Only after the step 7.2 check prints `0` (until the host clone has the new
+   `.env.tpl`, its `op inject` still reads the item), archive it: `env -u OP_SERVICE_ACCOUNT_TOKEN op item delete komodo-passkey --vault kdk-cluster --archive`.
 4. Old DB backups still hold plaintext copies of the secrets Komodo stores, such
    as git and registry tokens and secret Variables. Rotate them if that matters
    ([rotate a secret](rotate-a-secret.md)).
