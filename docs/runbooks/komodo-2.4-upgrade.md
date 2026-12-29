@@ -217,8 +217,12 @@ ssh kdkadmin@<ip> 'I=$(systemctl show -p InvocationID --value periphery); sudo j
 Also, the server is green in the UI.
 
 If the first command shows `None`, or the second is not `0`, the config was
-skipped and periphery is accepting **any** Core. Fix the file, or roll back, at
-once.
+skipped. On 2.3.4 periphery then accepts **any** Core: fix the file, or roll
+back, at once. On 2.4 a config it cannot parse stops periphery instead, and
+`None` means the line is missing: periphery then uses the 2.4 default pin
+`keys/core.pub`, which trusts the first caller whenever that file is missing.
+Every host in this lab, the cloud-init rebuilds included, sets the line, so
+`None` there is still a fault: put the line back.
 
 **Lockout points:**
 
@@ -375,7 +379,10 @@ removed FerretDB's anonymous `/state` volume. All of these held:
   characters or less, or pkcs8 encoded`
 
 The restore log of a clean run ends with `Finished restoring database` and has
-no `fail` or `error`. The real dump has not been rehearsed yet.
+no `fail` or `error`. The real dump was rehearsed on 2026-12-29 on kdk-dkr-04,
+against the pre-2.4 dump from 3b: both restores were clean with matching counts
+(173 s and 190 s), 2.4.0 started and encrypted with 0 errors, and 2.3.4 came
+back with the same public key.
 
 Note the counts and the time each phase took. Then clean up only what the
 rehearsal made, and exit the root shell:
@@ -570,8 +577,10 @@ config it cannot parse, or an invalid `core_public_keys`. Read
 
 - `Core proved the public key ..., but not the post-quantum key`: remove that
   line from `/etc/komodo/keys/core.pq` and restart.
-- Server **Invalid Pubkey**: check that the key in the dialog matches the
-  periphery's startup log, then confirm it.
+- Server **Invalid Pubkey**: check that the key in the dialog (`<key>.<fingerprint>`)
+  equals, in full, the `PeripheryStartup: Public Key:` line of the current start
+  (journal filtered by `InvocationID`, as in step 2; an unfiltered `grep -m1`
+  returns the oldest start, a 2.3.4 key without the fingerprint), then confirm it.
 
 **Rollback (one host).** Swap the whole keys directory back. A copy over the
 top would leave the 2.4 `core.pq` and the post-quantum `periphery.key` in place:
@@ -588,12 +597,14 @@ After the last host, open a follow-up PR (done: #720, with step 7.2):
 
 - Bump both cloud-init installs (`kdk-dkr-04-user-data.yaml`,
   `kdk-log-01-vendor-data.yaml`) to `v2.4.0` at the pinned commit, with
-  `--core-public-keys=<Core key>` in place of the passkeys hand step
+  Core's key pinned in place of the passkeys hand step
   (`docs/hosts/kdk-dkr-04.md` "Provisioning").
-  With one key and v2.4.0, the installer writes it to `keys/core.pub`, the
-  2.4 default pin, and does **not** set `core_public_keys` (it comments out an
-  existing line). A rebuilt host therefore prints `core_public_keys: None` in
-  the step 2 journal check, which there is expected.
+  Done as `write_files` of `core_public_keys = "file:/etc/komodo/keys/core.pub"`,
+  `core.pub` and `core.pq` (byte-identical to the live hosts), with the
+  installer run **without** `--core-public-keys`. With one key and v2.4.0 that
+  flag writes `keys/core.pub` but comments out an explicit `core_public_keys`
+  line (the 2.4 default pin), so a rebuild would not fail closed like the
+  live hosts.
 - Set the "pin both" line in `docs/services/komodo.md` to 2.4.
 
 ## Step 7 — remove passkeys (last)

@@ -54,7 +54,7 @@ In the UI, Servers shows all seven hosts (`kdk-dkr-01/-02/-03/-04`, `kdk-dkr-dmz
 
 | Problem | Cause | Command to validate |
 |---|---|---|
-| Core pulled 1.19.5 with a v1 UI | `latest` tag lags; must pin | `docker inspect ghcr.io/moghtech/komodo-core:2.4.0 --format '{{.Id}}'` |
+| Core pulled 1.19.5 with a v1 UI | `latest` tag lags; must pin | `sudo docker inspect komodo-core-1 --format '{{.Config.Image}}'` (the image is pulled by tag@digest, so there is no local tag to inspect) |
 | A stack won't pick up a config change (e.g. new `pre_deploy`) | Sync not applied | Run `RunSync` before `DeployStack` in the UI |
 | Server shows offline | Periphery down on that host | `ssh kdkadmin@<host> systemctl is-active periphery` → `active` |
 | UI returns 403 after SSO login | No Authelia `access_control` rule for `komodo.kmkdp.com`, or Authelia still on old config | rule exists in `stacks/identity/authelia/configuration.yml`; `RestartStack identity services=[authelia]` |
@@ -99,14 +99,18 @@ Komodo Actions (`gitops-reconcile`, `deploy-changed`) call `http://localhost:912
 | `KOMODO_HOST` | `https://komodo.kmkdp.com` (must match the ingress host) |
 | `KOMODO_DISABLE_USER_REGISTRATION` / `KOMODO_ENABLE_NEW_USERS` | `true` / `false`: no self-signup; any new user starts disabled |
 | `/opt/kdk-lab/komodo/keys` → `/config/keys` | Core's key pair (`core.key`, `core.pub`) and `encryption.key`. Bind mount without `create_host_path`, so a missing dir fails the deploy rather than minting a new key. Never delete or recreate: peripheries pin `core.pub`, and 2.4 cannot read its DB without `encryption.key` |
-| Periphery (each host) | systemd `periphery`, `/usr/local/bin/periphery`, `/etc/komodo/periphery.config.toml` (`core_public_keys = "file:/etc/komodo/keys/core.pub"`; no `passkeys`), `/etc/komodo/keys/periphery.{key,pub}`, `core.pub` (Core's key), `core.pq` (Core's post-quantum pin, written at its first login); installed with upstream `setup-periphery.py` (pinned commit + sha256: [upgrade runbook](../runbooks/komodo-2.4-upgrade.md) "Installer pins") |
+| Periphery (each host) | systemd `periphery`, `/usr/local/bin/periphery`, `/etc/komodo/periphery.config.toml` (`core_public_keys = "file:/etc/komodo/keys/core.pub"`; no `passkeys`), `/etc/komodo/keys/periphery.{key,pub}`, `core.pub` (Core's key), `core.pq` (Core's post-quantum pin: written by periphery at Core's first 2.4 login on the upgraded hosts, seeded by cloud-init on dkr-04/log-01); installed with upstream `setup-periphery.py` (pinned commit + sha256: [upgrade runbook](../runbooks/komodo-2.4-upgrade.md) "Installer pins") |
 
 Core and periphery must track the same release line; pin both to `2.4`
 (Core `2.4.0`, periphery `v2.4.0` on all seven hosts since 2026-12-29). The
 2.3.4 → 2.4 upgrade (passkeys removed, DB encryption) is in
 [Komodo 2.4 upgrade](../runbooks/komodo-2.4-upgrade.md). The cloud-init of
 kdk-dkr-04 and kdk-log-01 pins the installer and the version too: bump them
-with the next periphery upgrade.
+with the next periphery upgrade. Upgrade with `--version` only: on a host that
+has the explicit `core_public_keys` line, running installer v2.4.0 with
+`--core-public-keys=<one key>` comments that line out (periphery then falls back
+to the 2.4 default pin, which trusts the first caller if `core.pub` is ever
+missing).
 
 ## Secret Rotation
 
@@ -115,7 +119,8 @@ with the next periphery upgrade.
 | `komodo-db` | Postgres/FerretDB auth | 🟢 self-service | yes — rotate DB + this item together, then redeploy |
 | `komodo-jwt-secret` | Session JWTs | 🟢 self-service | yes — invalidates all sessions |
 | `komodo-encryption-key` (Password item, field `password`; host file `/opt/kdk-lab/komodo/keys/encryption.key`) | Encrypts the secrets Core stores on the DB (2.4) | 🔴 never on live alone | only through Komodo's `RotateEncryptionKey`, which writes a new file: re-save it to the item in the same step ([upgrade runbook](../runbooks/komodo-2.4-upgrade.md) § Later key changes). Losing it loses the stored secrets |
-| `komodo-core-key` (Document, a copy of host file `/opt/kdk-lab/komodo/keys/core.key`) | Core↔periphery key auth (the only auth since 2.4) | 🔴 never on live alone | a new pair needs `core.pub` re-pinned on all 7 peripheries **and** the key in both cloud-init files (`--core-public-keys`); re-save to 1P in the same step |
+| `komodo-core-key` (Document, a copy of host file `/opt/kdk-lab/komodo/keys/core.key`) | Core↔periphery key auth (the only auth since 2.4) | 🔴 never on live alone | a new pair needs `core.pub` re-pinned on all 7 peripheries **and** `core.pub`/`core.pq` in both cloud-init files (`write_files`); re-save to 1P in the same step |
+| Periphery key pair (per host, `/etc/komodo/keys/periphery.{key,pub}`; no 1Password item) | Periphery's identity to Core; Core 2.4 pins each Server's key at its first login | 🟢 self-service | not rotated on purpose. A rebuild (or a deleted `periphery.key`) makes a new pair: the Server shows **Invalid Pubkey**; compare the dialog's `<key>.<fingerprint>` in full with the host's `PeripheryStartup: Public Key:` journal line ([[kdk-dkr-04]] § Provisioning), then accept it in the UI |
 | `komodo-webhook-secret` | GitHub webhook HMAC | 🟢 self-service | yes — update the GitHub webhook too |
 | `komodo-admin` | Local admin login | 🟢 self-service | yes |
 | `komodo-github-pat` | Komodo git account `BigH3ater` (clones the private `network-sre-learning`, `obsidian-study-quest` and `stock-research` repos; each must be in the fine-grained PAT's repo list) | 🟡 external party | yes — new fine-grained PAT in GitHub → 1Password + Komodo git account, PullStack, then revoke the old one (rotated 2026-10-28; target: Contents **read-only** on the named repos, with an expiry) |
@@ -124,4 +129,4 @@ Rotate in 1P (`op item edit <item> --vault kdk-cluster ...`), then redeploy the 
 
 ## User Guide
 
-Open `komodo.kmkdp.com`, sign in at Authelia (`sso.kmkdp.com`, 2FA), then log in to Komodo with `kdkadmin`. There is no sign-up; new Komodo users are created by an admin and start disabled. Stacks lists every deployment with logs and a Deploy/Redeploy button; Servers is the health dashboard for all six hosts.
+Open `komodo.kmkdp.com`, sign in at Authelia (`sso.kmkdp.com`, 2FA), then log in to Komodo with `kdkadmin`. There is no sign-up; new Komodo users are created by an admin and start disabled. Stacks lists every deployment with logs and a Deploy/Redeploy button; Servers is the health dashboard for all seven hosts.
