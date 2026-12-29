@@ -168,8 +168,8 @@ class FakeBookBridgeWeb:
     Behaves like v7.19.0 by default: /suggestions (any tab) carries the token and
     GET /add-book is a 302 to /suggestions?tab=search (from v7.13.0); the cookie is
     `bookbridge_session` and a POST /login that carries a session cookie this server
-    signed, even an expired or revoked one, is a 403 CSRF refusal (v7.17.0 onwards:
-    the cookie still names a user, so the login POST is CSRF-checked).
+    signed, even one it no longer accepts, is a 403 CSRF refusal (v7.14.0/v7.17.0
+    onwards: the cookie still names a user, so the login POST is CSRF-checked).
     legacy_add_book=True is the 7.12.0 shape the fallback covers (/add-book answers
     200 with the token) with /suggestions forced to carry no token."""
     books: list = field(default_factory=list)       # {"abs_id", "kosync_doc_id"}

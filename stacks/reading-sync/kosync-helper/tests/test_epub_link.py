@@ -434,9 +434,10 @@ def test_concurrent_attempts_sign_in_once(web):
 
 
 def test_a_fresh_login_sends_no_old_session_cookie(link_client, web):
-    """BookBridge v7.17.0+ refuses (403 CSRF) a login POST that carries a session cookie
-    it signed. httpx's own jar used to resend the old session with the fresh login
-    (rehearsal 2026-12-29, v7.13.0 -> v7.19.0): only the hand-kept jar may be sent."""
+    """BookBridge v7.14.0+ refuses (403 CSRF) a login POST that carries a session cookie
+    it signed but no longer accepts. httpx's own jar used to resend the old session with
+    the fresh login (rehearsal 2026-12-29, v7.13.0 -> v7.19.0): only the hand-kept jar
+    may be sent."""
     w = link_client.app.state.helper.linker.web
     link_client.portal.call(w.login)
     assert len(w._client.cookies.jar) == 0

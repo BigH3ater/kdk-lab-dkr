@@ -69,8 +69,9 @@ flowchart LR
   ebook-only links. It finds a new EPUB hash in `/books`, but in 7.12.0 it never links it on its
   own while ABS is configured: its discovery searches every ABS item (it ignores
   `ABS_LIBRARY_ID`), finds the EPUB's own ABS ebook item, and saves a suggestion instead.
-  v7.19.0 still does not link it on its own (2026-12-29 rehearsal: "no qualifying forward
-  reading from this device"). The helper's auto-link fills that gap. Auto-mapping to an audiobook is off
+  v7.19.0 still does not link it on its own: in the 2026-12-29 rehearsal its discovery found
+  the file in `/books` after forward reading and created no book. The helper's auto-link
+  fills that gap. Auto-mapping to an audiobook is off
   (`KOSYNC_AUTO_MAP_ON_AGREEMENT=false`).
 
 ## Verify
@@ -202,9 +203,10 @@ every hash for 15 minutes, so the helper never reaches BookBridge's 5-failures-a
 limit. If the search page carries no token the helper tries the old `GET /add-book` page once
 (the page it used up to 7.12.0; from v7.13.0 that route is a 302 to the search tab and carries
 none), then gives up with `csrf_missing` and never posts. Every login is sent with no cookie at
-all: from v7.17.0 BookBridge answers a login that carries an old signed session cookie (expired
-or revoked) with 403 CSRF, so a helper before 0.2.1, whose HTTP client kept and resent that
-cookie, stopped linking until it was restarted. The helper never writes BookBridge's database and never touches an audiobook.
+all. From v7.14.0/v7.17.0 BookBridge can turn down a session whose cookie is still validly signed
+(signed out, password changed, server-side session revoked or idle 31 days), and it answers a
+login that carries such a cookie with 403 CSRF. A helper before 0.2.1, whose HTTP client kept and
+resent the old cookie, stopped linking until it was restarted. The helper never writes BookBridge's database and never touches an audiobook.
 
 Why `kdkadmin`: BookBridge links books per account, and the KOSync login `jmack` (the global
 `KOSYNC_USER`) belongs to the primary admin. A link made by any other account is invisible to the
@@ -261,7 +263,7 @@ looking for an audiobook partner. It has nothing to do with tablet sync: ignore 
 | Login fails right after a wrong password | BookBridge refuses a login for a minute after five failures per tablet address | wait a minute, then log in with the 1Password value |
 | An EPUB never syncs | the copy came from Calibre (different hash); or the auto-link did not run (`epub_autolink: false` in `/health`) or was refused | re-download from the OPDS catalogue; `sudo docker logs kosync-helper` for `epub_mapping_*` / `bookbridge_login_failed`; link it by hand (EPUB auto-link, fallback). Resolving the BookBridge suggestion does not create the link |
 | `bookbridge_login_failed` in the helper log | kdkadmin's BookBridge password and `kosync-helper-bookbridge-login` differ | set them equal (EPUB auto-link, setup steps 2 and 3), redeploy |
-| `bookbridge_login_failed` with `status: 403` | a helper before 0.2.1 resent an old session cookie with the login (BookBridge v7.17.0+ refuses it as CSRF) | run helper 0.2.1 or later; a helper restart clears the cookie |
+| `bookbridge_login_failed` with `status: 403` | a helper before 0.2.1 resent an old session cookie with the login (BookBridge v7.14.0+ refuses it as CSRF) | run helper 0.2.1 or later; a helper restart clears the cookie |
 | EPUB lands about 30 s behind | BookBridge waits `KOSYNC_PUT_DEBOUNCE_SECONDS` (30 s) after the last page turn, then syncs to ABS | expected; if it is minutes, check the UI value (Settings → KOReader: wait after the last page turn) is 30, not the default 300 |
 | A PDF does nothing in ABS | the PDF is a supplementary file (the item's primary ebook is an EPUB), or it was added less than an hour ago, or the ABS key expired | read the same format on both sides; wait for the hourly refresh or restart the helper; `sudo docker logs kosync-helper` for `pdf_map_refresh_failed` / `pdf_put_failed` |
 | Helper unhealthy (`/health` 503) | the hourly map refresh has failed for too long (ABS down, key expired or revoked) | `sudo docker logs --tail 50 kosync-helper`; renew the key (Secret Rotation) |

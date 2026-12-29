@@ -91,10 +91,11 @@ class BookBridgeWeb:
             follow_redirects=False,
             transport=transport,
             # httpx's own jar off (it accepts no cookie): only the hand-kept jar is sent.
-            # Left on, it resent the old session with every fresh login, and from
-            # v7.17.0 BookBridge refuses a login POST that carries a session cookie it
-            # signed, even an expired or revoked one (403 CSRF): the cookie still names
-            # a user, so the POST is CSRF-checked. Auto-link then stopped for good.
+            # Left on, it resent the old session with every fresh login. From v7.14.0
+            # (password marker) and v7.17.0 (server-side sessions) BookBridge turns down
+            # a session whose cookie is still validly signed (signed out, password
+            # changed, revoked, idle 31 days); that cookie still names a user, so its
+            # login POST is CSRF-checked and refused (403). Auto-link then stopped.
             cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])),
         )
 
