@@ -158,7 +158,8 @@ groups:
           description: "A request on the websecure (LAN) entrypoint of the DMZ Traefik still carried Cf-Connecting-Ip after the middleware chain, so strip-cf is not applied there. Check the dmz-proxy websecure middlewares flag; ClientHost names the client."
           runbook: docs/runbooks/security-alerts.md#edge
 
-      # cloudflared checks for a newer release at start and every 24h and logs
+      # cloudflared checks for a newer release every 24h after it starts (not
+      # at start) and logs
       #   WRN Your version 2026.11.2 is outdated. We recommend upgrading it to 2026.12.2
       # Until 2026-12-29 this rule fired on any such line ([1h] window), so it
       # e-mailed every day from the day a release came out (24 of the 30 days
@@ -167,10 +168,15 @@ groups:
       # patch round, so the daily notice only repeated an open PR.
       # Now it fires only when the SAME running version was already reported
       # outdated 14 days ago: the Renovate PR has been left open for two weeks
-      # (or Renovate stopped raising it). Each side is a [25h] window so the
-      # daily line is always inside it; matching on `version` means a restart
-      # or a newer release in between does not reset or double it, and a bump
-      # to a still-outdated version starts a new 14 days. Security releases are
+      # (or Renovate stopped raising it). The "now" side is [25h], so the daily
+      # line is inside it and the alert resolves within a day of the bump. The
+      # "14 days ago" side is [49h] because a restart leaves up to 48h between
+      # two lines (2026-12-11 23:00 -> 12-13 22:30); a [25h] there broke the
+      # alert in two on 2026-12-27. A restart on the SAME version still leaves
+      # the "now" side empty for up to 24h (the alert resolves and re-fires
+      # once). Matching on `version` means a newer upstream release in between
+      # does not reset it, and a bump to a still-outdated version starts a new
+      # 14 days. Security releases are
       # advisory-watch's job (catalog.json watches cloudflare/cloudflared's
       # GitHub advisories, AdvisoryPinnedImageVulnerable), not this rule's.
       - alert: CloudflaredOutdated
@@ -179,7 +185,7 @@ groups:
             | regexp `Your version (?P<version>\S+) is outdated\. We recommend upgrading it to (?P<latest>\S+)` [25h])) > 0
           and on (version)
           sum by (version) (count_over_time({host="kdk-dkr-dmz-01", container="cloudflared"} |= "is outdated"
-            | regexp `Your version (?P<version>\S+) is outdated` [25h] offset 14d)) > 0
+            | regexp `Your version (?P<version>\S+) is outdated` [49h] offset 14d)) > 0
         for: 0m
         labels:
           severity: info
