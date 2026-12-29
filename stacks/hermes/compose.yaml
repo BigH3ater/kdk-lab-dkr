@@ -133,8 +133,9 @@ services:
       # Gold, read-only to the agent (root included). Its source lives BESIDE the vault,
       # where the agent cannot reach it; only the owner's script writes it, from the host
       # side, and its changes show up here live. The vault's own wiki/ is only the mount
-      # point: vault-guard.sh (pre_deploy) makes sure it is a plain directory before every
-      # start, because the agent can write the vault. Never remove or replace it.
+      # point: vault-guard.sh (Komodo pre_deploy) makes sure it is a plain directory before
+      # every deploy, because the agent can write the vault. A plain container restart is
+      # not guarded; the healthcheck below flags a missing lock. Never remove or replace it.
       - /opt/kdk-lab/obsidian/kodiak-wiki-gold:/vault/kodiak-wiki/wiki:ro
       # Directory mounts (a single-file bind keeps the old inode after a git update or a
       # certificate renewal). Read at start: the kdk.config-sha label recreates the
