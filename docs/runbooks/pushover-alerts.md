@@ -357,7 +357,7 @@ last state per resource over 7 days (30 days for the version mismatch, the
 Loki limit), and a real recovery clears them. Two ways this goes wrong:
 
 - If the close message is lost (the receiver was down at that moment), the
-  alert stays firing for up to 7 days. Check the resource in Komodo, and if it
+  alert stays firing for up to 7 days (30 for the version mismatch). Check the resource in Komodo, and if it
   is fine there, silence the alert in Alertmanager.
 - Komodo sends the open once and never re-sends it. A state that lasts longer
   than the window (a server unreachable or a stack unhealthy for over 7 days, a
@@ -380,15 +380,17 @@ Loki limit), and a real recovery clears them. Two ways this goes wrong:
   delivery only in its own Update, not in Core's log. The `deploy-failures`
   action therefore waits for each SendAlert and fails if one was not delivered.
   That `ActionFailed` goes through the logged path and trips this alert.
-- Two delivery gaps that nothing pages:
+- Two delivery gaps. Only the first is silent:
   - The receiver (Alloy `loki.source.api`) answers 204 when it has the line,
     before Loki has accepted it. If Loki then rejects or loses it (Loki down
-    past Alloy's retries), Core counts the alert as delivered. Loki down for
-    long trips the Loki and shipping alerts instead.
+    past Alloy's retries), Core counts the alert as delivered and nothing
+    pages for that alert. Loki down for long trips the Loki and shipping
+    alerts instead.
   - After Core is recreated it has a new container address, and kdk-dkr-01's
     DOCKER-USER line follows it on the next 5-min timer run. Alerts sent in
     that gap are refused and dropped. Core logs each refused send, so
-    `KomodoAlertDeliveryFailing` fires: after a Komodo upgrade, expect it once.
+    `KomodoAlertDeliveryFailing` fires if an alert was sent in that gap
+    (after a Komodo upgrade, expect it at most once).
 - The receiver has no auth. Anything that can reach kdk-log-01:3500 (Core,
   or any host-network process on kdk-dkr-01, which DOCKER-USER does not see)
   can post a fake Komodo alert. The receiver keeps only `job="komodo-alerts"`,
@@ -472,8 +474,9 @@ sees it healthy.
 `KomodoAlertDeliveryFailing`: Core logged `Failed to send alert …` in the last
 30m. Komodo alerts are being **dropped** (no retry on a refused connection).
 Lines ending `| Retrying in …` (a 429/5xx retry) do not count. Firing once
-just after Core was recreated (a Komodo upgrade) is the 5-min DOCKER-USER lag
-and clears by itself. The rule is `kdk_inferred` until it has fired on a real
+just after Core was recreated (a Komodo upgrade) is most likely the 5-min
+DOCKER-USER lag (an alert sent before the rule followed Core's new address);
+the alert itself is lost, and the page clears after 30m. The rule is `kdk_inferred` until it has fired on a real
 failure.
 
 **On kdk-dkr-01 as kdkadmin** (`ssh kdkadmin@10.1.20.20`)
