@@ -28,7 +28,7 @@ OIDC sign-in is a separate follow-up change.
 | Host | [[kdk-dkr-dmz-01]], DMZ Traefik `websecure` entrypoint only (no `tunnel`) |
 | Stack | `stacks/silo` |
 | Image | `ghcr.io/silo-server/silo-server:0.24.0` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay; release tags since 0.24.0, see [Upgrades](#upgrades)) |
-| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published; turned off in the admin, see [Upgrades](#upgrades)) |
+| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published; on by default since 0.24.0, must be turned off in the admin, see [Upgrades](#upgrades)) |
 | Auth | Silo's own accounts; public sign-up and invite codes off (users by admin create or personal invitation). No Authelia ForwardAuth (it would break the native and Jellyfin apps) |
 | GPU | `/dev/dri` (Arc A380, shared with Jellyfin and Immich); the image adds the `silo` user to the render group (gid 991) itself |
 | Limits | `mem_limit: 4g`, `cpus: 2`, `cpu_shares: 512` (half weight), `pids_limit: 1024`, 2 scanner + 2 matcher workers (reasoning in the compose file) |
@@ -306,7 +306,7 @@ that dump fails; it skips the dump if nightly backups are turned off (they are o
 Migrations run before the listener starts, so the container shows `health: starting`
 until they finish (`start_period` 20m).
 
-**Before merging** (owner, one minute of downtime): a cold copy of the local state.
+**Before merging** (owner, required, about a minute of downtime): a cold copy of the local state. A Pushover page for the stop is possible if the relay is not back within docker-event-watch's grace window.
 
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo \
@@ -324,7 +324,10 @@ ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -maxdep
 **Direct connections.** 0.24.0 changed the default of `direct_connections.enabled`
 to on (port mapping was already on), for servers with no saved choice. This stack
 is LAN-only and does not publish `8094/udp`, so turn both switches off in the
-admin (Direct connections) until the "Go public" decision. Check they are saved:
+admin (Direct connections) until the "Go public" decision: port mapping before the
+merge if the old version shows the switch (off is not its default, so it saves a
+row), Direct connections right after the deploy (it runs, with STUN probes, until
+then). Check they are saved:
 
 ```bash
 ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgresql -d silo -Atc \"select key, value from server_settings where key in ('direct_connections.enabled','direct_connections.port_mapping')\""
@@ -344,8 +347,10 @@ the old tag on the migrated data.
    complains about it, restore `/mnt/appdata/silo/artwork` from the hourly
    `tankz3/appdata` snapshot taken before the merge.
 
-Without a cold copy, restore the `<time>-before-upgrade` dump (or the last nightly)
-with `silo backup restore` on the old version (upstream `docs/architecture/backups.md`).
+Without a cold copy, the only path is restoring the `<time>-before-upgrade` dump (or the
+last nightly) with `silo backup restore` on the old version (upstream
+`docs/architecture/backups.md`). That path has never been rehearsed here, so the cold
+copy is required.
 Delete the `config.pre-<version>` copy once the new version has run for a week.
 
 ## Rollback
