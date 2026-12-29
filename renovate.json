@@ -387,6 +387,15 @@
       "allowedVersions": "!/^(?:\\d|1\\d|2[02-9]|[3-9]\\d|\\d{3,})(?:\\D|$)|^21\\.0\\.13\\.1_2(?:\\D|$)/"
     },
     {
+      "description": "Hermes image (stacks/hermes/image/Dockerfile): the FROM bump does not move the baked plugin pin DIRECTSDK_REF, and a Claude Code bump can change the request body that the gateway filter checks (stacks/hermes/filter). The note lands in every Renovate PR for this file.",
+      "matchFileNames": [
+        "stacks/hermes/image/Dockerfile"
+      ],
+      "prBodyNotes": [
+        "**Hermes image, by hand before merging** (docs/services/hermes.md):\n- A `nousresearch/hermes-agent` bump: set `DIRECTSDK_REF` in this Dockerfile to the `claude-subscription-directsdk` commit that the new release's plugin catalog pins, in this same PR. The build fails if the installer resolves another commit, and the running plugin only changes when `DIRECTSDK_REF` does.\n- Any bump (Hermes or Claude Code): after the deploy, run the docs' \"say pong\" check and look for `refused` lines in `sudo docker logs hermes-filter`. A new request field or tool type that the filter does not know is refused, and the fix is a filter change, not a revert of the filter."
+      ]
+    },
+    {
       "description": "Doc Image rows carry no digest (the compose pin has it): never add one. A row that already has a digest (wizarr base) keeps getting it refreshed.",
       "matchManagers": [
         "custom.regex"

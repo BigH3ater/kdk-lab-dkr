@@ -5,12 +5,30 @@
 # - TLS with the stack's own CA (/opt/kdk-lab/hermes/tls, made by gateway/make-tls.sh in
 #   the pre_deploy): the Claude plugin accepts only an https upstream for a non-loopback
 #   host, and the OIDC issuer must be https://sso.kmkdp.com.
-# - Allows only the paths listed here; everything else gets 403.
-# - Logs method, path and status, never headers.
+# - Each site passes only the exact request targets listed in it (raw request-URI,
+#   case-sensitive, so `//v1/messages`, `/V1/messages` or `/v1/%6dessages` do not
+#   match). Every other target, host or port gets 403.
+# - Claude Messages calls go through the filter container (stacks/hermes/filter) before
+#   the token is added: hermes -> :8443 here -> unix filter.sock -> filter (body check)
+#   -> unix upstream.sock -> the token site here -> api.anthropic.com. The token site
+#   listens only on that socket, in a volume that hermes does not mount.
+# - Logs: the access logs drop request headers, TLS details and response headers. Error
+#   lines (an upstream failure, for example) go to the default logger, which has the same
+#   filter. Caddy also writes Authorization and Cookie as REDACTED wherever a header
+#   would be logged. The real token is set on the upstream request only, which Caddy
+#   does not log at the INFO level used here.
 {
 	admin off
 	auto_https off
 	persist_config off
+	log default {
+		output stderr
+		format filter {
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+		}
+	}
 }
 
 (nolog_headers) {
@@ -35,12 +53,35 @@
 }
 
 # Claude (owner's plan, via the Claude Code CLI that the Hermes plugin drives). Hermes sends
-# a placeholder token; the real one replaces it here. Claude Code calls
-# POST /v1/messages?beta=true; the query string is kept.
+# a placeholder token. Claude Code 2.1.358 calls POST /v1/messages?beta=true. The filter
+# repeats these checks and then checks the body.
 https://gateway:8443 {
 	tls /tls/gw.pem /tls/gw.key
 	import nolog_headers
-	@claude path /v1/messages /v1/messages/count_tokens
+	@claude {
+		method POST
+		expression `{http.request.uri} in ["/v1/messages", "/v1/messages?beta=true", "/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"]`
+	}
+	handle @claude {
+		reverse_proxy unix//run/kdk-filter/filter.sock {
+			# Stream server-sent events without buffering.
+			flush_interval -1
+		}
+	}
+	handle {
+		respond "blocked by gateway" 403
+	}
+}
+
+# The token site: only the filter reaches it (a unix socket in the filter-sock volume,
+# which the hermes container does not mount). The placeholder is replaced here.
+http://localhost {
+	bind unix//run/kdk-filter/upstream.sock|0600
+	import nolog_headers
+	@claude {
+		method POST
+		expression `{http.request.uri} in ["/v1/messages", "/v1/messages?beta=true", "/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"]`
+	}
 	handle @claude {
 		reverse_proxy https://api.anthropic.com {
 			header_up Host api.anthropic.com
@@ -66,11 +107,11 @@ https://sso.kmkdp.com:443 {
 	import nolog_headers
 	@oidc_get {
 		method GET
-		path /.well-known/openid-configuration /jwks.json
+		expression `{http.request.uri} in ["/.well-known/openid-configuration", "/jwks.json"]`
 	}
 	@oidc_post {
 		method POST
-		path /api/oidc/token /api/oidc/revocation
+		expression `{http.request.uri} in ["/api/oidc/token", "/api/oidc/revocation"]`
 	}
 	handle @oidc_get {
 		import sso_upstream
@@ -81,6 +122,14 @@ https://sso.kmkdp.com:443 {
 	handle {
 		respond "blocked by gateway" 403
 	}
+}
+
+# Any other host name on either port (an IP, another alias, a Host that does not match
+# the SNI): 403, never Caddy's empty 200.
+https://:443, https://:8443 {
+	tls /tls/gw.pem /tls/gw.key
+	import nolog_headers
+	respond "blocked by gateway" 403
 }
 
 # Healthcheck only: loopback, so nothing on the networks can reach it.

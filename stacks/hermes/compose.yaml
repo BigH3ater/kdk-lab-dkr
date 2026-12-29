@@ -15,17 +15,30 @@
 #                     the claude-subscription-directsdk plugin (local build kdk/hermes).
 #                     Holds NO credential: Claude Code has a placeholder token and calls
 #                     the gateway. Only on agent-net and web-net (both internal, no host
-#                     gateway): no internet, no lab hosts, no host services.
+#                     gateway): no direct route to the internet, the lab or the host. Its
+#                     only peers are the gateway (agent-net) and the web proxy (web-net).
 #   gateway           Credential gateway (Caddy). The only holder of the Claude token.
-#                     https://gateway:8443 forwards /v1/messages(+count_tokens) to
-#                     api.anthropic.com with the real token; https://sso.kmkdp.com (network
-#                     alias) relays Authelia's OIDC discovery, JWKS, token and revocation
-#                     calls. 403 for everything else. agent-net + egress. NEVER on `proxy`.
-#   hermes-web-proxy  Token-free Caddy: web-net + `proxy`. Only forwards to hermes:9120
-#                     and carries the Traefik labels.
+#                     https://gateway:8443 passes the exact /v1/messages(+count_tokens)
+#                     targets to the filter; the filter's checked requests come back on a
+#                     unix socket to the token site, which adds the real token and calls
+#                     api.anthropic.com. https://sso.kmkdp.com (network alias) relays
+#                     Authelia's OIDC discovery, JWKS, token and revocation calls. 403 for
+#                     every other target, host and port. agent-net + egress. NEVER on `proxy`.
+#   filter            Token-free body check (Python stdlib, filter/filter.py), no network
+#                     at all: unix sockets in the filter-sock volume, shared with the
+#                     gateway only. Refuses (403) a Messages body that would make Anthropic
+#                     reach out for the agent: the MCP connector (mcp_servers), any
+#                     Anthropic-run tool (web search, web fetch, code execution, ...), an
+#                     image or PDF by URL, or any unknown field.
+#   hermes-web-proxy  Token-free Caddy: web-net + `proxy`. Only forwards to hermes:9120,
+#                     strips Authelia's session cookie, and carries the Traefik labels.
+#
+# What the agent can still reach, indirectly: Anthropic's Messages API with the owner's
+# token (model calls only, as checked by the filter; what the agent writes in a prompt
+# still reaches Anthropic), and Authelia's four OIDC endpoints.
 #
 # Secrets: .env is rendered from .env.tpl by the Komodo pre_deploy (op inject,
-# kdk-cluster vault), then the pre_deploy appends the config and TLS SHAs. The token
+# kdk-cluster vault), then the pre_deploy appends the config, filter and TLS SHAs. The token
 # reaches only the gateway, by ${VAR} interpolation (no env_file).
 #
 # TLS for the internal hop: gateway/make-tls.sh (pre_deploy) keeps a CA certificate and a
@@ -102,8 +115,9 @@ services:
       CLAUDE_CODE_OAUTH_TOKEN: "placeholder-the-gateway-injects-the-real-token"
       DISABLE_AUTOUPDATER: "1"
       # Python's TLS roots = the stack CA only (httpx and urllib honour SSL_CERT_FILE).
-      # Hermes reaches nothing on the internet anyway; this makes the OIDC calls to
-      # https://sso.kmkdp.com (the gateway's alias) verify against the gateway certificate.
+      # Hermes has no direct route out (its only TLS peer is the gateway); this makes the
+      # OIDC calls to https://sso.kmkdp.com (the gateway's alias) verify against the
+      # gateway certificate.
       SSL_CERT_FILE: /etc/kdk-hermes-ca/ca.pem
       # Web app sign-in: Authelia, public PKCE client (no secret). Callback
       # https://hermes.kmkdp.com/auth/callback (webapp.public_url in config/managed.yaml).
@@ -147,20 +161,54 @@ services:
     volumes:
       - ./gateway:/etc/caddy:ro
       - /opt/kdk-lab/hermes/tls/gateway:/tls:ro
+      # The filter's two sockets: filter.sock (the filter listens) and upstream.sock
+      # (the token site listens). Never mounted in hermes.
+      - filter-sock:/run/kdk-filter
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
-    # No published port, no `proxy`, no web-net. egress is the only way out
-    # (api.anthropic.com:443 and the DMZ Traefik 192.168.191.20:443 for sso.kmkdp.com).
+    depends_on:
+      filter: { condition: service_healthy }
+    # No published port, no `proxy`, no web-net. Its sites only ever connect to
+    # api.anthropic.com:443 and the DMZ Traefik 192.168.191.20:443 (sso.kmkdp.com).
     networks:
       agent-net:
         aliases: [sso.kmkdp.com]
       egress: {}
     labels:
       kdk.config-sha: "${HERMES_GATEWAY_SHA:-unset}-${HERMES_TLS_SHA:-unset}"
+
+  filter:
+    <<: *hardened
+    image: python:3.12.16-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
+    container_name: hermes-filter
+    command: ["python", "-I", "/app/filter.py"]
+    # No network at all: it talks to the gateway over the two unix sockets only, so a
+    # bug in it cannot reach anything, and it never sees the token.
+    network_mode: none
+    dns_search: []
+    environment:
+      FILTER_LISTEN: /run/kdk-filter/filter.sock
+      FILTER_UPSTREAM: /run/kdk-filter/upstream.sock
+      # Largest request body passed on (bytes; 32 MiB, see filter.py). mem_limit below is
+      # sized for a parsed body of that size.
+      FILTER_MAX_BODY: "33554432"
+    volumes:
+      - ./filter:/app:ro
+      - filter-sock:/run/kdk-filter
+    mem_limit: 512m
+    cpus: 1
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/run/kdk-filter/filter.sock')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      kdk.config-sha: "${HERMES_FILTER_SHA:-unset}"
 
   hermes-web-proxy:
     <<: *hardened
@@ -215,9 +263,19 @@ networks:
     ipam:
       config:
         - subnet: 10.208.201.0/24
-  # The gateway's way out. DOCKER-USER on kdk-dkr-01 drops RFC1918 destinations except
-  # its allow lines, so this reaches the internet (api.anthropic.com) and, by the existing
-  # allow_dst 192.168.191.20 tcp 443, the DMZ Traefik (sso.kmkdp.com), but not the lab.
+  # The gateway's way out, and only the gateway is on it. An ordinary dkr-01 bridge: it
+  # reaches what every such bridge reaches (the internet, the DOCKER-USER allow lines to
+  # a few lab and DMZ ports including 192.168.191.20:443, the tailnet, and the host's own
+  # ports). The gateway's sites only connect to their two fixed upstreams.
   egress: {}
   proxy:
     external: true
+
+volumes:
+  # The filter's unix sockets (gateway <-> filter), in memory, owned by uid 1000.
+  filter-sock:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,mode=0700,uid=1000,gid=1000"
+

@@ -1,0 +1,38 @@
+# hermes-filter (docs/services/hermes.md, "Messages filter"): pytest for the gateway's
+# Messages-body filter in stacks/hermes/filter (stdlib only): the body, target and header
+# checks, and the server end to end on unix sockets in front of a counting fake upstream
+# (refusals never reach it, SSE streams unbuffered). Python 3.12 = the filter's image.
+name: hermes-filter
+
+on:
+  pull_request:
+    paths:
+      - "stacks/hermes/filter/**"
+      - "stacks/hermes/tests/**"
+      - ".github/workflows/hermes-filter.yml"
+  push:
+    branches: [main]
+    paths:
+      - "stacks/hermes/filter/**"
+      - "stacks/hermes/tests/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: python -m pip install pytest==8.4.2
+      - name: Tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m pytest -q -p no:cacheprovider stacks/hermes/tests

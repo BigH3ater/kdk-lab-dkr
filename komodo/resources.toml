@@ -702,10 +702,10 @@ webhook_enabled = true
 # own sign-in (Authelia OIDC client `hermes`, owner only). install -d creates the uid-1000
 # data dir (/opt/data) and the wiki vault dir, parent included. make-tls.sh keeps the
 # internal CA + gateway certificate under /opt/kdk-lab/hermes/tls (no-op while valid).
-# op inject renders .env (kdk-cluster hermes-claude-oauth -> gateway only), THEN the four
-# SHA echoes append, so a config/, gateway/, web-proxy/ or certificate change recreates
-# only the containers that read it (each reads its config at start).
-pre_deploy.command = "sh -c 'install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/hermes /opt/kdk-lab/hermes/data /opt/kdk-lab/obsidian/kodiak-wiki && sh gateway/make-tls.sh /opt/kdk-lab/hermes/tls && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env && echo HERMES_CONFIG_SHA=$(cat config/* | sha256sum | cut -c1-12) >> .env && echo HERMES_GATEWAY_SHA=$(sha256sum gateway/Caddyfile | cut -c1-12) >> .env && echo HERMES_WEB_PROXY_SHA=$(sha256sum web-proxy/Caddyfile | cut -c1-12) >> .env && echo HERMES_TLS_SHA=$(cat /opt/kdk-lab/hermes/tls/ca/ca.pem /opt/kdk-lab/hermes/tls/gateway/gw.pem | sha256sum | cut -c1-12) >> .env'"
+# op inject renders .env (kdk-cluster hermes-claude-oauth -> gateway only), THEN the five
+# SHA echoes append, so a config/, gateway/, filter/, web-proxy/ or certificate change
+# recreates only the containers that read it (each reads its config at start).
+pre_deploy.command = "sh -c 'install -d -o 1000 -g 1000 -m 750 /opt/kdk-lab/hermes /opt/kdk-lab/hermes/data /opt/kdk-lab/obsidian/kodiak-wiki && sh gateway/make-tls.sh /opt/kdk-lab/hermes/tls && . /etc/komodo/op.env && op inject -f -i .env.tpl -o .env && echo HERMES_CONFIG_SHA=$(cat config/* | sha256sum | cut -c1-12) >> .env && echo HERMES_GATEWAY_SHA=$(sha256sum gateway/Caddyfile | cut -c1-12) >> .env && echo HERMES_FILTER_SHA=$(sha256sum filter/filter.py | cut -c1-12) >> .env && echo HERMES_WEB_PROXY_SHA=$(sha256sum web-proxy/Caddyfile | cut -c1-12) >> .env && echo HERMES_TLS_SHA=$(cat /opt/kdk-lab/hermes/tls/ca/ca.pem /opt/kdk-lab/hermes/tls/gateway/gw.pem | sha256sum | cut -c1-12) >> .env'"
 
 # ---- procedures ----
 [[procedure]]

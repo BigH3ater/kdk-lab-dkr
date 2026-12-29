@@ -19,7 +19,7 @@ dashboard:
   trusted_proxies: ["10.208.201.10"]
 
 security:
-  # No internet in this container: never try on-demand or catalog default-plugin installs.
+  # No direct route out of this container: never try on-demand or catalog default-plugin installs.
   allow_lazy_installs: false
 
 plugins:
