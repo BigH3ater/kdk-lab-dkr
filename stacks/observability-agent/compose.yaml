@@ -49,7 +49,7 @@ services:
     labels:
       # /var/run (ro) also exposes docker.sock and containerd.sock to cAdvisor,
       # which reads container metadata from them (not via the socket proxy).
-      kdk.baseline.exception: "devices: /dev/kmsg for OOM events"
+      kdk.baseline.exception: "devices: /dev/kmsg for OOM events; docker-sock: /var/run ro, container metadata"
     logging: &log
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
@@ -153,8 +153,21 @@ services:
       POST: "0"
       # The internal network has no IPv6; bind 0.0.0.0:2375 instead of [::].
       DISABLE_IPV6: "1"
+      # HAProxy opens this path on every connect; see the volume note below.
+      SOCKET_PATH: /host-run/docker.sock
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Bind the DIRECTORY, not the socket file. Every host has live-restore, so
+      # a Docker CE upgrade restarts dockerd but not this container; dockerd
+      # then recreates /run/docker.sock with a new inode. A file bind keeps the
+      # old, deleted inode and every request 503s until the container restarts
+      # (dkr-02, dkr-03, mon-01 after the 2026-12-28 apt upgrade: Alloy shipped
+      # no container logs and docker-event-watch went blind). A directory bind
+      # resolves docker.sock afresh on each connect. Not mounted over /run in
+      # the container: that is the tmpfs HAProxy writes its pid to. Trade-off:
+      # the proxy can see the rest of the host's /run read-only; it already
+      # holds docker.sock (root-equivalent), and the endpoint filter above is
+      # what its consumers get.
+      - /run:/host-run:ro
     networks: [sockproxy]
     read_only: true
     tmpfs: [/tmp, /run]   # the entrypoint renders /tmp/haproxy.cfg; HAProxy writes /run/haproxy.pid

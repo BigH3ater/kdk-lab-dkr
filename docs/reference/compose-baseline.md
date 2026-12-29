@@ -53,7 +53,7 @@ x-hardened: &hardened
 | `privileged` | not `privileged: true` | full host access; use `devices` + `cap_add` instead | `privileged` |
 | `host-net` | not `network_mode: host` | host networking bypasses compose network isolation and DOCKER-USER | `host-net` |
 | `devices` | no `devices:` and no `deploy.resources.reservations.devices` | direct hardware access | `devices` |
-| `docker-sock` | no bind of `/var/run/docker.sock` | socket access gives root on the host | `docker-sock` |
+| `docker-sock` | no bind of `/var/run/docker.sock`, or of `/run` / `/var/run`, the directory that holds it | socket access gives root on the host | `docker-sock` |
 | `rw-mount` (warning) | binds from `/etc`, `/opt/kdk-lab/*/secrets*`, `*.env` or `*secret*` are mounted `:ro` | a compromised app cannot change secrets or host config | `rw-mount` |
 
 ### Reviewed but not machine-checked
@@ -66,7 +66,10 @@ x-hardened: &hardened
 - DB and cache tiers sit on an `internal: true` network. The app is the only service on both networks.
 - Published ports bind to the host's VLAN IP or `127.0.0.1`. Anything only Traefik needs uses `expose:`.
 - Docker socket access goes through the per-host read-only socket proxy. That proxy is the
-  only `docker.sock` mount and carries the `docker-sock` exception.
+  only `docker.sock` mount and carries the `docker-sock` exception. Hosts run Docker with
+  `live-restore`, so bind the socket's directory (`/run:/host-run:ro` plus `SOCKET_PATH`),
+  not the socket file: a file bind keeps the old inode after a dockerd restart and the
+  proxy 503s until the container restarts (observability-agent, 2026-12-28).
 - Secrets come only from `.env`, which the Komodo `pre_deploy` renders from `.env.tpl` (`op inject`).
   `/etc/kdk/pushover.env` is mounted as a single file, `:ro`.
 
@@ -99,7 +102,7 @@ Planned exceptions:
 | `host-net` | home-assistant, scrypted-homebridge, NUT, tailscale subnet router + DNS, node-exporter, net-exporters, observability-agent, and one-shots that need the host network (they move to bridge where they can) |
 | `privileged` | none once the sweep is done: HA → `cap_add: [NET_ADMIN, NET_RAW]`, cAdvisor → `SYS_PTRACE` + devices |
 | `devices` | `/dev/dri` (jellyfin, tdarr; `/dev/dri/renderD128` only for immich-server), `/dev/ttyUSB*` (zigbee2mqtt), the UPS USB device (NUT), `/dev/net/tun` (tailscale) |
-| `docker-sock` | the per-host socket proxy only; the `docker:29-cli` sidecars until they move to the proxy |
+| `docker-sock` | the per-host socket proxy only; cAdvisor (`/var/run` ro for container metadata); the `docker:29-cli` sidecars until they move to the proxy |
 
 ## Choosing `cap_add`
 

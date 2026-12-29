@@ -153,7 +153,10 @@ def evaluate(svc, built=()):
         "privileged": svc.get("privileged") is not True,
         "host-net": svc.get("network_mode") != "host",
         "devices": not svc.get("devices") and not reserved,
-        "docker-sock": not any(s.endswith("docker.sock") for s, _ in mounts),
+        # The socket itself, or /run (/var/run), the directory that holds it.
+        "docker-sock": not any(s.endswith("docker.sock")
+                               or s.rstrip("/") in ("/run", "/var/run")
+                               for s, _ in mounts),
     }
     missing = [i for i in REQUIRED + GATED if not ok[i] and i not in waived]
     if bad:
