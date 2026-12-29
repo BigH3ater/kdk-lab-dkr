@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: no
 secrets: [kdk-ups-01-nut-upsd]
-updated: 2026-12-06
+updated: 2026-12-29
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -54,6 +54,35 @@ ssh kdkadmin@10.1.1.100 'systemctl is-active nut-monitor'               # Proxmo
 `ups.status`: `OL` on line power, `OB` on battery, `OB LB` when low (shutdown
 imminent), `CHRG` while charging.
 
+## Alerts
+
+Three Loki rules in `stacks/loki/rules/hosts.yml` page on power events. They
+read the upsmon lines from `nut-upsd-1` (kdk-dkr-03) and from kdk-hyp-01's
+`nut-monitor` syslog. What to do when one fires:
+[UPS power runbook](../runbooks/pushover-alerts.md#ups-power).
+
+| Alert | Severity | Fires on |
+|---|---|---|
+| `UpsOnBattery` | warning | `UPS … on battery`, from either source, for 15m |
+| `UpsLowBattery` | critical | `UPS … battery is low` within 1h of an on-battery line, or a power-fail shutdown line |
+| `NutClientCommsLost` | warning | `UPS … is unavailable` (upsmon `NOCOMMWARNTIME`, 300 s default) with no `Communications … established` since; held 2m |
+
+- **Low battery on line power is normal here.** `override.battery.runtime.low=360`
+  sets `LB` whenever the runtime estimate drops under 6 min. On line power that
+  happens at load peaks: 19 `battery is low` lines from 2026-11-30 to 12-13,
+  with `battery.runtime` 713 s at 45 % load on 2026-12-29. So `LB` alone does
+  not page. It does mean that a power cut at such a peak gives hyp-01 almost no
+  runtime before it shuts down.
+- **Link blips do not page.** In the 30 days to 2026-12-29, hyp-01 lost upsd
+  on 12-02 (2m07s), 12-10 (1m57s), 12-16 (3m32s) and 12-17 (1m46s), from
+  kdk-dkr-03 restarts and network blips, and never logged `is unavailable`. At
+  every start upsmon logs `is unavailable` once before its first connect (the
+  hyp-01 reboot on 2026-12-28); the rule drops that because `established`
+  follows within seconds.
+- **Not covered:** kdk-nas-01 (TrueNAS) does not ship logs to Loki, so its
+  client link is not watched. Nothing here reads UPS metrics: a NUT exporter
+  would add runtime, load and charge trends (follow-up).
+
 ## Troubleshooting
 
 - **Driver won't connect** — confirm the host can reach the card:
@@ -68,7 +97,8 @@ imminent), `CHRG` while charging.
 - **Switch reboot → short blip, no action needed.** When kdk-asw-01 (the
   card's switch) or kdk-csw-01 (the Pi's uplink) reboots, the card is
   unreachable for ~2 min: upsd reports `Data stale`, upsmon on the clients
-  logs "UPS unavailable", and everything reconnects by itself once the switch
+  logs "Communications with UPS … lost" (and `… is unavailable` only after
+  5 min, see [Alerts](#alerts)), and everything reconnects by itself once the switch
   is back (validated live 2026-10-18 during the firmware downgrade: blind for
   1 min 58 s, self-recovered). The compose health check tolerates
   `STALE_GRACE` (180 s) of stale data before it restarts upsmon, and

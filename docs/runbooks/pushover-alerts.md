@@ -195,6 +195,23 @@ idrac-exporter (Redfish), independent of any fan controller.
 | `FanUnhealthy` | A chassis fan reports a non-OK health status |
 | `FansPinnedHigh` | Peak fan speed above 10000 RPM for 20m. Expected while the fan controller is in monitoring-only mode; otherwise sustained load or stopped fan control |
 
+## UPS power
+
+`stacks/loki/rules/hosts.yml` (`scope: hosts`), Loki ruler. The rules read the
+upsmon notify lines that the `nut` container on kdk-dkr-03 (`service_name="upsd"`)
+and kdk-hyp-01's `nut-monitor` (syslog) both write. upsmon logs each change only
+once, so each alert holds for its window and then resolves. A resolved alert
+does not mean the power is back. Check first, read-only:
+`ssh kdkadmin@10.1.30.22 'sudo docker exec nut-upsd-1 upsc eaton-5px@localhost' | grep -E 'ups.status|battery.(charge|runtime):'`.
+See [NUT](../services/nut.md) for the setup and the attended-only rules.
+**Never restart or recreate the nut container to clear one of these alerts.**
+
+| Alert | First checks |
+|---|---|
+| `UpsOnBattery` | Mains power is lost at the UPS. It pages on the first on-battery line and resolves 15m later. `ups.status` `OB` = still on battery (about 12 min of runtime at ~45 % load); `OL` = power is back. A 5 s blip (2026-12-10 03:11Z) pages once. If it stays `OB`, hyp-01 and the NAS shut down by themselves at low battery |
+| `UpsLowBattery` (critical) | Low battery within 1h of an on-battery line, or upsmon logged a power-fail shutdown (`Executing automatic power-fail shutdown`, `Auto logout and shutdown proceeding`, `forced shutdown in progress`). kdk-hyp-01 (with kdk-dkr-01, kdk-log-01, kdk-dee-01) and kdk-nas-01 are powering off. kdk-log-01 runs this ruler, so the page can be lost in that race; `UpsOnBattery` is the dependable one. When power is back and `ups.status` is `OL`, start hyp-01 from iDRAC. A shutdown line while `OL` is the 2026-10-26 failure (comms lost during a battery self-test), see [NUT](../services/nut.md#incident-2026-10-26-upsd-restart-shut-proxmox-down-ups-was-fine). Low battery **on line power** does not page: the runtime estimate dips under the 360 s override at load peaks (19 lines from 11-30 to 12-13) |
+| `NutClientCommsLost` | upsmon on that host logged `UPS … is unavailable` (more than 5 min without an answer from upsd) and has not reconnected, held 2m. That client gets no shutdown signal while this fires. The ~2 min blips (a kdk-dkr-03 or switch reboot) never reach it. Check that kdk-dkr-03 is up and `nut-upsd-1` is running; run `upsc eaton-5px@10.1.30.22 ups.status` from the client and `journalctl -u nut-monitor -n 30` on it. Stale data from upsd (it lost the card at 10.1.3.63) also shows here: see [NUT troubleshooting](../services/nut.md#troubleshooting) |
+
 ## Alerting pipeline
 
 `stacks/monitoring/prometheus/rules/alerting-pipeline.yml` (`scope:
