@@ -5,7 +5,7 @@ stack: wizarr
 tier: dmz
 status: live
 storage: yes
-secrets: [wizarr-ldap, lldap-admin, jellyfin]
+secrets: [wizarr-ldap, lldap-admin, jellyfin-api-wizarr, jellyfin-api-wizarr-sync]
 updated: 2026-12-28
 tags: [homelab/stack, tier/dmz, status/live]
 ---
@@ -96,6 +96,7 @@ stack's server — moving the stack moved the record).
 | Invitee sees "This username is already taken. Choose another username." | the name already exists in lldap (any branch under the user base, any letter case); Wizarr refused it and changed nothing | expected: they pick another name. A refusal inside `create_user()` (race with the pre-check) logs the DN: `ssh kdkadmin@192.168.191.20 'sudo docker logs wizarr 2>&1 \| grep "Not creating LDAP user"'` |
 | Komodo deploy fails at the build step | a base-image bump changed upstream's LDAP client (the Dockerfile's `sha256sum -c` of `client.py` against the reviewed fixture), or `apk upgrade` could not reach `dl-cdn.alpinelinux.org` | the old container keeps running; see [Local image](#local-image) |
 | Invitees get "Too many attempts. Wait N seconds" (429) | Wizarr's own rate limits (on since v2026.12.0) count every visitor as Traefik's IP while `TRUST_PROXY_HEADERS` is unset: 20/min per route on `/join`, `/invitation/process`, `/j/<code>/password`, 50/min on `/j/<code>`, 10/min on `/reset/<code>`, shared by everyone | wait for the window; `ssh kdkadmin@192.168.191.20 'sudo docker logs wizarr 2>&1 \| grep -c TRUST_PROXY_HEADERS'` shows the shared-IP warning; see the PR #712 owner decision |
+| Log: `WARNING ❌ Failed to fetch manifest from https://update.wizarr.dev ... NameResolutionError` (at start and every 24 h) | expected: both Wizarr networks are `internal`, so the container has no egress and Docker's DNS does not resolve outside names (posture W7). The update check (`app/tasks/update_check.py`) is always scheduled, its URL is hardcoded and no env var turns it off; the only loss is the in-app "update available" notice (Renovate covers updates) | `ssh kdkadmin@192.168.191.20 'sudo docker network inspect wizarr-ingress identity_ldap --format "{{.Name}} internal={{.Internal}}"'`; do not add egress for it |
 | 530/502 from the tunnel | CF public hostname missing/origin-server-name wrong | add `wizarr.kmkdp.com` → `https://traefik:8443` (the `tunnel` entrypoint; only the `wizarr-public` router listens there, admin paths 404 off-LAN), TLS origin server name = `wizarr.kmkdp.com` |
 
 ## Dependencies
@@ -309,7 +310,7 @@ errored (creds `/etc/kdk/pushover.env`); exits 1 on errors.
 
 > [!warning] Which users the sync touches
 > Only users that came through a Wizarr **invitation** (`user` JOIN `invitation_user`) with
-> `is_ldap_user=1`, minus `EXCLUDE_USERS` (`admin,wizarr,jellyfin-bind`). Wizarr's own
+> `is_ldap_user=1`, minus `EXCLUDE_USERS` (`admin,wizarr,jellyfin-bind,authelia-bind`). Wizarr's own
 > "Sync all LDAP users" button imports *every* directory account into its `user` table with
 > the LDAP flag set and no invitation link; the first run (2026-10-27) selected those and
 > refused them at the Jellyfin step. The join is what keeps service accounts out.
@@ -325,7 +326,8 @@ and the wizard's **External URL** is `https://jellyfin.kmkdp.com` for what invit
 |---|---|---|---|
 | `wizarr-ldap` (kdk-cluster) | Wizarr's lldap service account (invite creates) | 🟢 self-service | rotate in lldap + Wizarr Settings → LDAP |
 | `lldap-admin` (kdk-cluster) | `wizarr-sync` GraphQL (add to jellyfin-users) | 🔴 identity core | rotate carefully; shared with Authelia/lldap |
-| `jellyfin` → `api-key` (kdk-cluster) | `wizarr-sync` sets the Jellyfin LDAP provider + invitee policy | 🟢 self-service | regenerate in Jellyfin → Dashboard → API Keys, update 1P |
+| `jellyfin-api-wizarr` → `api-key` (kdk-cluster) | Wizarr's own media-server key (invite creates the Jellyfin account, library scan); stored in Wizarr's sqlite `media_server` table, not in a host file | 🟢 self-service | mint a new key in Jellyfin → Dashboard → API Keys, update 1P in the same step, set it in Wizarr → Settings → Servers (or the DB with the container stopped), check Settings → Servers connects, then revoke the old key |
+| `jellyfin-api-wizarr-sync` → `api-key` (kdk-cluster) | `wizarr-sync` sets the Jellyfin LDAP provider + invitee policy (App=`wizarr-sync`) | 🟢 self-service | mint a new key in Jellyfin → Dashboard → API Keys (app name `wizarr-sync-<date>`) and update the 1P item in the same step; the next 15-min run re-renders `.env` from `.env.tpl` (`pre_deploy` `op inject`); after it, `ssh kdkadmin@192.168.191.20 'sudo docker inspect wizarr-sync --format "{{.State.ExitCode}}"'` must print `0`; then revoke the old key |
 
 ## User Guide
 

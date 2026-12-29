@@ -1,6 +1,6 @@
 ---
 title: Exercise videos — Jellyfin day libraries, playlists, wger links
-updated: 2026-11-15
+updated: 2026-12-28
 ---
 
 # Exercise videos in Jellyfin
@@ -128,7 +128,9 @@ ssh kdkadmin@192.168.191.20 'sudo docker exec jellyfin ls -ld /data/media/exerci
 ## 2. Jellyfin API key → 1Password
 
 The tool needs a **dedicated key**, following the per-consumer pattern (see
-`wizarr-sync`). Do not reuse `kdk-cluster/jellyfin`.
+`wizarr-sync`). Do not reuse another consumer's key: `jellyfin-api-wizarr` (Wizarr's
+own), `jellyfin-api-wizarr-sync` or `jellyfin-api-ro` (Homepage). The old shared item
+`kdk-cluster/jellyfin` was split into these on 2026-10-30 and no longer exists.
 
 1. In **Jellyfin → Dashboard → API Keys → +**, set App name `exercise-videos`, then copy
    the key.
