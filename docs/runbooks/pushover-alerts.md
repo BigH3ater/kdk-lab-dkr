@@ -164,12 +164,42 @@ targets and/or blackbox probes are unreachable at once (`count(up==0) +
 count(probe_success==0) >= 10`, `for: 2m`) — a correlated reachability loss, not
 one service. It **inhibits** the per-target reachability alerts
 (`InstanceDown` / `EndpointDown` / `SmartHomeEndpointDown` / `CadvisorDown` /
-`NetExporterDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
-was ~18 targets down → 15+ pages without this).
+`NetExporterDown` / `SmartHomeProbeExporterDown` / `IdracExporterDown`, the
+Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, and the
+[probe-job](#probe-jobs) `DnsResolverDown` / `PingTargetDown` /
+`DeeEncoderDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
+was ~18 targets down → 15+ pages without this). `DnsServiceDown` is not
+inhibited: kdk-mon-01 resolves through the AdGuard VIP, so a DNS outage fires
+the blackout too, and the DNS page is the cause.
 
 | Alert | First checks |
 |---|---|
-| `MonitoringBlackout` (critical) | Don't assume each service failed. Open Alertmanager to see which targets are down; they are usually one host/subnet or the monitor's own uplink. Check the kdk-mon-01 uplink/DNS and the path to the affected hosts first, then the stacks |
+| `MonitoringBlackout` (critical) | Don't assume each service failed. Open Alertmanager to see which targets are down; they are usually one host/subnet or the monitor's own uplink. With `DnsServiceDown` firing as well, fix DNS first. Otherwise check the kdk-mon-01 uplink/DNS and the path to the affected hosts first, then the stacks |
+
+## Probe jobs
+
+`stacks/monitoring/prometheus/rules/service.yml`, `probes` group (`scope:
+probes`). The `blackbox-dns`, `blackbox-icmp` and `blackbox-dee` jobs in
+`prometheus.yml` had no rule of their own until 2026-12-29 (alert audit M5);
+they only counted towards `MonitoringBlackout`. The guards keep one fault to
+one page: a resolver or ping target whose host is a `node-external` host is
+`InstanceDown`'s page, and a kdk-mon-01 uplink loss (probes and node scrapes
+down together) is `MonitoringBlackout`'s.
+
+| Alert | First checks |
+|---|---|
+| `DnsServiceDown` (critical) | The VIP `10.1.1.53` (what clients use), or all three AdGuard replicas, failed the `scrypted.kmkdp.com` lookup for 3m while at least one resolver host answers its node scrape. `dig @10.1.1.53 scrypted.kmkdp.com` and the same against `.120`/`.121`/`.122`; then keepalived on the replica holding the VIP. Inhibits `DnsResolverDown` |
+| `DnsResolverDown` | One replica (`10.1.1.120`–`.122`) failed the lookup for 5m while its host is up; the VIP still serves. Check that host's AdGuard container, and adguardhome-sync if it answers with the wrong address (the probe needs a `10.1.30.x` A record) |
+| `PingTargetDown` | No ICMP reply for 5m from a target with no node_exporter: the gateway `10.1.1.1`, the UniFi console `10.1.3.1` (both kdk-gw-01) or a BMC (`10.1.3.86` hyp-01, `10.1.3.25` nas-01). A BMC's `IdracExporterDown` is inhibited for the same `instance`. A dead gateway is not this alert: it cuts every off-VLAN target and fires `MonitoringBlackout` |
+| `DeeEncoderDown` | A DEE wrapper `/healthz` (`kdk-dee-01` `10.1.1.130`, `kdk-dee-02` `10.1.1.131`, Windows VMs on kdk-hyp-01) failed for 10m. Tdarr lossless-audio jobs on that slot fail. Check the VM in Proxmox and its `dee-wrapper` scheduled task ([kdk-dee-01](../hosts/kdk-dee-01.md)). tdarr-verify (hourly) pages the same fault straight to Pushover |
+
+Backtest, 2026-11-29 to 12-29 (30 s steps, live Prometheus): every failure of
+these jobs fell in three events, and none of the four rules would have paged
+for any of them. 12-12 22:28 was the DMZ VM (3 min; `InstanceDown`'s);
+12-17 00:17 was a ~2 min network blip with 61 targets down (shorter than every
+`for:`); 12-28 18:26–18:35 was kdk-hyp-01 down ~9 min with its VMs, dns-01
+and both DEE slots included (`MonitoringBlackout` fired; dns-01's host was
+down; DEE stayed under 10m).
 
 ## Smart-home availability
 

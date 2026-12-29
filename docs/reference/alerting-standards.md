@@ -131,10 +131,16 @@ Live examples (`alertmanager.yml`):
 - `MonitoringBlackout` (service.yml `availability` group; fires when
   `count(up==0) + count(probe_success==0) >= 10`) inhibits `InstanceDown`,
   `EndpointDown`, `SmartHomeEndpointDown`, `CadvisorDown`, `NetExporterDown`,
-  `SmartHomeProbeExporterDown`, `IdracExporterDown` and the Komodo-side
-  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, so a correlated reachability loss pages **once** instead of 15+ times (the
+  `SmartHomeProbeExporterDown`, `IdracExporterDown`, the Komodo-side
+  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable` and the probe-job
+  `DnsResolverDown` / `PingTargetDown` / `DeeEncoderDown`, so a correlated reachability loss pages **once** instead of 15+ times (the
   2026-10-27 02:10–02:50 blackout, ~18 targets down across 4 hosts/subnets). The
-  per-target detail stays visible in the Alertmanager UI.
+  per-target detail stays visible in the Alertmanager UI. `DnsServiceDown` is
+  left out on purpose: kdk-mon-01 resolves through the AdGuard VIP, so a DNS
+  outage fires the blackout too and must still page as the cause.
+- `DnsServiceDown` inhibits `DnsResolverDown` (household DNS down explains each
+  replica failing), and `PingTargetDown` inhibits `IdracExporterDown` with
+  `equal: [instance]` (a BMC that does not answer ping cannot be scraped).
 
 Future work: a finer, **per-host** cascade — a host's `InstanceDown` inhibiting
 only that host's `EndpointDown` / `CadvisorDown` / `ContainerOOMKilled` — so a

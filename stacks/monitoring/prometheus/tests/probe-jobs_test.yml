@@ -1,0 +1,194 @@
+# promtool unit tests for the `probes` group in service.yml (DnsResolverDown,
+# DnsServiceDown, PingTargetDown, DeeEncoderDown), added for alert audit M5
+# (2026-12-29). Run from the repo root:
+#   docker run --rm -v "$PWD/stacks/monitoring/prometheus:/p:ro" --entrypoint promtool \
+#     prom/prometheus:v3.16.0 test rules /p/tests/*_test.yml
+rule_files:
+  - ../rules/service.yml
+
+evaluation_interval: 1m
+
+tests:
+  # One replica stops answering while its host is up: DnsResolverDown after 5m.
+  # dns-01 fails too, but its host is down (InstanceDown's page): no alert.
+  # The VIP and dns-03 are fine, so DnsServiceDown stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.53"}'
+        values: '1x20'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.120"}'
+        values: '1x1 0x18'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.121"}'
+        values: '1x1 0x18'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.122"}'
+        values: '1x20'
+      - series: 'up{job="node-external",instance="10.1.1.120:9100"}'
+        values: '1x1 0x18'
+      - series: 'up{job="node-external",instance="10.1.1.121:9100"}'
+        values: '1x20'
+      - series: 'up{job="node-external",instance="10.1.1.122:9100"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: DnsResolverDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: DnsResolverDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: probes
+              job: blackbox-dns
+              instance: "10.1.1.121"
+            exp_annotations:
+              summary: "dns: resolver not answering (10.1.1.121)"
+              runbook: "docs/runbooks/pushover-alerts.md#probe-jobs"
+              description: "AdGuard on 10.1.1.121 has not answered scrypted.kmkdp.com with a 10.1.30.x A record for 5m while the host itself is up. The VIP still serves from the other replicas. Check the AdGuard container on that host and adguardhome-sync (a replica with lost rewrites answers, but with the wrong address)."
+      - eval_time: 15m
+        alertname: DnsServiceDown
+        exp_alerts: []
+
+  # The VIP fails while the resolver hosts are up: household DNS is down.
+  # Fires after 3m, one alert (job label only). 2m in (the 12-17 blip length)
+  # it is still pending.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.53"}'
+        values: '1x1 0x10'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.120"}'
+        values: '1x12'
+      - series: 'up{job="node-external",instance="10.1.1.120:9100"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DnsServiceDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DnsServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: external-monitor
+              scope: probes
+              job: blackbox-dns
+            exp_annotations:
+              summary: "dns: household DNS down (VIP 10.1.1.53 or every resolver)"
+              runbook: "docs/runbooks/pushover-alerts.md#probe-jobs"
+              description: "The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the scrypted.kmkdp.com lookup for 3m while at least one resolver host is up. Clients cannot resolve names. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then the same against .120/.121/.122, and check keepalived on the VIP holder. A MonitoringBlackout at the same time is expected: mon-01 resolves through the VIP, so every probe by name fails too."
+
+  # Every resolver fails but the VIP still answers (a stale probe target, say):
+  # the all-replicas branch alone also fires DnsServiceDown.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.53"}'
+        values: '1x10'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.120"}'
+        values: '0x10'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.121"}'
+        values: '0x10'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.122"}'
+        values: '0x10'
+      - series: 'up{job="node-external",instance="10.1.1.122:9100"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DnsServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: external-monitor
+              scope: probes
+              job: blackbox-dns
+            exp_annotations:
+              summary: "dns: household DNS down (VIP 10.1.1.53 or every resolver)"
+              runbook: "docs/runbooks/pushover-alerts.md#probe-jobs"
+              description: "The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the scrypted.kmkdp.com lookup for 3m while at least one resolver host is up. Clients cannot resolve names. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then the same against .120/.121/.122, and check keepalived on the VIP holder. A MonitoringBlackout at the same time is expected: mon-01 resolves through the VIP, so every probe by name fails too."
+
+  # mon-01 uplink loss: every probe AND every node scrape fails. None of the
+  # DNS rules fire (MonitoringBlackout is the one page); PingTargetDown and
+  # DeeEncoderDown do fire here and are inhibited by the blackout in
+  # alertmanager.yml.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.53"}'
+        values: '0x15'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.120"}'
+        values: '0x15'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.121"}'
+        values: '0x15'
+      - series: 'probe_success{job="blackbox-dns",instance="10.1.1.122"}'
+        values: '0x15'
+      - series: 'up{job="node-external",instance="10.1.1.120:9100"}'
+        values: '0x15'
+      - series: 'up{job="node-external",instance="10.1.1.121:9100"}'
+        values: '0x15'
+      - series: 'up{job="node-external",instance="10.1.1.122:9100"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DnsServiceDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: DnsResolverDown
+        exp_alerts: []
+
+  # ICMP: the gateway stops answering -> PingTargetDown after 5m. kdk-hyp-01
+  # (also a node-external host) and the VIP fail too but are left out: they
+  # are InstanceDown's / DnsServiceDown's.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-icmp",instance="10.1.1.1"}'
+        values: '1 0x10'
+      - series: 'probe_success{job="blackbox-icmp",instance="10.1.1.100"}'
+        values: '1 0x10'
+      - series: 'probe_success{job="blackbox-icmp",instance="10.1.1.53"}'
+        values: '1 0x10'
+      - series: 'probe_success{job="blackbox-icmp",instance="10.1.3.86"}'
+        values: '1x11'
+      - series: 'up{job="node-external",instance="10.1.1.100:9100"}'
+        values: '1 0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PingTargetDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PingTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: probes
+              job: blackbox-icmp
+              instance: "10.1.1.1"
+            exp_annotations:
+              summary: "ping: no ICMP reply (10.1.1.1)"
+              runbook: "docs/runbooks/pushover-alerts.md#probe-jobs"
+              description: "10.1.1.1 (gateway, UniFi console or a BMC) has not answered ping from kdk-mon-01 for 5m. A BMC also stops thermal alerting (IdracExporterDown is inhibited for the same instance). Check the device's link and the gateway's firewall/zone rules."
+
+  # DEE: a 9-minute outage (the 12-28 hyp-01 shape) does not page; a slot that
+  # stays down past 10m does.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-dee",instance="http://10.1.1.130:8484/healthz",tier="media"}'
+        values: '1 0x9 1x10'
+      - series: 'probe_success{job="blackbox-dee",instance="http://10.1.1.131:8484/healthz",tier="media"}'
+        values: '1 0x19'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DeeEncoderDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: DeeEncoderDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: probes
+              job: blackbox-dee
+              tier: media
+              instance: "http://10.1.1.131:8484/healthz"
+            exp_annotations:
+              summary: "dee: encoder health check failing (http://10.1.1.131:8484/healthz)"
+              runbook: "docs/runbooks/pushover-alerts.md#probe-jobs"
+              description: "The DEE wrapper /healthz on http://10.1.1.131:8484/healthz has failed for 10m (it stays 200 mid-encode, so this is not a busy slot). Tdarr lossless-audio jobs routed to this slot will fail. Check the VM on kdk-hyp-01 and its dee-wrapper scheduled task (docs/hosts/kdk-dee-01.md)."

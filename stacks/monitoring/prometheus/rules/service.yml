@@ -40,6 +40,118 @@ groups:
             which targets. Check the kdk-mon-01 uplink/DNS and the path to the
             affected hosts/subnets before assuming each service failed.
 
+  # Probe jobs that had no rule of their own (alert audit 2026-12-29, M5):
+  # blackbox-dns, blackbox-icmp and blackbox-dee only counted towards
+  # MonitoringBlackout. Backtest over 2026-11-29..12-29 (30 s steps): every
+  # failure of these jobs fell in three events -- 12-12 22:28 (DMZ VM, 3 min),
+  # 12-17 00:17 (61 targets down for ~2 min, a network blip; the blackout stayed
+  # pending) and 12-28 18:26-18:35 (kdk-hyp-01 down ~9 min, its VMs with it; the
+  # blackout fired). The `for:` values and the guards below make none of these
+  # rules page for any of them (see docs/runbooks/pushover-alerts.md#probe-jobs).
+  # DnsResolverDown, PingTargetDown and DeeEncoderDown are in the
+  # MonitoringBlackout inhibit list; DnsServiceDown deliberately is not.
+  - name: probes
+    rules:
+      # One AdGuard replica (dns-01/02/03) fails to resolve while its host is
+      # still scrapable. The VIP is DnsServiceDown's job. `unless ... up == 0`
+      # drops a resolver whose host is down: InstanceDown (critical) already
+      # pages for the host, and a mon-01 uplink loss takes the node scrapes down
+      # with the probes, so it never pages once per resolver.
+      - alert: DnsResolverDown
+        expr: >-
+          probe_success{job="blackbox-dns", instance!="10.1.1.53"} == 0
+          unless on(instance)
+          label_replace(up{job="node-external"} == 0, "instance", "$1", "instance", "([^:]+):[0-9]+")
+        for: 5m
+        labels: {severity: warning, source: external-monitor, scope: probes}
+        annotations:
+          summary: "dns: resolver not answering ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            AdGuard on {{ $labels.instance }} has not answered scrypted.kmkdp.com
+            with a 10.1.30.x A record for 5m while the host itself is up. The
+            VIP still serves from the other replicas. Check the AdGuard container
+            on that host and adguardhome-sync (a replica with lost rewrites
+            answers, but with the wrong address).
+
+      # What clients use is the VRRP VIP 10.1.1.53 (docs/network.md), so the VIP
+      # failing, or all three replicas failing, is a household DNS outage. The
+      # `and on() ... == 1` guard needs at least one resolver HOST to still
+      # answer its node_exporter scrape (by IP, no DNS needed): a mon-01 uplink
+      # loss takes those down too, so this stays quiet and MonitoringBlackout is
+      # the one page. It is NOT inhibited by MonitoringBlackout on purpose:
+      # mon-01 resolves through the VIP, so a real DNS outage also fails every
+      # blackbox-service probe by name and fires the blackout -- this alert is
+      # then the root cause and must still page. for: 3m, not 2m: the 12-17
+      # network blip failed all four DNS probes for ~2 min.
+      - alert: DnsServiceDown
+        expr: >-
+          (
+            max by (job) (probe_success{job="blackbox-dns", instance="10.1.1.53"}) == 0
+            or
+            max by (job) (probe_success{job="blackbox-dns", instance!="10.1.1.53"}) == 0
+          )
+          and on()
+          (max(up{job="node-external", instance=~"10\\.1\\.1\\.12[0-2]:9100"}) == 1)
+        for: 3m
+        labels: {severity: critical, source: external-monitor, scope: probes}
+        annotations:
+          summary: "dns: household DNS down (VIP 10.1.1.53 or every resolver)"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the
+            scrypted.kmkdp.com lookup for 3m while at least one resolver host is
+            up. Clients cannot resolve names. Run `dig @10.1.1.53
+            scrypted.kmkdp.com`, then the same against .120/.121/.122, and check
+            keepalived on the VIP holder. A MonitoringBlackout at the same time is expected: mon-01
+            resolves through the VIP, so every probe by name fails too.
+
+      # ICMP targets with no node_exporter of their own: the gateway (10.1.1.1)
+      # and the UniFi console (10.1.3.1), both kdk-gw-01, and the two BMCs.
+      # Targets that are also node-external hosts (hyp-01, nas-01, pbs-01, the
+      # compose VMs) are left out by the `unless`: InstanceDown pages for those,
+      # so one dead host is one page. 10.1.1.53 is DnsServiceDown's.
+      # warning, not critical, for the gateway too: mon-01 (10.1.20.30) reaches
+      # 10.1.1.1 and 10.1.3.1 THROUGH kdk-gw-01 (default via 10.1.20.1), so a
+      # dead gateway cuts every off-VLAN target and the internet path to
+      # Pushover -- MonitoringBlackout is that page. When only these pings fail,
+      # the gateway is still routing, which is worth a look, not a wake-up.
+      - alert: PingTargetDown
+        expr: >-
+          probe_success{job="blackbox-icmp", instance!="10.1.1.53"} == 0
+          unless on(instance)
+          label_replace(up{job="node-external"}, "instance", "$1", "instance", "([^:]+):[0-9]+")
+        for: 5m
+        labels: {severity: warning, source: external-monitor, scope: probes}
+        annotations:
+          summary: "ping: no ICMP reply ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            {{ $labels.instance }} (gateway, UniFi console or a BMC) has not
+            answered ping from kdk-mon-01 for 5m. A BMC also stops thermal
+            alerting (IdracExporterDown is inhibited for the same instance).
+            Check the device's link and the gateway's firewall/zone rules.
+
+      # The two Dolby-encoder Windows VMs behind dee-lb (kdk-dee-01/-02 on
+      # kdk-hyp-01). A batch path: Tdarr's lossless-audio jobs fail while a slot
+      # is down and nobody waits on them live. tdarr-verify (hourly at :40)
+      # also probes both slots and pushes straight to Pushover; this rule is the
+      # faster, Alertmanager-side signal with history and silences. for: 10m
+      # rides out a VM reboot; the 12-28 hyp-01 outage (both slots down ~9 min)
+      # already paged as InstanceDown/MonitoringBlackout.
+      - alert: DeeEncoderDown
+        expr: probe_success{job="blackbox-dee"} == 0
+        for: 10m
+        labels: {severity: warning, source: external-monitor, scope: probes}
+        annotations:
+          summary: "dee: encoder health check failing ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            The DEE wrapper /healthz on {{ $labels.instance }} has failed for
+            10m (it stays 200 mid-encode, so this is not a busy slot). Tdarr
+            lossless-audio jobs routed to this slot will fail. Check the VM on
+            kdk-hyp-01 and its dee-wrapper scheduled task (docs/hosts/kdk-dee-01.md).
+
   - name: hosts
     rules:
       - alert: InstanceDown
