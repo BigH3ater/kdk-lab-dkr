@@ -33,7 +33,7 @@ A small VM that holds the lab's logs: Loki plus the Alloy syslog receiver. It ha
 | OS | Debian 13 (template 9000) |
 | Hardware | 4 vCPU / 8 GiB / 200 GiB on `local-zfs` |
 | Managed by | cloud-init at build (`cloud-init/kdk-log-01-vendor-data.yaml`); Komodo periphery thereafter |
-| Runs | **loki** (Loki 3.7.11 `:3100` + Alloy syslog `:514` tcp/udp), observability-agent, node-exporter, the hourly `cloudflare-watch` (+ weekly `cloudflare-watch-weekly`), and the weekly `advisory-watch` and `trivy-scan-log01` one-shots |
+| Runs | **loki** (Loki 3.7.11 `:3100` + Alloy syslog `:514` tcp/udp + Komodo alert receiver `:3500`, from kdk-dkr-01 only), observability-agent, node-exporter, the hourly `cloudflare-watch` (+ weekly `cloudflare-watch-weekly`), and the weekly `advisory-watch` and `trivy-scan-log01` one-shots |
 | Blast radius | No log ingestion or log search lab-wide; Loki alerts (`LokiShippingStalled`) stop. Senders buffer (Alloy WAL, rsyslog disk queue) and catch up |
 
 ## Access
@@ -61,6 +61,7 @@ ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | gre
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `KomodoAlertDeliveryFailing` fires | Core cannot reach the receiver on `:3500` (loki-syslog down, or the `tcp dport 3500 ip saddr @komodo_core_v4` nft line missing) | `sudo ss -lnt \| grep ':3500 '`; `sudo nft list chain inet kdk-input allow_new \| grep 3500`; [Komodo alert delivery](../runbooks/pushover-alerts.md#komodo-alert-delivery) |
 | A host's logs stop, `LokiShippingStalled` fires | that host's Alloy down, or its source IP is not in the nft allowlist | `docker logs alloy` on the sender; `sudo nft list set inet kdk-input log_clients_v4` here |
 | SSH times out from a new admin box | not in `admin_v4` | Proxmox console, add the address to `hosts/kdk-log-01/nftables.conf` + `/etc/nftables.conf`, `sudo systemctl reload nftables` |
 | Komodo shows the server offline | periphery stopped, or Core's key not pinned (`Invalid Pubkey` after a rebuild: a new periphery key) | `systemctl status periphery`; `sudo sed -n 2p /etc/komodo/keys/core.pub` = Core's key ([[komodo]]); after a rebuild, accept the Server's new key in the UI once it equals, in full, the running periphery's `PeripheryStartup: Public Key:` journal line (`<key>.<fingerprint>`; see Provisioning) |

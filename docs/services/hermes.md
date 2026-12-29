@@ -14,10 +14,10 @@ tags: [homelab/stack, tier/internal, status/new]
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) as a lab
 service: its web app at https://hermes.kmkdp.com, and a wiki vault for its llm-wiki and
-obsidian skills. The model is Claude on the owner's plan, through the official
-`claude-subscription-directsdk` plugin, which drives the Claude Code CLI inside the
-container. The agent container holds no credential and has no direct route to the
-internet, the lab or the host. A separate gateway container holds the Claude token and
+obsidian skills (the vault's gold layer is read-only to the agent). The model is Claude
+on the owner's plan, through the official `claude-subscription-directsdk` plugin, which
+drives the Claude Code CLI inside the container. The agent container holds no credential
+and has no direct route to the internet, the lab or the host. A separate gateway container holds the Claude token and
 relays only the Claude message calls and Authelia's OIDC back channel. A filter container
 checks each message call first, so the agent cannot use Anthropic to reach the internet
 for it (server tools, the MCP connector, images or PDFs by URL). What the agent can
@@ -40,7 +40,7 @@ then Hermes's own sign-in (Authelia, owner only). No DMZ, no Cloudflare tunnel.
 | Image | `nousresearch/hermes-agent:v1.1.2`, `caddy:2.11.9-alpine`, `python:3.12.16-alpine` |
 | Claude Code | npm `@anthropic-ai/claude-code`, pinned in `stacks/hermes/image/Dockerfile`, bumped by Renovate (npm regex manager); advisories via the `kdk/hermes` catalog entry |
 | Plugin | `claude-subscription-directsdk-experimental` 0.5.12, commit `1b6b414` of NousResearch/hermes-official-plugins, baked into the image (`DIRECTSDK_REF`), installed by repo URL so the build does not follow the live catalog; bump it by hand ([Plugin pin](#plugin-pin)) |
-| Data | `/opt/kdk-lab/hermes/data` (= `/opt/data`: config, `.env`, sessions `state.db`, memory, skills, plugins, logs) and the wiki vault `/opt/kdk-lab/obsidian/kodiak-wiki` (= `/vault/kodiak-wiki`, `WIKI_PATH` and `OBSIDIAN_VAULT_PATH`), uid 1000, mode 750 |
+| Data | `/opt/kdk-lab/hermes/data` (= `/opt/data`: config, `.env`, sessions `state.db`, memory, skills, plugins, logs) and the wiki vault `/opt/kdk-lab/obsidian/kodiak-wiki` (= `/vault/kodiak-wiki`, `WIKI_PATH` and `OBSIDIAN_VAULT_PATH`), and its gold layer `/opt/kdk-lab/obsidian/kodiak-wiki-gold` (beside the vault, mounted read-only on the vault's `wiki/` = `/vault/kodiak-wiki/wiki`; [Wiki vault](#wiki-vault)), uid 1000, mode 750 |
 | TLS | `/opt/kdk-lab/hermes/tls` (internal CA certificate + gateway certificate, made by `gateway/make-tls.sh`) |
 | Secrets | `kdk-cluster/hermes-claude-oauth` (`credential`, gateway only). The sign-in needs none |
 | Deploy | Komodo stack `hermes` (`run_build`, `auto_pull = false`, webhook + poll) |
@@ -403,6 +403,102 @@ https://github.com/NousResearch/hermes-official-plugins#claude-subscription-dire
 4. Update the version in the At a glance table. After the deploy, `boot.sh` logs
    `installed plugin ... at <new sha>` once.
 
+## Wiki vault
+
+The agent sees one vault at `/vault/kodiak-wiki` with three layers: `raw/` (bronze,
+source material), `silver/` (drafts the owner reviews) and `wiki/` (gold). Gold is built
+only from silver items the owner approved, by the owner's script, which runs outside the
+container and writes gold from the host side with rsync.
+
+| Layer | On the host | In the container |
+|---|---|---|
+| `raw/`, `silver/`, top-level files | `/opt/kdk-lab/obsidian/kodiak-wiki` | `/vault/kodiak-wiki`, read-write |
+| `wiki/` (gold) | `/opt/kdk-lab/obsidian/kodiak-wiki-gold`, beside the vault | `/vault/kodiak-wiki/wiki`, read-only |
+
+Gold lives beside the vault, in a directory the agent cannot reach, and compose mounts
+it read-only on the vault's own `wiki/` directory. That directory is only the mount
+point: from the host it looks empty. **The owner's script syncs gold into
+`/opt/kdk-lab/obsidian/kodiak-wiki-gold` and never touches the vault's `wiki/`
+directory.** It copies regular files only: it skips symlinks without following them,
+and never hard-links or moves files out of the vault, because the agent can write the
+vault and a link would let it change what gold shows.
+
+Nothing in the container can write through the read-only mount, root and its
+capabilities included. Tested locally with the stack's capability set, as root and as
+uid 1000:
+
+- Inside `wiki/`, create, append, truncate, delete, rename, mkdir, chmod, chown, touch,
+  setxattr and creating or replacing a symlink all fail with `Read-only file system`.
+  Writes through `/proc/self/root` and through a symlink in `silver/` that points into
+  `wiki/` fail the same way.
+- A hard link or a rename between `wiki/` and the rest of the vault fails with `Invalid
+  cross-device link`.
+- The mount point cannot be moved, removed, swapped or covered: `mv`, `rmdir`, renaming
+  a directory onto it and an exchange rename give `Device or resource busy`, a symlink
+  cannot replace it (`Is a directory`), and `rm -rf` stops at the first file with
+  nothing removed. `mv` or `rmdir` of `/vault/kodiak-wiki` itself fails with
+  `Read-only file system` (its parent is the read-only root filesystem).
+  `mount -o remount,rw`, `umount` and `unshare` are refused (no
+  `CAP_SYS_ADMIN`).
+- `raw/`, `silver/` and the top-level files stay writable for uid 1000.
+- Hermes's boot (the s6 cont-init steps and `config/boot.sh`) writes nothing under
+  `/vault`: owner, mode and times of every vault path were the same before and after a
+  first boot.
+
+Host-side changes in the gold directory show up in the running container at once: a new
+file, a file replaced the way rsync does it (temporary file, then rename), a new
+subdirectory, a deleted file. If the gold directory itself is replaced (renamed away and
+made again), the container keeps showing the old one, still read-only, until it
+restarts: it fails closed.
+
+**The mount point.** The agent can write the vault, and the only part of the lock inside
+the vault is its `wiki/` entry. While the lock is in place that entry is busy and cannot
+be changed from inside (above). If it is not a plain directory when the container
+starts, the container either fails to start or comes up with gold in the wrong place
+(never another host path). So `vault-guard.sh` (pre_deploy, as root, before the build)
+does, on every deploy:
+
+1. If `hermes` is running without the read-only gold mount (its mountinfo, read from the
+   host), stop it first, so nothing can change the vault between the checks and the
+   start. With the lock in place it keeps running: Komodo redeploys every stack after
+   any merge, and a stop would end running chats.
+2. Refuse the deploy (`refusing to deploy: ...`) unless the vault's `wiki/` is a plain
+   directory owned by uid 1000; create it when missing, otherwise Docker would create it
+   as root. A symlink or a file there is refused.
+3. Create the vault and the gold directory when missing (uid 1000, mode 750); refuse
+   either if it is a symlink. Anything left inside the vault's `wiki/` is hidden under
+   the mount and logged as a `note:`. Never move or copy it into gold; rebuild gold from
+   approved silver items with the owner's script.
+
+The guard reads the container's mountinfo from the host, which works because Periphery
+runs on the host (systemd, [[komodo]]). If it cannot read it, it logs `cannot read the
+mountinfo` and stops hermes too. If the guard stops hermes and then refuses, or a later
+pre_deploy or build step fails, hermes stays down until the cause is fixed and the stack
+is deployed again.
+
+**Never remove or replace the vault's `wiki/` directory on the host.** In a local test,
+removing it while the container ran detached the gold mount at once: the `ro` line left
+the container's mountinfo, gold was gone from `/vault/kodiak-wiki/wiki`, and uid 1000
+could create its own `wiki/` there. The gold directory and every other host path stayed
+out of reach. The healthcheck then marked the container unhealthy (within about 4
+minutes in the test), which the Docker-events watcher pages; the web app stays up. The
+next deploy stops such a container and runs the checks before it starts again (tested:
+the lock was back after `up`).
+
+Recovery is stop, check or fix, start. Never check and then restart: Docker's own
+restarts (`docker restart`, the restart policy) do not run the guard, and while the lock
+is gone the agent can change the mount point.
+
+```bash
+ssh kdkadmin@10.1.20.20 'sudo docker stop hermes'
+ssh kdkadmin@10.1.20.20 'sudo stat -c "%F %u" /opt/kdk-lab/obsidian/kodiak-wiki/wiki'   # directory 1000
+# Anything else (or leftover agent files in it): move it out of the vault on the host. The guard recreates a missing wiki/.
+# Then Komodo -> DeployStack hermes (the guard checks again and compose starts the container), and run the lock check under Verify.
+```
+
+A change to the `hermes` service's `volumes:` recreates the hermes container on the next
+deploy, so running chats end.
+
 ## Hand steps
 
 Before the merge (otherwise the deploy stops at `op inject`), on the laptop:
@@ -422,7 +518,9 @@ ssh kdkadmin@10.1.20.20 'for n in $(sudo docker network ls -q); do sudo docker n
 ```
 
 Nothing else: the Authelia client has no secret, the policy names the owner's user (no
-LLDAP group), and the pre_deploy creates the directories and the TLS files.
+LLDAP group), and the pre_deploy creates the directories (the vault, the gold directory
+beside it and the vault's `wiki/` mount point; see [Wiki vault](#wiki-vault)) and the TLS
+files.
 
 After the merge, the gitops sync deploys `identity` on kdk-dkr-dmz-01 (the
 `kdk.config-sha` label recreates Authelia: every SSO sign-in pauses for a few seconds)
@@ -455,6 +553,21 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' 'https://hermes.kmkdp.c
 ssh kdkadmin@10.1.20.30 "curl -s -o /dev/null -w '%{http_code}\n' https://hermes.kmkdp.com/api/status"   # 403 (VLAN 20: not in admin-sources)
 ssh kdkadmin@10.1.20.20 'sudo docker logs --since 10m hermes-gateway 2>&1 | grep -o "\"host\":\"[^\"]*\",\"uri\":\"[^\"]*\"\|\"status\":[0-9]*" | paste - - | tail'   # gateway:8443 and localhost (the token site) /v1/messages?beta=true 200; sso.kmkdp.com /api/oidc/token 200 after a sign-in
 ssh kdkadmin@10.1.20.20 'sudo docker logs --since 1h hermes-gateway 2>&1 | grep -c "\"headers\""'   # 0: no line, access or error, carries headers
+```
+
+The wiki gold lock ([Wiki vault](#wiki-vault)). The mountinfo line is the check that
+counts; a failed write and matching listings alone are not enough, because gold mounted
+in the wrong place is read-only too and lists the same files. In Komodo's deploy log, a
+redeploy with the lock in place shows `[vault-guard] hermes is running with the gold lock
+in place; leaving it running`.
+
+```bash
+# Authoritative: the read-only mount sits exactly at /vault/kodiak-wiki/wiki and its source is the gold directory (read from the host)
+ssh kdkadmin@10.1.20.20 'pid=$(sudo docker inspect -f "{{.State.Pid}}" hermes); sudo grep -F " /vault/kodiak-wiki/wiki ro," /proc/$pid/mountinfo | cut -d" " -f4-6'   # .../kodiak-wiki-gold /vault/kodiak-wiki/wiki ro,... (no line = no lock)
+ssh kdkadmin@10.1.20.20 'sudo docker inspect -f "{{.State.Health.Status}}" hermes'   # healthy (the healthcheck runs the same mountinfo check)
+# Supporting: a write as the hermes user fails (the probe file is removed again if it ever succeeds), and the container shows the gold directory
+ssh kdkadmin@10.1.20.20 'sudo docker exec -u hermes hermes sh -c "touch /vault/kodiak-wiki/wiki/.kdk-lock-test && echo WRITABLE && rm /vault/kodiak-wiki/wiki/.kdk-lock-test"'   # touch: cannot touch ...: Read-only file system
+ssh kdkadmin@10.1.20.20 'sudo ls -A /opt/kdk-lab/obsidian/kodiak-wiki-gold | sort; echo ---; sudo docker exec -u hermes hermes ls -A /vault/kodiak-wiki/wiki | sort'   # the two listings match
 ```
 
 The filter refuses what would make Anthropic reach out, before the token is added
@@ -492,10 +605,12 @@ ssh kdkadmin@10.1.20.20 'for n in hermes_agent-net hermes_web-net; do sudo docke
 ssh kdkadmin@10.1.20.20 'sudo docker inspect hermes-filter --format "{{.HostConfig.NetworkMode}}"; sudo docker exec hermes ls /run/kdk-filter'   # none; then "No such file or directory" (hermes cannot see the sockets)
 # The relay passes only the OIDC paths
 ssh kdkadmin@10.1.20.20 'sudo docker exec -u hermes hermes curl -s --cacert /etc/kdk-hermes-ca/ca.pem -o /dev/null -w "%{http_code}\n" https://sso.kmkdp.com/'   # 403
-# From another container on proxy (searxng): nothing of the gateway or of hermes answers
-# (expect "timed out" or "unreachable", never an HTTP status or "refused")
-ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes-gateway --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do for p in 8443 443; do echo "gateway $ip:$p: $(sudo docker exec searxng wget -q -T 5 -O /dev/null --no-check-certificate https://$ip:$p/ 2>&1 | tail -1)"; done; done'
-ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do echo "hermes $ip:9120: $(sudo docker exec searxng wget -q -T 5 -O /dev/null http://$ip:9120/ 2>&1 | tail -1)"; done'
+# From another container on proxy (searxng): nothing of the gateway or of hermes answers.
+# A TCP connect with a 5 s timeout per address and port (searxng has python3). Expect
+# "TimeoutError: timed out" (or "No route to host" / "Network is unreachable") on every
+# line, never CONNECTED or "Connection refused"
+ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes-gateway --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do for p in 8443 443; do echo "gateway $ip:$p: $(sudo docker exec searxng python3 -c "import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5); print(sys.argv[3])" $ip $p CONNECTED 2>&1 | tail -1)"; done; done'
+ssh kdkadmin@10.1.20.20 'for ip in $(sudo docker inspect hermes --format "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"); do echo "hermes $ip:9120: $(sudo docker exec searxng python3 -c "import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5); print(sys.argv[3])" $ip 9120 CONNECTED 2>&1 | tail -1)"; done'
 ```
 
 ## Rotate a secret
@@ -537,11 +652,14 @@ Traefik there).
 
 ## Backup
 
-Not part of this stack yet. `/opt/kdk-lab/hermes/` and `/opt/kdk-lab/obsidian/kodiak-wiki`
-are not excluded by the `backup-dkr-01` rsync, so they reach tankz3 and the Proton archive
-nightly (`logs/`, `cache/` and `stacks/` dirs are dropped). `state.db` is live SQLite in
-WAL mode, copied raw, so a copy can be torn. The gateway key under `tls/` rides along;
-it is internal only and is remade if lost.
+Not part of this stack yet. `/opt/kdk-lab/hermes/`, `/opt/kdk-lab/obsidian/kodiak-wiki`
+and the gold directory `/opt/kdk-lab/obsidian/kodiak-wiki-gold` are not excluded by the
+`backup-dkr-01` rsync (it copies all of `/opt/kdk-lab`; checked against its exclude
+list), so they reach tankz3 and the Proton archive nightly (`logs/`, `cache/` and
+`stacks/` dirs are dropped). The host copy reads the directories themselves, so gold is
+backed up from `kodiak-wiki-gold`; the vault's `wiki/` is only the mount point.
+`state.db` is live SQLite in WAL mode, copied raw, so a copy can be torn. The gateway key
+under `tls/` rides along; it is internal only and is remade if lost.
 
 ## Not done yet
 
@@ -561,7 +679,8 @@ it is internal only and is remade if lost.
    Authelia recreates once). dns-reconcile drops the `hermes.kmkdp.com` rewrite on its
    next run. Merge the revert right after the DestroyStack: until then the 15-minute
    gitops sync can deploy the stack again.
-3. Optional: delete `/opt/kdk-lab/hermes` (data, TLS) and `/opt/kdk-lab/obsidian/kodiak-wiki`
-   (`ssh kdkadmin@10.1.20.20 'sudo rm -rf /opt/kdk-lab/hermes'`, the wiki only once it is
-   copied somewhere), the `kdk-cluster/hermes-claude-oauth` item, and the image
-   (`sudo docker image rm kdk/hermes:latest`).
+3. Optional: delete `/opt/kdk-lab/hermes` (data, TLS:
+   `ssh kdkadmin@10.1.20.20 'sudo rm -rf /opt/kdk-lab/hermes'`),
+   `/opt/kdk-lab/obsidian/kodiak-wiki` and `/opt/kdk-lab/obsidian/kodiak-wiki-gold` (only
+   once they are copied somewhere), the `kdk-cluster/hermes-claude-oauth` item, and the
+   image (`sudo docker image rm kdk/hermes:latest`).

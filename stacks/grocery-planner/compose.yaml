@@ -25,7 +25,17 @@
 # fails). The OWNER seeds Tandoor once, after reviewing the recipe candidates,
 # with:  docker compose -f stacks/grocery-planner/compose.yaml run --rm \
 #           grocery grocery.seed --apply
-name: grocery-planner
+#
+# Project name = the Komodo stack name (2026-12-29). Komodo runs every stage
+# with `-p grocery-weekly` / `-p grocery-weekly-poll`; a hand `docker compose`
+# in a stack clone uses this `name:` instead. It used to be `grocery-planner`,
+# so a hand `docker compose up` in the weekly clone on 2026-11-11 left an exited
+# "grocery-planner" container under a project Komodo's destroy-before-deploy
+# `down` never touches, and every Tuesday run until 2026-12-29 failed on the
+# name conflict. GROCERY_SUFFIX comes from each clone's own .env, so the weekly
+# clone resolves to grocery-weekly and the poll clone to grocery-weekly-poll.
+# Re-run a missed week with the Komodo grocery-weekly procedure, never `up`.
+name: grocery-weekly${GROCERY_SUFFIX:-}
 
 x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]

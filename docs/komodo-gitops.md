@@ -418,9 +418,12 @@ config view in issues/PRs). Tracked in [[backlog]].
 - Source: `linked_repo` → Repo `kdk-lab-dkr` (`BigH3ater/kdk-lab-dkr` @ `main`),
   `resource_path = ["komodo/resources.toml"]`
 - `managed = true`, `delete = false` (enable `delete` only after tag ingestion), `match_tags = ["kdk-lab"]`
-- Declares: 7 servers, 1 repo, 71 stacks, 22 tagged procedures (orchestration
+- Declares: 7 servers, 1 repo, 85 stacks, 26 tagged procedures (orchestration
   `nightly-backups`, `publish-docs`, `gitops-sync`, `docs-to-vault`,
   `prune-images`, plus per-job wrappers such as
-  `tdarr-verify`, `tdarr-remediate`, `arr-upgrade-search`, …), and 2 actions
-  (`gitops-reconcile`, `deploy-changed`). The 2 built-in procedures stay
-  untagged/unmanaged.
+  `tdarr-verify`, `tdarr-remediate`, `arr-upgrade-search`, …, and the
+  never-scheduled `alert-selftest`), 4 actions (`gitops-reconcile`,
+  `deploy-changed`, `deploy-failures`, `alert-selftest`) and 1 alerter
+  (`loki-komodo-alerts`, since 2026-12-29: Komodo's alerts → Loki →
+  Alertmanager, [Komodo alerts](runbooks/pushover-alerts.md#komodo-alerts)).
+  The 2 built-in procedures stay untagged/unmanaged.

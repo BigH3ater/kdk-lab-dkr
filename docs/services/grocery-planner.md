@@ -6,7 +6,7 @@ tier: apps
 status: new
 storage: yes
 secrets: [dashboard-tandoor-rw, vikunja-api-rw]
-updated: 2026-12-06
+updated: 2026-12-29
 tags: [homelab/stack, tier/apps, status/new, tandoor, grocery]
 ---
 
@@ -139,6 +139,21 @@ plan page lives in the dashboard mealplan sidecar at `home.kmkdp.com/meal/grocer
   blocking wait. The approval is asynchronous and durable (the Vikunja task is
   the record), so the build pass exits immediately and the poll pass reads the
   outcome later. No long-lived container.
+- **Failures page, re-runs go through Komodo (2026-12-29):** the Loki rule
+  `GroceryWeeklySilent` (`stacks/loki/rules/grocery.yml`) warns when no weekly
+  run has logged `task_created` for 172h (7 d 4 h: a missed Tuesday alerts that
+  night; `skip` does not count, so a crash after the plan was written stays
+  visible). The compose project
+  name is the Komodo stack name (`name: grocery-weekly${GROCERY_SUFFIX:-}`), so
+  a hand `docker compose` in a stack clone joins the project Komodo's
+  destroy-before-deploy `down` cleans up. Until then it was `grocery-planner`:
+  a hand `docker compose up` on 2026-11-11 (re-running the week the Renovate
+  Python bump broke) left an exited `grocery-planner` container outside
+  Komodo's project, and the Tuesday runs from 2026-11-17 to 2026-12-22 all
+  failed on "container name already in use", unnoticed. Re-run a missed week
+  with the Komodo `grocery-weekly` procedure (Run), never `docker compose up`.
+  `deploy-changed` never deploys the two job stacks (destroy_before_deploy), in
+  any state. Runbook: [Troubleshooting](../runbooks/grocery-planner.md#troubleshooting).
 - **No Costco bulk run:** dropped 2026-11-04 (owner: it only ever listed one
   item). Costco-routed foods (Nurri shakes, the frozen-salmon fallback) are on
   no list; the weekly build covers New Pi + Target only. Costco is bought by
