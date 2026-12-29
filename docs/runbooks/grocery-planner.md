@@ -784,8 +784,17 @@ public rating, and demote dishes the household rates low (Phase 2).
   procedure. Then re-run the week with the Komodo **`grocery-weekly`
   procedure** (Run) — never `docker compose up` by hand. A re-run is safe: a
   week that is already planned logs `skip` (below), so it cannot raise a
-  second task. `docker compose run --rm ...` (the commands in this runbook)
-  leaves no container behind and is fine.
+  second task. Caveat: a run that crashed AFTER writing the meal-plan entries
+  leaves the week "planned" with no task, and the re-run's `skip` also clears
+  the alert; delete that week's `gp:` entries in Tandoor first, then run. A
+  Komodo deploy marked successful says nothing about the job (2026-12-29: the
+  deploy passed, the container exited 1); read the job's `run_error` /
+  `plan_error` / `task_error` lines in Loki. `docker compose run --rm ...` (the
+  commands in this runbook) leaves no container behind and is fine.
+- **`run_error` `KeyError: 'name'` in `ensure_lunch_friendly`** (2026-12-29,
+  the first live run of the 2026-11-11 lunch-friendly code): Tandoor's recipe
+  LIST endpoint returns keywords as `{id, label}`; fixed to read `label`. It
+  fails before any meal-plan write, so a re-run after the fix is clean.
 
 - **"plan_error" in the log / no task created.** The selected pool could not fill
   a protein slot for that season (e.g. no eligible salmon recipe under the caps).
