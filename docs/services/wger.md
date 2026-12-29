@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [wger-secret-key, wger-postgres, wger-powersync-storage, wger-jwt-keys, wger-admin, wger-api-jmack, wger-api-rach]
-updated: 2026-12-03
+updated: 2026-12-29
 tags: [homelab/stack, tier/internal, status/live]
 ---
 

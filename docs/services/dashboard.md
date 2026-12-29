@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [vikunja-app, vikunja-api-rw, dashboard-tandoor-rw, homepage-ha-token, proton-calendar-ics, dashboard-kitchen-device-key]
-updated: 2026-12-21
+updated: 2026-12-29
 tags: [homelab/stack, tier/internal, status/live]
 ---
 
