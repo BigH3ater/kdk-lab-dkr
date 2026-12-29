@@ -477,13 +477,19 @@ def ensure_setup(t, cfg):
 def lunch_friendly_patches(recipes, names, keyword):
     """[(recipe_id, keywords body)] for the named recipes (exact name, any case)
     that lack `keyword`; the body MERGES it into the recipe's keywords (as the
-    seed does), so a re-run is a no-op. `keyword` is {id, name}."""
+    seed does), so a re-run is a no-op. `keyword` is {id, name}.
+    The recipe LIST endpoint (RecipeOverviewSerializer) returns keywords as
+    {id, label}, not {id, name}; only the detail endpoint carries `name`. The
+    first live run of this (2026-12-29) died on KeyError 'name' before planning."""
     want = {str(n).lower() for n in names or []}
     out = []
     for r in recipes:
         if (r.get("name") or "").lower() not in want:
             continue
-        kws = [{"id": k["id"], "name": k["name"]} for k in r.get("keywords") or []]
+        # No blank fallback: this list is PATCHed back, so an unknown shape
+        # must fail loudly rather than send a keyword with no name.
+        kws = [{"id": k["id"], "name": k.get("name") or k["label"]}
+               for k in r.get("keywords") or []]
         if any(k["name"].lower() == keyword["name"].lower() for k in kws):
             continue
         out.append((r["id"], kws + [{"id": keyword["id"], "name": keyword["name"]}]))

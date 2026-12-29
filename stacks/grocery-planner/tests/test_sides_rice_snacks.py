@@ -349,3 +349,14 @@ def test_build_pool_marks_lunch_friendly_and_skips_never_buy(cfg):
     assert not pool[3]["lunch_friendly"]
     assert 4 not in pool                                        # never_buy in the title
     assert pool[5]["veg_foods"] == []                           # sprouts are never bought
+
+
+def test_lunch_friendly_patches_reads_the_list_endpoint_label_shape(cfg):
+    # /api/recipe/ (list) gives keywords as {id, label}; 2026-12-29 the weekly
+    # build died on KeyError 'name' here before planning anything.
+    names = cfg["lunches"]["leftovers"]["recipes"]
+    kw = {"id": 9, "name": "lunch-friendly"}
+    recs = [{"id": 164, "name": names[0], "keywords": [{"id": 1, "label": "fall"}]},
+            {"id": 50, "name": names[3], "keywords": [{"id": 9, "label": "lunch-friendly"}]}]
+    out = R.lunch_friendly_patches(recs, names, kw)
+    assert out == [(164, [{"id": 1, "name": "fall"}, {"id": 9, "name": "lunch-friendly"}])]

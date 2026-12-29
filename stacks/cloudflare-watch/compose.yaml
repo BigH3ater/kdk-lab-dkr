@@ -18,7 +18,10 @@
 # only rendered where /etc/komodo/op.env exists; here CF_API_TOKEN is delivered
 # by hand to /etc/kdk/cloudflare-watch.env (root 600), same pattern as
 # /etc/kdk/pushover.env. State (weekly shas) lives in /opt/kdk-lab/cloudflare-watch.
-name: cloudflare-watch
+# Project name = the Komodo stack name, so a hand `docker compose` in either
+# clone lands in the project Komodo's destroy-before-deploy `down` cleans up
+# (the grocery-planner name trap, 2026-12-29; CFWATCH_SUFFIX from the clone's .env).
+name: cloudflare-watch${CFWATCH_SUFFIX:-}
 
 x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
