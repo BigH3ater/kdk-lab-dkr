@@ -57,10 +57,13 @@ do not set it on warning/critical, which already page. See
 | Log pattern (LogQL) | `stacks/loki/rules/*.yml` | Loki ruler (kdk-log-01) | published `10.1.20.30:9093` |
 
 The alerting pipeline watches itself: `stacks/monitoring/prometheus/rules/alerting-pipeline.yml`
-pages (`AlertmanagerDown`, `LokiRulerCannotNotify`, `LokiRulerNoAlertmanager`,
-`LokiRulerConfigReloadFailed`) if the published :9093 or the Loki ruler's
-delivery path breaks — the gap that hid a 1.5 h outage on 2026-10-30
-(hosts/README.md "Legacy boot units").
+pages (`AlertmanagerDown`, `LokiDown`, `LokiRulerStalled`,
+`AlertmanagerEmailDeliveryFailing`, `AlertmanagerPushoverDeliveryFailing`,
+`LokiRulerNotificationsDropped`, `LokiRulerCannotNotify`,
+`LokiRulerNoAlertmanager`, `LokiRulerConfigReloadFailed`) if the published
+:9093, Loki itself, the Loki ruler's delivery path or one of the two transports
+breaks — the gap that hid a 1.5 h outage on 2026-10-30 (hosts/README.md
+"Legacy boot units").
 
 **How to add a rule:** a metric rule → section **C** below; a log rule →
 [Add a Loki alert rule](add-loki-alert-rule.md). Pick `severity` from the table,
@@ -184,9 +187,9 @@ count(probe_success==0) >= 10`, `for: 2m`) — a correlated reachability loss, n
 one service. It **inhibits** the per-target reachability alerts
 (`InstanceDown` / `EndpointDown` / `SmartHomeEndpointDown` / `CadvisorDown` /
 `NetExporterDown` / `SmartHomeProbeExporterDown` / `IdracExporterDown`, the
-Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, and the
+Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, the
 [probe-job](#probe-jobs) `DnsResolverDown` / `PingTargetDown` /
-`DeeEncoderDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
+`DeeEncoderDown`, and `LokiDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
 was ~18 targets down → 15+ pages without this). `DnsServiceDown` is not
 inhibited: kdk-mon-01 resolves through the AdGuard VIPs, so a full DNS outage
 can fire the blackout too, and the DNS page is the cause. It is delivered only
@@ -280,6 +283,11 @@ the page still gets out when the published host-port is what broke.
 | Alert | First checks |
 |---|---|
 | `AlertmanagerDown` (critical) | Prometheus cannot scrape Alertmanager on 10.1.20.30:9093 for 5m; kdk-log-01's ruler delivers here, so log alerts are dropped. Check the `alertmanager-ext` port publish and `docker ps` on kdk-mon-01 |
+| `LokiDown` (critical) | Prometheus cannot scrape Loki on 10.1.20.21:3100 for 7m (or the `loki` scrape job is gone). Every rule in `stacks/loki/rules/` is evaluated by Loki, so all log alerts are blind. `sudo docker ps` and `sudo docker logs --tail 50 loki` on kdk-log-01. Inhibited while `InstanceDown` for 10.1.20.21:9100 fires (the host page covers it) and during `MonitoringBlackout` |
+| `LokiRulerStalled` (critical) | Loki answers but its ruler is stuck: a rule group has not evaluated for 10 min and twice its interval, no groups are loaded, or over half the evaluations fail, for 10m. `sudo docker logs --tail 100 loki` on kdk-log-01; `ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/prometheus/api/v1/rules'` for groups with a `lastError` or an old `lastEvaluation` |
+| `AlertmanagerEmailDeliveryFailing` (warning, arrives by Pushover) | E-mail sends through the Proton bridge (10.1.20.20:25) keep failing for 10m (per-attempt counter, so a retrying 6 h digest still shows), or one failed outright. Info alerts are e-mail only and criticals lose their e-mail copy. `sudo docker logs --tail 50 alertmanager-ext` on kdk-mon-01, then the bridge on kdk-dkr-01. It only sees a failure when there is mail to send |
+| `AlertmanagerPushoverDeliveryFailing` (critical, also by e-mail) | A Pushover notification ran out of retries in the last 30m. Alertmanager re-sends on the next flush while the alert still fires, so the page is late, or lost if the alert resolved first; while Pushover is still failing this one reaches you by e-mail only. `sudo docker logs --tail 50 alertmanager-ext` on kdk-mon-01 for the reason (auth, rate limit, network) |
+| `LokiRulerNotificationsDropped` (warning) | The ruler discarded alerts it could not send to :9093 (4 on 2026-12-16 ~23:55Z, while the mon-01 monitoring stack restarted). Still-firing alerts are re-sent, so they may only be late; a one-off log alert may be lost. Look in the Alertmanager UI and `sudo docker logs loki` on kdk-log-01 around the drop. Inhibited by `AlertmanagerDown`, `LokiRulerCannotNotify` and `LokiRulerNoAlertmanager`, but its 30m window outlasts the inhibit, so it can page just after an Alertmanager outage or an `alertmanager-ext` recreate ends: expected |
 | `LokiRulerCannotNotify` (critical) | `loki_prometheus_notifications_errors_total` on kdk-log-01 rising 10m; the ruler's log alerts are not reaching :9093. Check the published :9093 and kdk-log-01 → kdk-mon-01 reachability |
 | `LokiRulerNoAlertmanager` (critical) | The ruler discovered zero Alertmanagers 10m. Check `alertmanager_url` in `stacks/loki/loki-config.yaml` and that 10.1.20.30:9093 is published and reachable |
 | `LokiRulerConfigReloadFailed` | The ruler rejected its `rules/` directory, so recent edits are not active. `docker logs loki` on kdk-log-01 for the parse error |
@@ -378,8 +386,8 @@ internet are back; the page then arrives late, or not at all if mon-01 came back
 first. Whether kdk-dkr-03 and kdk-mon-01 share a switch or the UPS is not
 documented; assume they do, so a dead switch or UPS takes both. Covering that needs a watcher outside the lab (a cloud cron or a
 heartbeat service), which the owner has not chosen. It also does not see an
-Alertmanager that answers its API but fails to send notifications; that shows
-in `alertmanager_notifications_failed_total` on mon-01's Grafana. If kdk-dkr-03
+Alertmanager that answers its API but fails to send notifications; that case is
+`AlertmanagerPushoverDeliveryFailing` (critical, so also by e-mail) in the table above. If kdk-dkr-03
 and mon-01 fail together, the dkr-03 failure pages through mon-01 and is lost
 with it.
 
