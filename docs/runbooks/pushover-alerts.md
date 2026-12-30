@@ -424,7 +424,7 @@ the image-update types (Renovate owns versions).
 | Alert | Severity | Fires when | Clears |
 |---|---|---|---|
 | `KomodoRunFailed` | warning | 15-min jobs (`gitops-sync` and its two actions, `wizarr-sync`, `deploy-failures`): 2 failures in 40m. Hourly jobs (`tdarr-*`, `storage-health`, `koreader-highlights`, `cloudflare-watch`): 2 in 2h10m. Any other name, including a new job: the first failure | window expiry after the last failure (40m / 2h10m / 90m) |
-| `KomodoDeployFailed` | warning | a stack's newest DeployStack failed and no Procedure or sync run reported it (deploy-changed, a hand deploy, a git webhook, Auto Redeploy); the first failure pages | about 2h after the failure (90m after the last of up to 3 reports); sooner after a good deploy (reports stop) |
+| `KomodoDeployFailed` | warning | a stack's newest DeployStack failed and no Procedure or sync run reported it (deploy-changed, a hand deploy, a git webhook, Auto Redeploy, or a RunSync deploy that the next sync did not retry); the first failure pages | about 2h after the failure (90m after the last of up to 3 reports); sooner after a good deploy (reports stop) |
 | `KomodoServerUnreachable` | warning | Core has had no periphery connection to a server for 5m | Komodo reconnects |
 | `KomodoServerDockerUnavailable` | warning | periphery answers but Docker lists no containers, 5m | Docker lists them again |
 | `KomodoStackUnhealthy` | warning | a running service has failed its healthcheck for 15m+ | Komodo sees it healthy |
@@ -586,11 +586,30 @@ deploy-changed queues its deploys without waiting for them. The
 successful, that started in the last 45 min, and keeps the newest per stack. A
 failure that a later deploy fixed is not reported. A deploy that runs longer
 than about 30 min before it fails can be missed. It skips deploys run by a
-Procedure or by RunSync, which page as `KomodoRunFailed`, and sends one Komodo
+Procedure, which fail it and page as `KomodoRunFailed`, and sends one Komodo
 `Custom` alert per stack (`DeployStack failed: <stack>`). Every other failed
 deploy is reported: deploy-changed's, a hand deploy, a git webhook, Auto
 Redeploy. None of them raise a Komodo alert of their own, and a stack left on
 a failed deploy matters whoever started it.
+
+A deploy run by RunSync fails RunSync (Core 2.4.0 and later; 2.3.x left
+RunSync green). A stack that RunSync retries and that fails on every tick
+therefore pages once, as `KomodoRunFailed`. But RunSync only retries a
+Running stack whose config or files differ. A failed deploy after a repo FILE
+change keeps the old deployed contents, so the next sync sees "File contents
+have changed" and retries it every tick (`KomodoRunFailed`). A failed deploy
+after a `resources.toml` CONFIG diff is not retried: the same sync applied the
+config, so the next sync sees no diff. Neither is one cut off before its
+contents were recorded. gitops-sync then fails just once (below the 2-in-40m
+threshold) and the next sync is green. So once a RunSync that started after
+the failed deploy has finished, green or red (red can be another stack), and
+no later deploy of that stack exists, the action reports it: about 23 min
+after the failure, from the second slot. A failure that the next tick's retry
+fixes is never reported (the dns-reconcile midnight `Compose Pull` "lease does
+not exist" errors, 14 in 2026-12). Known extra pages: a next RunSync that fails
+before its deploy stage (git fetch error, "Found file errors", the busy-sync
+guard) still counts as a later finished sync, and a deploy killed by a Komodo
+upgrade ("Komodo shutdown") is reported too.
 
 1. Komodo UI → Stacks → `<stack>` → Updates → the failed Deploy: the stage
    (`Pre Deploy`, `Compose Pull`, `Compose Up`) and its error.
