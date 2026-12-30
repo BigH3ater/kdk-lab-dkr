@@ -277,14 +277,16 @@ a hung Prometheus or a dead Alertmanager pages nobody through that path
 Prometheus (mon-01) --Watchdog, always firing--> Alertmanager (mon-01) --> blackhole receiver (no notification)
                                                         ^
 deadman (kdk-dkr-03, every 60 s) --GET /api/v2/alerts--+   and GET :9090/-/ready
-   |  failing 10 min: ONE Pushover page, straight to api.pushover.net (priority 1)
-   |  healthy 2 min after that: ONE "recovered" message (priority 0)
+   |  failing 10 min: a Pushover page, straight to api.pushover.net (priority 1), at least once
+   |  healthy 2 min after that: a "recovered" message (priority 0), at least once
    +--> heartbeat every 5 min to Loki {job="deadman"} --> stacks/loki/rules/deadman.yml
 ```
 
 - **What counts as failing:** Alertmanager does not answer, or answers without
-  a live `Watchdog` (Prometheus re-sends it every minute with `endsAt` 4 min
-  ahead, so it drops out within ~4 min of Prometheus stopping), or Prometheus
+  `Watchdog` (Prometheus re-sends it every minute with `endsAt` 4 min ahead and
+  Alertmanager drops it from `/api/v2/alerts` once `endsAt` passes, so it is gone
+  within ~4 min of Prometheus stopping; deadman never compares `endsAt` with its
+  own clock), or Prometheus
   `/-/ready` is not 200. A Prometheus that is ready but no longer evaluating
   pages after about 14 min (4 min for `Watchdog` to expire, then the 10 min);
   everything else after 10 min. One check covers mon-01 down, its uplink down,
@@ -297,18 +299,25 @@ deadman (kdk-dkr-03, every 60 s) --GET /api/v2/alerts--+   and GET :9090/-/ready
   it has no Pushover integration (it would need the secret in HA plus an HA
   restart), and every HA upgrade restarts the watcher; one stdlib Python script
   in its own container has fewer moving parts.
-- **No repeats.** The state file (named volume `deadman_deadman-state`) keeps
-  "failing since" and "paged", so a container restart neither re-pages nor
-  loses the recovery message. A failing streak ends only after 2 min healthy
-  (the same hold as the recovery message), so a crash loop with a good check
-  now and then still pages. A page counts as sent only on HTTP 200 with `{"status":1}`; anything
-  else is retried every 5 min (internet down: the page arrives when it is back,
-  unless the pipeline recovered first, then nothing is sent).
+- **Timing and repeats.** Every duration uses the monotonic clock, so a
+  wall-clock step (dkr-03 sets its clock after containers start at boot) never
+  shortens or stretches the 10 min. A failing streak ends only after 2 min
+  healthy (the same hold as the recovery message), so a crash loop with a good
+  check now and then still pages. A page counts as sent only on HTTP 200 with
+  `{"status":1}`; anything else is retried after 5, 10, 20, 40 min, then hourly
+  (internet down: the page arrives when it is back, unless the pipeline
+  recovered first, then nothing is sent). Delivery is **at least once**: if
+  Pushover accepted a page but the reply was lost, the retry repeats it, at
+  most once an hour after the first hour. The state file (named volume
+  `deadman_deadman-state`) keeps only `paged` and the down-since time for the
+  message text, so a restart neither repeats an accepted page nor loses the
+  recovery message, and a restart never resumes an old failing streak.
 - **Credentials:** `/etc/kdk/pushover.env` on kdk-dkr-03, the file every
   docker-event-watch reads (identical to kdk-dkr-01's, sha256 compared
   2026-12-29; staged from 1Password `pushover-komodo` per the
   [[kdk-dkr-04]] build notes). No new secret. Checked with
-  Pushover's `users/validate.json` (sends nothing) at start and every 6 h. The
+  Pushover's `users/validate.json` (sends nothing) at start and every 30 min
+  (every 5 min while it fails). The
   file is read once at process start: after rotating it, restart the container
   (`RestartStack deadman` in Komodo; a restart also re-binds a replaced file).
 
@@ -317,13 +326,31 @@ Alertmanager-routed alert is lost until it recovers. Is kdk-mon-01 up (ping
 10.1.20.30, console)? Then `docker ps` there for `prometheus-ext` and
 `alertmanager-ext`, and `curl -s http://10.1.20.30:9093/api/v2/alerts | grep -c Watchdog` (the publish is bound to
 10.1.20.30 only; `localhost` is refused even when Alertmanager is fine).
-A planned mon-01 outage longer than 10 min pages once and sends "recovered"
-afterwards; that is expected.
+A planned mon-01 outage longer than 10 min pages and sends "recovered"
+afterwards; that is expected. To avoid it, stop the `deadman` stack first and
+start it after the work (`DeadmanCheckerSilent` fires if that takes over 30 min).
+
+**Before blocking anything on kdk-mon-01:** kdk-dkr-03 (10.1.30.22) must reach
+`10.1.20.30:9093` and `:9090`. A firewall rule that cuts it looks exactly like a
+dead mon-01 and pages 10 min later (see the note in `stacks/monitoring/compose.yaml`).
 
 | Alert (about the watcher) | First checks |
 |---|---|
 | `DeadmanCheckerSilent` (Loki) | No heartbeat for 20m + 10m: nothing independent watches mon-01. `sudo docker ps -a --filter name=deadman` and `sudo docker logs --tail 50 deadman` on kdk-dkr-03, then the `deadman` stack in Komodo. A stuck loop also turns the container unhealthy and a crash exits non-zero; dkr-03's docker-event-watch pages both directly |
 | `DeadmanCannotPage` (Loki) | The heartbeat says `pushover=rejected` (Pushover refuses the token/user) or `missing` (the env file lacks them). Compare `sha256sum /etc/kdk/pushover.env` on kdk-dkr-03 with kdk-dkr-01's (compare, do not print), then restart the container |
+| `DeadmanPushoverUnreachable` (Loki) | 6+ heartbeats in 1h say `pushover=unreachable`: kdk-dkr-03 gets no answer from api.pushover.net (its DNS, egress or TLS, or a Pushover outage), while mon-01's own path may still work. On kdk-dkr-03: `sudo docker logs --tail 20 deadman`, `getent hosts api.pushover.net`, `curl -s -o /dev/null -w '%{http_code}' https://api.pushover.net/1/sounds.json` (400 = reachable). During a real internet outage it also fires and arrives once paging works again |
+
+**Removing or rolling it back.** Order matters: with deadman running and
+`Watchdog` gone, it pages "ALERTING DOWN" 10 min later.
+
+1. Komodo → Stacks → `deadman` → **Destroy** (stops and removes the container),
+   then **Delete** the stack resource so neither RunSync nor `deploy-changed` can
+   start it again. Whether the sync would delete a removed `[[stack]]` by itself
+   does not matter after this step. Without Komodo: `sudo docker rm -f deadman`
+   on kdk-dkr-03, then delete the resource when Core is back.
+2. Only then remove (or `git revert`) the repo change and merge it.
+3. If step 2 lands more than ~30 min after step 1, `DeadmanCheckerSilent` fires
+   in between: silence it in Alertmanager for the gap.
 
 **What it cannot cover (stated plainly).** It runs in the same house. A whole-site
 power cut that outlasts the UPS, or an internet outage, takes down the checker or its

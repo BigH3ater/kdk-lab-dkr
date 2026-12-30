@@ -31,6 +31,8 @@ class Lab:
         self.prom_up = True
         self.watchdog = True
         self.watchdog_ends = None     # None = now + 4 min at request time
+        self.am_payload = None        # raw override for the AM answer (malformed cases)
+        self.lost_reply = False       # Pushover delivers but the reply never arrives
         self.now = T0
         self.pushover_status = 200
         self.pushover_body = {"status": 1}
@@ -46,6 +48,8 @@ class Lab:
             assert 'alertname%3D%22Watchdog%22' in url
             if not self.am_up:
                 return 0, b"", "URLError: [Errno 111] Connection refused"
+            if self.am_payload is not None:
+                return 200, json.dumps(self.am_payload).encode(), ""
             alerts = []
             if self.watchdog:
                 ends = self.watchdog_ends if self.watchdog_ends is not None else self.now + 240
@@ -66,6 +70,9 @@ class Lab:
         if url.endswith("/messages.json"):
             assert form["token"] == "T0KEN-x91" and form["user"] == "US3R-q77"
             self.attempts += 1
+            if self.lost_reply:
+                self.messages.append(form)
+                return 0, b"", "TimeoutError: timed out"
             if self.pushover_status == 200 and self.pushover_body.get("status") == 1:
                 self.messages.append(form)
             return self.pushover_status, json.dumps(self.pushover_body).encode(), ""
@@ -83,7 +90,7 @@ def env(tmp_path):
                     pushover_env=str(po_env), am_url="http://am", prom_url="http://prom",
                     loki_url="http://loki", pushover_url="https://po", node_name="kdk-dkr-03",
                     interval=60, fail_after=600, recover_after=120, push_retry=300,
-                    heartbeat_every=300, validate_every=21600)
+                    push_retry_max=3600, heartbeat_every=300, validate_every=1800)
     lab = Lab()
 
     def make():
@@ -92,11 +99,12 @@ def env(tmp_path):
     return cfg, lab, make
 
 
-def run(d, lab, start, end, step=60):
+def run(d, lab, start, end, step=60, skew=0):
+    """t is the monotonic clock; the wall clock is t + skew."""
     t = start
     while t <= end:
-        lab.now = t
-        d.step(t)
+        lab.now = t + skew
+        d.step(t + skew, t)
         t += step
 
 
@@ -136,15 +144,6 @@ def test_down_pages_once_after_10_min_then_recovers_once(env, breakage, needle):
     assert "failing" in statuses and "paged" in statuses and statuses[-1] == "ok"
 
 
-def test_expired_watchdog_counts_as_missing(env):
-    cfg, lab, make = env
-    lab.watchdog_ends = T0 - 1       # Alertmanager still lists it, but it has resolved
-    problems = dm.check_pipeline(cfg, T0, lab.get)
-    assert problems and "Watchdog alert missing" in problems[0]
-    lab.watchdog_ends = None
-    assert dm.check_pipeline(cfg, T0, lab.get) == []
-
-
 def test_short_outage_does_not_page(env):
     cfg, lab, make = env
     d = make()
@@ -177,17 +176,17 @@ def test_two_min_healthy_ends_the_streak(env):
     assert lab.attempts == 0
 
 
-def test_pushover_not_accepted_is_retried_every_5_min_until_accepted(env):
+def test_pushover_not_accepted_is_retried_with_backoff_until_accepted(env):
     cfg, lab, make = env
     d = make()
     lab.prom_up = False
     lab.pushover_status = 0          # api.pushover.net unreachable (internet down)
-    run(d, lab, T0, T0 + 600 + 900)  # 10 min + 15 min
-    assert lab.messages == [] and 3 <= lab.attempts <= 4
+    run(d, lab, T0, T0 + 1500)       # attempts at +10m, +15m, +25m (backoff 5, 10 min)
+    assert lab.messages == [] and lab.attempts == 3
     lab.pushover_status = 200
     lab.pushover_body = {"status": 1}
-    run(d, lab, T0 + 1560, T0 + 3000)
-    assert len(lab.messages) == 1 and d.state.paged
+    run(d, lab, T0 + 1560, T0 + 3000)  # next attempt at +45m (backoff 20 min)
+    assert len(lab.messages) == 1 and lab.attempts == 4 and d.state["paged"]
 
 
 def test_status_0_in_body_is_not_success(env):
@@ -212,7 +211,7 @@ def test_recovers_before_page_delivered_sends_nothing_stale(env):
     lab.pushover_status = 200
     run(d, lab, T0 + 960, T0 + 3600)
     assert lab.messages == [], "no late DOWN page and no recovery for a page never sent"
-    assert not d.state.paged and d.state.failing_since is None
+    assert not d.state["paged"] and d.fail_start is None
 
 
 def test_state_survives_restart_no_repeat_and_recovery_still_sent(env):
@@ -222,7 +221,7 @@ def test_state_survives_restart_no_repeat_and_recovery_still_sent(env):
     run(d, lab, T0, T0 + 900)
     assert len(lab.messages) == 1
     d2 = make()                      # container restarted while still down
-    assert d2.state.paged
+    assert d2.state["paged"]
     run(d2, lab, T0 + 960, T0 + 4000)
     assert len(lab.messages) == 1
     lab.am_up = True
@@ -263,11 +262,11 @@ def test_missing_credentials(env, tmp_path):
     assert lab.validates == 0
 
 
-def test_validate_every_6h_when_ok(env):
+def test_validate_every_30_min_when_ok(env):
     cfg, lab, make = env
     d = make()
     run(d, lab, T0, T0 + 12 * 3600, step=300)
-    assert lab.validates == 3          # start, +6h, +12h
+    assert lab.validates == 25         # start, then every 30 min for 12 h
 
 
 def test_loki_failure_does_not_stop_paging(env):
@@ -279,28 +278,11 @@ def test_loki_failure_does_not_stop_paging(env):
     assert len(lab.messages) == 1
 
 
-def test_corrupt_state_file_is_ignored(env):
-    cfg, lab, make = env
-    pathlib.Path(cfg.state_file).write_text("{not json")
-    d = make()
-    assert d.state.paged is False
-    lab.am_up = False
-    run(d, lab, T0, T0)
-    assert json.loads(pathlib.Path(cfg.state_file).read_text())["failing_since"] == T0
-
-
 def test_env_file_parsing(tmp_path):
     p = tmp_path / "e"
     p.write_text('# c\nexport PUSHOVER_TOKEN="abc"\nPUSHOVER_USER=\'u1\'\n\nJUNK\n')
     assert dm.read_pushover_env(str(p)) == {"PUSHOVER_TOKEN": "abc", "PUSHOVER_USER": "u1"}
     assert dm.read_pushover_env(str(tmp_path / "nope")) == {}
-
-
-def test_parse_ts():
-    assert dm.parse_ts("2026-12-29T23:25:41.123456789Z") == pytest.approx(1798586741.123456, abs=1e-3)
-    assert dm.parse_ts("2026-12-29T23:25:41Z") == 1798586741.0
-    assert dm.parse_ts("2026-12-29T17:25:41-06:00") == 1798586741.0
-    assert dm.parse_ts("") is None and dm.parse_ts(None) is None
 
 
 def test_no_secret_in_heartbeat_or_logs(env, capsys):
@@ -310,3 +292,91 @@ def test_no_secret_in_heartbeat_or_logs(env, capsys):
     run(d, lab, T0, T0 + 900)
     out = capsys.readouterr().out + json.dumps(lab.lines())
     assert "T0KEN-x91" not in out and "US3R-q77" not in out
+
+
+def test_lost_reply_backs_off(env):
+    """Pushover delivers but the reply is lost: at least once, at most a few an hour."""
+    cfg, lab, make = env
+    d = make()
+    lab.am_up = False
+    lab.lost_reply = True
+    run(d, lab, T0, T0 + 600 + 3600)
+    assert 1 <= len(lab.messages) <= 5      # +10m, +15m, +25m, +45m, then 60 min apart
+    n = len(lab.messages)
+    run(d, lab, T0 + 4260, T0 + 4260 + 3 * 3600)
+    assert len(lab.messages) - n <= 3       # capped at one per hour
+
+
+def test_wall_clock_jump_forward_does_not_page_early(env):
+    cfg, lab, make = env
+    d = make()
+    lab.am_up = False
+    run(d, lab, T0, T0 + 120)
+    run(d, lab, T0 + 180, T0 + 540, skew=3600)    # clock stepped +1h while failing
+    assert lab.attempts == 0
+    run(d, lab, T0 + 600, T0 + 600, skew=3600)
+    assert len(lab.messages) == 1
+
+
+def test_wall_clock_jump_backward_does_not_delay(env):
+    cfg, lab, make = env
+    d = make()
+    lab.am_up = False
+    run(d, lab, T0, T0 + 120)
+    run(d, lab, T0 + 180, T0 + 600, skew=-7200)
+    assert len(lab.messages) == 1
+
+
+def test_stale_failing_since_in_old_state_never_pages_on_first_loop(env):
+    cfg, lab, make = env
+    pathlib.Path(cfg.state_file).write_text(json.dumps(
+        {"failing_since": T0 - 86400, "ok_since": None, "paged": False, "last_push_try": 0}))
+    d = make()
+    lab.am_up = False
+    run(d, lab, T0, T0 + 540)
+    assert lab.attempts == 0
+    run(d, lab, T0 + 600, T0 + 600)
+    assert len(lab.messages) == 1
+
+
+def test_stale_paged_state_sends_the_owed_recovery(env):
+    cfg, lab, make = env
+    pathlib.Path(cfg.state_file).write_text(json.dumps(
+        {"paged": True, "paged_at": T0 - 86400, "down_since": T0 - 86500}))
+    d = make()
+    run(d, lab, T0, T0 + 60)
+    assert lab.messages == []
+    run(d, lab, T0 + 120, T0 + 300)
+    assert len(lab.messages) == 1 and "recovered" in lab.messages[0]["title"]
+
+
+@pytest.mark.parametrize("content", [
+    "{not json", "[1, 2]", '"x"',
+    json.dumps({"paged": "yes", "paged_at": "soon", "down_since": [1]}),
+])
+def test_bad_state_file_is_ignored(env, content):
+    cfg, lab, make = env
+    pathlib.Path(cfg.state_file).write_text(content)
+    d = make()
+    assert d.state == {"paged": False, "paged_at": None, "down_since": None}
+    lab.am_up = False
+    run(d, lab, T0, T0 + 600)          # runs, saves a clean state, pages on time
+    assert len(lab.messages) == 1
+    assert json.loads(pathlib.Path(cfg.state_file).read_text())["paged"] is True
+
+
+@pytest.mark.parametrize("payload", [
+    {"labels": "Watchdog"}, [{"labels": ["Watchdog"]}], [{"labels": None}], ["Watchdog"], [None],
+    [{"labels": {"alertname": "Other"}}],
+])
+def test_malformed_alertmanager_answer_is_a_failure_not_a_crash(env, payload):
+    cfg, lab, make = env
+    lab.am_payload = payload
+    problems = dm.check_pipeline(cfg, lab.get)
+    assert problems and ("missing" in problems[0] or "no alert list" in problems[0])
+
+
+def test_watchdog_present_is_healthy_without_comparing_clocks(env):
+    cfg, lab, make = env
+    lab.watchdog_ends = T0 - 3600     # dkr-03 clock far ahead: endsAt looks past, still healthy
+    assert dm.check_pipeline(cfg, lab.get) == []

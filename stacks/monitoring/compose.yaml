@@ -156,6 +156,10 @@ services:
     # Published on the VLAN-20 address (was `expose` only) so the Loki ruler on
     # kdk-log-01 can deliver alerts. mon-01's DOCKER-USER allowlist (security
     # batch 7) restricts :9093 to 10.1.20.21; until then it is VLAN-reachable.
+    # When that allowlist lands it MUST also admit 10.1.30.22 (kdk-dkr-03) to
+    # :9093 and :9090: the deadman stack there reads /api/v2/alerts and
+    # /-/ready every minute, and a block looks exactly like a dead mon-01
+    # (it pages "ALERTING DOWN" 10 min later). docs/runbooks/pushover-alerts.md#dead-mans-switch
     ports:
       - "10.1.20.30:9093:9093"
 

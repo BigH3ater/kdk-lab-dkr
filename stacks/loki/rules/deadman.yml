@@ -40,8 +40,8 @@ groups:
 
       # Two heartbeats in 15m (validated every 5 min while not ok) say Pushover
       # refuses the token/user, or /etc/kdk/pushover.env on dkr-03 lacks them:
-      # the checker runs but could not page when mon-01 dies. `unreachable`
-      # (no internet) is not alerted: nothing could be delivered then anyway.
+      # the checker runs but could not page when mon-01 dies. `unreachable` has
+      # its own rule below.
       - alert: DeadmanCannotPage
         expr: |
           sum by (host, pushover) (count_over_time({job="deadman"}
@@ -54,4 +54,24 @@ groups:
         annotations:
           summary: "deadman: Pushover credentials {{ $labels.pushover }}, the dead-man's switch cannot page ({{ $labels.host }})"
           description: "deadman on {{ $labels.host }} reports pushover={{ $labels.pushover }}: users/validate.json refused PUSHOVER_TOKEN/PUSHOVER_USER (rejected) or /etc/kdk/pushover.env does not hold them (missing). A dead kdk-mon-01 would page nobody. Compare sha256sum of /etc/kdk/pushover.env on kdk-dkr-03 with kdk-dkr-01's (compare, never print), then restart the deadman container."
+          runbook: docs/runbooks/pushover-alerts.md#dead-mans-switch
+
+      # api.pushover.net unreachable FROM kdk-dkr-03 for ~30 min+ (6 of the ~12
+      # heartbeats in an hour, held 15m). dkr-03 can lose its own egress or DNS
+      # (one nameserver) while mon-01 still pages fine: the heartbeat reaches
+      # Loki by IP, so this fires and says the switch has lost its path. During
+      # a real internet outage it fires too and is delivered once Alertmanager
+      # can reach Pushover again; then it only confirms what you already know.
+      - alert: DeadmanPushoverUnreachable
+        expr: |
+          sum by (host) (count_over_time({job="deadman"}
+            | json pushover | pushover="unreachable" [1h])) >= 6
+        for: 15m
+        labels:
+          severity: warning
+          source: loki
+          scope: deadman
+        annotations:
+          summary: "deadman: api.pushover.net unreachable from {{ $labels.host }} for 30m+, the dead-man's switch cannot page"
+          description: "deadman on {{ $labels.host }} has reported pushover=unreachable in 6+ heartbeats within 1h: the users/validate.json check gets no answer (DNS, egress, TLS or a Pushover outage). mon-01's own paging may still work, but a dead kdk-mon-01 would page nobody. On kdk-dkr-03: `sudo docker logs --tail 20 deadman`, `getent hosts api.pushover.net`, `curl -s -o /dev/null -w '%{http_code}' https://api.pushover.net/1/sounds.json` (400 = reachable)."
           runbook: docs/runbooks/pushover-alerts.md#dead-mans-switch

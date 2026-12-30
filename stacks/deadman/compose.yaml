@@ -7,7 +7,8 @@
 # Every minute deadman.py checks that Alertmanager lists the always-firing
 # Watchdog alert (prometheus/rules/alerting-pipeline.yml) and that Prometheus is
 # ready. After 10 min of failure it pages Pushover DIRECTLY (not through
-# Alertmanager), once, and once more when the pipeline is back. Its own
+# Alertmanager), at least once (retries back off to hourly), and again when the
+# pipeline is back. Its own
 # health: Loki heartbeat {job="deadman"} (stacks/loki/rules/deadman.yml), the
 # healthcheck below (dkr-03's docker-event-watch pages on unhealthy), and a crash
 # exit (event-watch pages that too). Runbook: docs/runbooks/pushover-alerts.md#dead-mans-switch
@@ -57,7 +58,9 @@ services:
       CHECK_INTERVAL: "60"      # seconds between checks
       FAIL_AFTER: "600"         # page after 10 min of continuous failure
       RECOVER_AFTER: "120"      # recovery message after 2 min healthy
-      PUSH_RETRY: "300"         # an unaccepted page is retried every 5 min
+      PUSH_RETRY: "300"         # an unaccepted page is retried after 5 min, doubling...
+      PUSH_RETRY_MAX: "3600"    # ...up to 1 h (a lost reply cannot page 12 times an hour)
+      VALIDATE_EVERY: "1800"    # Pushover users/validate.json (sends nothing) every 30 min
       HEARTBEAT_EVERY: "300"    # Loki heartbeat; deadman.yml allows 20 min of silence
       STATE_FILE: /state/state.json
       PYTHONUNBUFFERED: "1"
