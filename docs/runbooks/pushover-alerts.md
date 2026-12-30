@@ -124,6 +124,10 @@ from: `stacks/backup-verify` and `stacks/tdarr-verify`.
    off those minutes, e.g. `0 40 * * * *`. Use `schedule_format = "Cron"` (the
    default "English" format mis-parses a cron string and fires erratically).
 
+4. Add the job to the `ScheduledJobMissing` rule of its cadence in
+   `stacks/loki/rules/jobs.yml`, so a run that never happens also pages
+   ([Scheduled job missing](#scheduled-job-missing)).
+
 Then push — see [Deploy a new service](deploy-new-service.md) for the GitOps
 mechanics.
 
@@ -151,13 +155,13 @@ service availability from kdk-mon-01's external vantage point.
 | Alert | First checks |
 |---|---|
 | `InstanceDown` (critical) | `node_exporter` on the host is unscrapable 5m. Is the host up (ping / console)? If up, is the exporter running? |
-| `EndpointDown` (critical) | A `*.kmkdp.com` HTTPS probe failed 5m (a ForwardAuth 302 counts as up, so this is a real outage). Confirm it is an outage, not a deploy blip; check the stack on its host |
+| `EndpointDown` (critical) | A `blackbox-service` probe failed 5m: an app health path (strict 2xx, so an Authelia 401 there means a missing bypass), a route-level `/` (Authelia 401 / allowlist 403 count as up, so DOWN = Traefik 404, the container is gone or unhealthy), or a TCP check (LDAPS TLS on `lldap.kmkdp.com:6360`, Proton bridge SMTP banner on `10.1.20.20:25`). Confirm it is an outage, not a deploy blip; check the stack on its host |
 | `CadvisorDown` | cAdvisor on the host is unscrapable 5m; container metrics are blind. Restart the `cadvisor` service |
 | `NetExporterDown` | A network exporter on kdk-dkr-01 (unpoller / adguard / snmp) is down 10m; the Network dashboards are blind, and with unpoller down so are the UniFi metric alerts. An unpoller that answers but cannot poll the controller does **not** trip this (it serves a cached snapshot, `up` stays 1): that is `UnifiExporterStale` ([UniFi network](#unifi-network)). Check the `net-exporters` stack |
 | `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance. ZFS pools, datasets, NFS mounts and inodes: [Storage alerts](#storage-alerts) |
 | `HostMemoryHigh` | Available memory under 10% for 15m (kdk-nas-01 is excluded — its RAM is ZFS ARC). Find the hungry process/container |
 | `HostRebooted` | `node_boot_time_seconds` changed in the last 10m: the host rebooted, even if it was back before `InstanceDown`'s 5m (kdk-dkr-01, 2026-11-08: down ~90 s, nothing paged). Unplanned? `journalctl -b -1 -k \| tail -50` on the host for a lockup/panic (see `KernelOopsOrLockup`, [security-alerts.md#hosts](security-alerts.md#hosts)), then the hypervisor task log. Silence it for a planned reboot |
-| `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com) |
+| `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com). `lldap.kmkdp.com:6360` (LDAPS): LLDAP does not get its cert from Traefik ACME directly; `lldap-certs-dumper` on kdk-dkr-dmz-01 dumps the DMZ Traefik's renewed cert to disk, and LLDAP reads it only at start, so the fix is to restart `lldap` (check `docker logs lldap-certs-dumper` first if the dumped file is old too) |
 
 ## Storage alerts
 
@@ -420,7 +424,7 @@ the image-update types (Renovate owns versions).
 | Alert | Severity | Fires when | Clears |
 |---|---|---|---|
 | `KomodoRunFailed` | warning | 15-min jobs (`gitops-sync` and its two actions, `wizarr-sync`, `deploy-failures`): 2 failures in 40m. Hourly jobs (`tdarr-*`, `storage-health`, `koreader-highlights`, `cloudflare-watch`): 2 in 2h10m. Any other name, including a new job: the first failure | window expiry after the last failure (40m / 2h10m / 90m) |
-| `KomodoDeployFailed` | warning | a stack's newest DeployStack failed and no Procedure or sync run reported it (deploy-changed, a hand deploy, a git webhook, Auto Redeploy); the first failure pages | about 2h after the failure (90m after the last of up to 3 reports); sooner after a good deploy (reports stop) |
+| `KomodoDeployFailed` | warning | a stack's newest DeployStack failed and no Procedure or sync run reported it (deploy-changed, a hand deploy, a git webhook, Auto Redeploy, or a RunSync deploy that the next sync did not retry); the first failure pages | about 2h after the failure (90m after the last of up to 3 reports); sooner after a good deploy (reports stop) |
 | `KomodoServerUnreachable` | warning | Core has had no periphery connection to a server for 5m | Komodo reconnects |
 | `KomodoServerDockerUnavailable` | warning | periphery answers but Docker lists no containers, 5m | Docker lists them again |
 | `KomodoStackUnhealthy` | warning | a running service has failed its healthcheck for 15m+ | Komodo sees it healthy |
@@ -515,6 +519,63 @@ Loki limit), and a real recovery clears them. Two ways this goes wrong:
 3. A DeployStack stage failing inside a job's Procedure (grocery-weekly,
    immich-albums, …) is the job's own stack: its pre_deploy or image pull.
 
+`KomodoRunFailed` only sees runs that happen and fail. A disabled procedure, a
+schedule that never fires, or Komodo Core being down sends nothing, and a
+one-shot's DeployStack succeeds once its container starts, so its exit code is
+not Komodo's. Those cases page as
+[Scheduled job missing](#scheduled-job-missing).
+
+## Scheduled job missing
+
+`ScheduledJobMissing` (labels `procedure`, `host`, `cadence`),
+`StorageHealthMissing` (`host`) and `BackupVerifyMissing` (`backups.yml`):
+a scheduled job left no trace of a run for longer than its window
+(`stacks/loki/rules/jobs.yml` header: the windows and the 30-day backtest).
+
+- The run trace is docker-event-watch's exit line for the job's container,
+  `event name=… action=die code=N project=<stack>`, in
+  `{host="<host>", container="docker-event-watch"}`. That does not depend on
+  Komodo. backup-verify and storage-health also push their own status line
+  (`{job="backup-verify"}` / `{job="storage-health", host=…}`,
+  `status=ok|warn|fail` plus counts), and cloudflare-watch-weekly pushes
+  `{job="cloudflare-watch", container="cloudflare-watch-weekly"}`.
+- Either signal keeps backup-verify and storage-health quiet.
+  `BackupVerifyMissing` wants an **ok or warn** run, so it also fires when
+  verify ran and failed (its own Pushover page has the reasons). It clears at
+  the next good night.
+
+1. **Many jobs on one host at once.** Alertmanager groups by alertname + host
+   but re-notifies when a new alert joins the group, so a blind event-watch on
+   kdk-dkr-01 gives about 2-4 pages in the first hour (the hourly jobs cross
+   their windows at different minutes), then more as slower jobs join:
+   - Komodo Core is down, so nothing is scheduled. Check `komodo-core-1` on
+     kdk-dkr-01.
+   - Or that host's docker-event-watch, obs-socket-proxy or Alloy is blind:
+     the runs happen, but no exit reaches Loki. Run
+     `sudo docker logs --since 1h docker-event-watch` on the host. An empty
+     log while jobs run means it is blind.
+2. **One job:** Komodo UI → Procedures → `<procedure>`:
+   - Is the procedure (or its stage) disabled?
+   - Did it run at the expected time? A schedule that parses wrong fires
+     erratically or never; `schedule_format` must be `Cron`.
+   - Did its DeployStack fail? That pages `KomodoRunFailed` too.
+3. `roborock-cert-apply` and `identity-ldaps-refresh` only restart a service.
+   Their trace is that container's `action=start`, so a deploy restart also
+   counts. After 18 days with neither, check the certificate the service
+   serves before it expires. `insta360-flat` is also keyed on its start,
+   because a night with a new trip can run for hours.
+
+Not covered by these rules, and why:
+- `prune-images`: PruneImages runs in periphery, so there is no container.
+  The effect (disk) is `HostDiskSpaceLow` on `/`.
+- `gitops-sync` and `publish-docs`: covered by `KomodoRunFailed`
+  and the docs probe.
+- The `deploy-failures` Action: it runs inside Komodo with no container, so
+  only a failed run pages (`KomodoRunFailed`); a run that never happens does
+  not.
+- Jobs with their own rule: grocery-weekly (`GroceryWeeklySilent`),
+  vault-lint, advisory-watch, trivy-scan and cloudflare-watch.
+
 ## Komodo deploy failed
 
 `KomodoDeployFailed`: a stack's newest deploy failed, and no Procedure or
@@ -525,11 +586,30 @@ deploy-changed queues its deploys without waiting for them. The
 successful, that started in the last 45 min, and keeps the newest per stack. A
 failure that a later deploy fixed is not reported. A deploy that runs longer
 than about 30 min before it fails can be missed. It skips deploys run by a
-Procedure or by RunSync, which page as `KomodoRunFailed`, and sends one Komodo
+Procedure, which fail it and page as `KomodoRunFailed`, and sends one Komodo
 `Custom` alert per stack (`DeployStack failed: <stack>`). Every other failed
 deploy is reported: deploy-changed's, a hand deploy, a git webhook, Auto
 Redeploy. None of them raise a Komodo alert of their own, and a stack left on
 a failed deploy matters whoever started it.
+
+A deploy run by RunSync fails RunSync (Core 2.4.0 and later; 2.3.x left
+RunSync green). A stack that RunSync retries and that fails on every tick
+therefore pages once, as `KomodoRunFailed`. But RunSync only retries a
+Running stack whose config or files differ. A failed deploy after a repo FILE
+change keeps the old deployed contents, so the next sync sees "File contents
+have changed" and retries it every tick (`KomodoRunFailed`). A failed deploy
+after a `resources.toml` CONFIG diff is not retried: the same sync applied the
+config, so the next sync sees no diff. Neither is one cut off before its
+contents were recorded. gitops-sync then fails just once (below the 2-in-40m
+threshold) and the next sync is green. So once a RunSync that started after
+the failed deploy has finished, green or red (red can be another stack), and
+no later deploy of that stack exists, the action reports it: about 23 min
+after the failure, from the second slot. A failure that the next tick's retry
+fixes is never reported (the dns-reconcile midnight `Compose Pull` "lease does
+not exist" errors, 14 in 2026-12). Known extra pages: a next RunSync that fails
+before its deploy stage (git fetch error, "Found file errors", the busy-sync
+guard) still counts as a later finished sync, and a deploy killed by a Komodo
+upgrade ("Komodo shutdown") is reported too.
 
 1. Komodo UI → Stacks → `<stack>` → Updates → the failed Deploy: the stage
    (`Pre Deploy`, `Compose Pull`, `Compose Up`) and its error.

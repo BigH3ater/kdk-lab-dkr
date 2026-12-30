@@ -80,7 +80,7 @@ No service dashboard. Host reachability via `blackbox-http-app` on [[kdk-mon-01]
 **Komodo's own alerts** (since 2026-12-29; before that Komodo had no alerter and every `failure_alert` went nowhere) go through the lab's one route. The alerter `loki-komodo-alerts` (`[[alerter]]` in `komodo/resources.toml`, Custom endpoint) POSTs each alert to the receiver on [[kdk-log-01]] `:3500`. From there they go to Loki, then the ruler (`stacks/loki/rules/komodo.yml`, group `komodo-alerts`), then Alertmanager, then Pushover:
 
 - `KomodoRunFailed`: a failed Procedure or Action, debounced by cadence. gitops-sync pages on the second failed tick in a row; a daily or weekly job pages on its first failure.
-- `KomodoDeployFailed`: a stack's newest deploy failed and no Procedure or sync run reported it (deploy-changed, hand deploy, git webhook, Auto Redeploy). Reported by the `deploy-failures` action, because Komodo has no alert type for it.
+- `KomodoDeployFailed`: a stack's newest deploy failed and no Procedure or sync run reported it (deploy-changed, hand deploy, git webhook, Auto Redeploy, or a RunSync deploy that the next sync did not retry). Reported by the `deploy-failures` action, because Komodo has no alert type for it.
 - `KomodoServerUnreachable`, `KomodoServerDockerUnavailable`, `KomodoStackUnhealthy`, and `KomodoPeripheryVersionMismatch` (info).
 - `KomodoAlertDeliveryFailing`: Core could not deliver an alert.
 
