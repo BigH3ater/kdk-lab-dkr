@@ -44,10 +44,9 @@ ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.30:9090/api/v1/alerts' | grep -c
 **Checking Loki for lines with old timestamps** (a backfill: Alloy shipping an
 old exited container's log, or a host whose Alloy was down for more than 3 h):
 lines ingested now whose own timestamp is older than 3 h are accepted but stay
-invisible to queries until the ingester flushes their chunk (30 min idle, up to
-~2 h), because queriers ask ingesters only for the last 3 h
-(`query_ingesters_within`). Either wait for the flush (up to ~2 h) before
-calling it missing, or check a line whose timestamp falls inside the last 3 h.
+invisible to queries, hidden until the ingester flushes that chunk: about 30 min after the stream's last line (`chunk_idle_period`), or within about a minute when the chunk spans more than 2 h of timestamps (`max_chunk_age`), because queriers ask ingesters only for the last
+3 h (`query_ingesters_within`). Either wait ~35 min before calling it missing,
+or check a line whose timestamp falls inside the last 3 h. The job-silence rules are not affected in practice: the short-window rules have windows under 3 h, and the longer ones key on the busy docker-event-watch stream or also need the direct push to be absent.
 "Not there" 5 minutes after the deploy is not a failure
 ([Observability → Troubleshooting](../services/observability.md#troubleshooting),
 2026-12-30).
