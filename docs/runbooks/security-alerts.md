@@ -187,8 +187,9 @@ set. Add a `{host, job="syslog"}` rule here once one of them ships.
 
 `cloudflare.yml`: [cloudflare-watch](../services/cloudflare-watch.md), a
 read-only edge watch for the `kmkdp.com` zone on [[kdk-log-01]]. Hourly lines
-land on `{container="cloudflare-watch"}`, the weekly line on
-`{container="cloudflare-watch-weekly"}`. Each alert names the watch line's
+land on `{job="cloudflare-watch", container="cloudflare-watch"}`, the weekly line on
+`{job="cloudflare-watch", container="cloudflare-watch-weekly"}` (keep the `job=`:
+the host Alloy ships a `{job="docker"}` copy of the same lines). Each alert names the watch line's
 `check`/`drift` fields to open in Grafana → Explore → Loki.
 
 | Alert | First checks |
@@ -196,5 +197,5 @@ land on `{container="cloudflare-watch"}`, the weekly line on
 | `CloudflareTunnelUnhealthy` | The tunnel was not `healthy` on 2+ hourly checks. Cloudflare dashboard → Zero Trust → Networks → Tunnels; `docker logs cloudflared` on kdk-dkr-dmz-01; `curl -I https://sso.kmkdp.com`. Two runs = not a blip |
 | `CloudflareEdgeCertExpiring` | Universal SSL edge cert under 14 days (`days_left` in the summary). Normally Cloudflare auto-renews; check the zone's SSL/TLS → Edge Certificates for a stuck validation |
 | `CloudflareZoneSettingDrift` | A zone setting left the expected policy. Open the latest `check="zone_settings"` line, read `drift` (e.g. `min_tls_version='1.1' want '1.2'`); fix in the Cloudflare dashboard or update `EXPECTED_SETTINGS` in `watch.py` if the change was intended |
-| `CloudflareRuleDrift` | The weekly `rule_drift` sha changed: a custom-firewall / rate-limit rule or a DNS record was edited. Review the change in the Cloudflare dashboard (Security → WAF, DNS). Intended? Nothing to do: the run already made it the new baseline. The alert is a one-time notice (2h window) and resolves ~2h after the Monday run; the `diff` stays in Loki (`{container="cloudflare-watch-weekly"} \| json \| check="rule_drift"`) / Grafana |
+| `CloudflareRuleDrift` | The weekly `rule_drift` sha changed: a custom-firewall / rate-limit rule or a DNS record was edited. Review the change in the Cloudflare dashboard (Security → WAF, DNS). Intended? Nothing to do: the run already made it the new baseline. The alert is a one-time notice (2h window) and resolves ~2h after the Monday run; the `diff` stays in Loki (`{job="cloudflare-watch", container="cloudflare-watch-weekly"} \| json \| check="rule_drift"`) / Grafana |
 | `CloudflareWatchMissing` | No hourly output for 3h: Komodo → Procedures → `cloudflare-watch` run history; `docker logs cloudflare-watch`; confirm `/etc/kdk/cloudflare-watch.env` exists (token). Fires once after the first deploy until the first run |
