@@ -1,6 +1,6 @@
 ---
 title: Photo originals offsite (Immich + Insta360 → Proton + B2)
-updated: 2026-11-19
+updated: 2026-12-29
 ---
 
 # Photo originals offsite
@@ -409,7 +409,7 @@ b2photoscrypt = crypt(b2photos:<bucket>), names + dirs encrypted; b2photos = B2,
   minutes after that), and a Proton rclone that hung past its own caps would hold B2 too
   (never seen; the stage would then also hold `verify`, which pages "stale" the next night).
 - **No `op inject`.** kdk-dkr-04 has no 1Password CLI and no `/etc/komodo/op.env` (none of
-  its stacks render secrets; [[kdk-dkr-04]] holds only the periphery passkey and
+  its stacks render secrets; [[kdk-dkr-04]] holds only its periphery key pair and
   `/etc/kdk/pushover.env`). Adding Connect there would put a token that reads all of
   `kdk-cluster` + `kdk-ops` on the host for one credential. Instead the owner writes one
   host-managed file from 1Password, the lab's pattern for hosts without `op.env`
