@@ -38,8 +38,8 @@
 #     then goes silent) logs no FAILED line either: if the proxy or daemon is
 #     what hangs, the bounded probe times out too, so only "heartbeat SKIPPED"
 #     is logged and the rule fires; if only that one long connection hangs
-#     while new calls work, the heartbeat goes on (same limit as a stuck reader). Never paged from
-#     here: if the proxy is down this script cannot reach Docker either, and
+#     while new calls work, the heartbeat goes on (same limit as a stuck
+#     reader). Never paged from here: if the proxy is down this script cannot reach Docker either, and
 #     Alloy (same proxy) cannot ship these lines until it recovers, so the
 #     per-host LokiShippingStalled rule owns that case.
 set -u
