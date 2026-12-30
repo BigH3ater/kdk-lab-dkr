@@ -370,13 +370,18 @@ dead mon-01 and pages 10 min later (see the note in `stacks/monitoring/compose.y
 **Removing or rolling it back.** Order matters: with deadman running and
 `Watchdog` gone, it pages "ALERTING DOWN" 10 min later.
 
-1. Komodo → Stacks → `deadman` → **Destroy** (stops and removes the container),
-   then **Delete** the stack resource so neither RunSync nor `deploy-changed` can
-   start it again. Whether the sync would delete a removed `[[stack]]` by itself
-   does not matter after this step. Without Komodo: `sudo docker rm -f deadman`
-   on kdk-dkr-03, then delete the resource when Core is back.
-2. Only then remove (or `git revert`) the repo change and merge it.
-3. If step 2 lands more than ~30 min after step 1, `DeadmanCheckerSilent` fires
+1. **Stop** the stack: Komodo → Stacks → `deadman` → **Stop** (without Komodo:
+   `sudo docker stop deadman` on kdk-dkr-03). The container stays, exited, so
+   Komodo shows the stack as `stopped`, and `deploy-changed` skips stopped stacks
+   (`komodo/resources.toml`, the `state === "stopped"` test). Do **not** Destroy
+   or `docker rm` it: a removed container shows as `down`, and the next merge
+   that touches `resources.toml` (the revert itself) would redeploy it. Do
+   **not** Delete the resource yet either: while `[[stack]] deadman` is still in
+   `resources.toml`, the next RunSync re-creates and deploys it.
+2. Merge the removal (or `git revert`) of the repo change.
+3. Only after that merge, delete the `deadman` stack resource in Komodo (if the
+   sync did not already remove it) and `sudo docker rm deadman` on kdk-dkr-03.
+4. If step 2 lands more than ~30 min after step 1, `DeadmanCheckerSilent` fires
    in between: silence it in Alertmanager for the gap.
 
 **What it cannot cover (stated plainly).** It runs in the same house. A whole-site
@@ -389,7 +394,12 @@ heartbeat service), which the owner has not chosen. It also does not see an
 Alertmanager that answers its API but fails to send notifications; that case is
 `AlertmanagerPushoverDeliveryFailing` (critical, so also by e-mail) in the table above. If kdk-dkr-03
 and mon-01 fail together, the dkr-03 failure pages through mon-01 and is lost
-with it.
+with it. A SIGKILL or OOM restart loop of the deadman container itself
+(exit 137, back within event-watch's 90 s grace) pages nothing and can keep the
+heartbeat fresh; it used about 16 MiB of its 64 MiB limit, so this is unlikely.
+
+Follow-up (not done): the retry backoff caps at 1 h, so after connectivity
+returns a still-undelivered page can take up to ~60 min more to go out.
 
 Check it is working:
 
