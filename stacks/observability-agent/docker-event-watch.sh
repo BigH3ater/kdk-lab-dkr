@@ -39,9 +39,10 @@
 #     what hangs, the bounded probe times out too, so only "heartbeat SKIPPED"
 #     is logged and the rule fires; if only that one long connection hangs
 #     while new calls work, the heartbeat goes on (same limit as a stuck
-#     reader). Never paged from here: if the proxy is down this script cannot reach Docker either, and
-#     Alloy (same proxy) cannot ship these lines until it recovers, so the
-#     per-host LokiShippingStalled rule owns that case.
+#     reader). Never paged from here: if the proxy is down this script
+#     cannot reach Docker either, and Alloy (same proxy) cannot ship these
+#     lines until it recovers, so the per-host LokiShippingStalled rule owns
+#     that case.
 set -u
 # Grace window (seconds) to wait for a recreate `start` before paging a 130/137/143
 # die. busybox date/read only; state lives in /tmp like the rate-limit state.
