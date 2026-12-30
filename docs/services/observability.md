@@ -23,7 +23,7 @@ Metrics + alerting live on the independent monitor [[kdk-mon-01]]; logs live on 
 | Field | Value |
 |---|---|
 | Metrics/alerts | Prometheus + Alertmanager (→ Pushover for all; **critical also → email** via the Proton bridge) + Grafana on [[kdk-mon-01]]. Standard: [alerting](../runbooks/pushover-alerts.md#the-standard) |
-| Logs | Loki 3.7.11 on [[kdk-log-01]] (`10.1.20.21`), storage on the VM disk (`/opt/kdk-lab/loki/data`, PBS vzdump of VM 320), 30-day retention; ruler: 18 rule files / 115 alerts (`stacks/loki/rules/`, see Alert rules) → Alertmanager |
+| Logs | Loki 3.7.11 on [[kdk-log-01]] (`10.1.20.21`), storage on the VM disk (`/opt/kdk-lab/loki/data`, PBS vzdump of VM 320), 30-day retention; ruler: 18 rule files / 118 alerts (`stacks/loki/rules/`, see Alert rules) → Alertmanager |
 | Collection | per-host `observability-agent` (cAdvisor + Alloy + **docker-event-watch**); `node-exporter` stack on kdk-dkr-01, kdk-dkr-dmz-01, kdk-log-01 and kdk-dkr-04 |
 | Images | `prom/prometheus:v3.17.0`, `prom/alertmanager:v0.35.1`, `prom/blackbox-exporter:v0.30.0`, `grafana/grafana:13.4.1`, `ghcr.io/mrlhansen/idrac_exporter:2.6.3`, `tigerblue77/dell_idrac_fan_controller:v1.117` (`monitoring`); `grafana/loki:3.7.11`, `grafana/alloy:v1.23.0` (`loki`); `ghcr.io/google/cadvisor:v0.62.0`, `grafana/alloy:v1.23.0`, `docker:29.10.2-cli`, `ghcr.io/tecnativa/docker-socket-proxy:v0.5.0` (`observability-agent`); `prom/node-exporter:v1.13.1` (`node-exporter`); all digest-pinned |
 | Weekly security jobs | [[advisory-watch]] (upstream advisories vs pinned tags, kdk-log-01) and [[trivy-scan]] (Trivy on every compose host, 7), both into Loki; Grafana → Security → Security Advisories |
@@ -39,7 +39,7 @@ Metrics + alerting live on the independent monitor [[kdk-mon-01]]; logs live on 
 ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/ready'        # ready (Loki; from an allowlisted source)
 curl -s http://10.1.20.30:9090/api/v1/targets | grep -c '"up"'        # cadvisor/node/blackbox targets up
 ssh kdkadmin@10.1.20.30 'curl -sG http://10.1.20.21:3100/loki/api/v1/label/host/values'   # 10 hosts: the 7 compose hosts + kdk-hyp-01, kdk-gw-01, kdk-dns-01
-ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'    # 115 (see Alert rules)
+ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'    # 118 (20 groups, see Alert rules)
 ssh kdkadmin@10.1.20.30 'sudo docker logs --tail 3 fanctl-hyp'        # temps logged, profile applied
 ```
 
@@ -138,6 +138,9 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `HostSudoFailure` | `hosts.yml` | warning | sudo refused a request on … | [hosts](../runbooks/security-alerts.md#hosts) |
 | `HostSudoByUnexpectedUser` | `hosts.yml` | warning | sudo used by … on … (only kdkadmin is expected) | [hosts](../runbooks/security-alerts.md#hosts) |
 | `HostUnknownImageOnDmz` | `hosts.yml` | warning | Unknown image … pulled or run on kdk-dkr-dmz-01 | [hosts](../runbooks/security-alerts.md#hosts) |
+| `UpsOnBattery` | `hosts.yml` | warning | upsmon (kdk-dkr-03 upsd container or kdk-hyp-01) logged an on-battery transition in the last 15m | [UPS power](../runbooks/pushover-alerts.md#ups-power) |
+| `UpsLowBattery` | `hosts.yml` | critical | Low battery within 30m of an on-battery line, or upsmon started a power-fail shutdown; low battery on line power alone does not page | [UPS power](../runbooks/pushover-alerts.md#ups-power) |
+| `NutClientCommsLost` | `hosts.yml` | warning | A syslog NUT client (kdk-hyp-01) logged `is unavailable` (no upsd answer for 5m+) and no reconnect since, held 2m | [UPS power](../runbooks/pushover-alerts.md#ups-power) |
 | `AdvisoryPinnedImageVulnerable` | `advisories.yml` | warning | …:… is affected by … (…) | [advisories](../runbooks/security-alerts.md#advisories) |
 | `AdvisoryNeedsReview` | `advisories.yml` | info | … (…) for …: pinned tag … not comparable, check by hand | [advisories](../runbooks/security-alerts.md#advisories) |
 | `TrivyFixableCritical` | `advisories.yml` | warning | … on … has a fixable CRITICAL vulnerability (…) | [advisories](../runbooks/security-alerts.md#advisories) |
@@ -164,7 +167,7 @@ Not in Loki: long-lived HA tokens (`ha_llat_count`, Prometheus on kdk-mon-01). R
 Check after a deploy:
 
 ```bash
-ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'   # 115 (via mon-01)
+ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/loki/api/v1/rules' | grep -c 'alert:'   # 118 (via mon-01)
 ssh kdkadmin@10.1.20.21 'sudo docker logs loki 2>&1 | grep -i -E "rule|ruler" | grep -i -E "err|fail" | tail'   # empty
 ```
 
@@ -178,7 +181,7 @@ ssh kdkadmin@10.1.20.21 'sudo docker logs loki 2>&1 | grep -i -E "rule|ruler" | 
 
 ## Observability
 
-This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `cadvisor` (7, one per compose host), `blackbox-icmp/-dns/-http-app`, `blackbox-service` (26 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). All route to Pushover; Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
+This *is* the observability. Prometheus jobs: `idrac`, `node-external` (13), `cadvisor` (7, one per compose host), `blackbox-icmp/-dns/-http-app/-dee`, `blackbox-service` (26 `*.kmkdp.com` targets incl. every admin.kmkdp.com tile). Alert rules: `thermal.yml` (idrac-exporter), `service.yml` (host/container/endpoint/cert, and the `probes` group: AdGuard VIP/resolvers, ICMP-only targets, DEE slots, see [probe jobs](../runbooks/pushover-alerts.md#probe-jobs)), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). All route to Pushover; Loki ruler alerts arrive at the same Alertmanager (`source="loki"`).
 
 ## Architecture
 

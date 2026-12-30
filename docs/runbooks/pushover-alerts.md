@@ -168,12 +168,50 @@ targets and/or blackbox probes are unreachable at once (`count(up==0) +
 count(probe_success==0) >= 10`, `for: 2m`) — a correlated reachability loss, not
 one service. It **inhibits** the per-target reachability alerts
 (`InstanceDown` / `EndpointDown` / `SmartHomeEndpointDown` / `CadvisorDown` /
-`NetExporterDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
-was ~18 targets down → 15+ pages without this).
+`NetExporterDown` / `SmartHomeProbeExporterDown` / `IdracExporterDown`, the
+Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, and the
+[probe-job](#probe-jobs) `DnsResolverDown` / `PingTargetDown` /
+`DeeEncoderDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
+was ~18 targets down → 15+ pages without this). `DnsServiceDown` is not
+inhibited: kdk-mon-01 resolves through the AdGuard VIPs, so a full DNS outage
+can fire the blackout too, and the DNS page is the cause. It is delivered only
+while `.54` (or any resolver) still answers: kdk-mon-01 and the Alertmanager
+container resolve only through `10.1.1.53`/`.54`, and the mail bridge host only
+through `.53`. With every replica or both VIPs down, the Pushover API cannot be
+resolved and nothing is delivered until DNS returns; a non-AdGuard fallback
+resolver for Alertmanager is a separate follow-up.
 
 | Alert | First checks |
 |---|---|
-| `MonitoringBlackout` (critical) | Don't assume each service failed. Open Alertmanager to see which targets are down; they are usually one host/subnet or the monitor's own uplink. Check the kdk-mon-01 uplink/DNS and the path to the affected hosts first, then the stacks |
+| `MonitoringBlackout` (critical) | Don't assume each service failed. Open Alertmanager to see which targets are down; they are usually one host/subnet or the monitor's own uplink. With `DnsServiceDown` firing as well, fix DNS first. Otherwise check the kdk-mon-01 uplink/DNS and the path to the affected hosts first, then the stacks |
+
+## Probe jobs
+
+`stacks/monitoring/prometheus/rules/service.yml`, `probes` group (`scope:
+probes`). The `blackbox-dns`, `blackbox-icmp` and `blackbox-dee` jobs in
+`prometheus.yml` had no rule of their own until 2026-12-29 (alert audit M5);
+they only counted towards `MonitoringBlackout`. The guards keep one fault to
+one page: a resolver or ping target whose host is a `node-external` host is
+`InstanceDown`'s page, and a kdk-mon-01 uplink loss (probes and node scrapes
+down together) is `MonitoringBlackout`'s.
+
+| Alert | First checks |
+|---|---|
+| `DnsServiceDown` (critical) | The VIP `10.1.1.53` (clients use `.53`/`.54`; only `.53` is probed), or all three AdGuard replicas, failed the `scrypted.kmkdp.com` lookup for 3m while at least one resolver host answers its node scrape. Clients on `.53` fail or wait for the `.54` fallback. `dig @10.1.1.53 scrypted.kmkdp.com` and the same against `.54` and `.120`/`.121`/`.122`; then keepalived on the replica holding the VIP. Inhibits `DnsResolverDown` |
+| `DnsResolverDown` | One replica (`10.1.1.120`–`.122`) failed the lookup for 5m while its host is up; the VIP still serves. Check that host's AdGuard container, and adguardhome-sync if it answers with the wrong address (the probe needs a `10.1.30.x` A record) |
+| `PingTargetDown` | No ICMP reply for 5m from a target with no node_exporter: the gateway `10.1.1.1`, the UniFi console `10.1.3.1` (both kdk-gw-01) or a BMC (`10.1.3.86` hyp-01, `10.1.3.25` nas-01). A BMC's `IdracExporterDown` is inhibited for the same `instance`; on recovery `IdracExporterDown` (120 s scrape) can outlive `PingTargetDown` and send one stray warning, which resolves on its own. A dead gateway is not this alert: it cuts every off-VLAN target and fires `MonitoringBlackout` |
+| `DeeEncoderDown` | A DEE wrapper `/healthz` (`kdk-dee-01` `10.1.1.130`, `kdk-dee-02` `10.1.1.131`, Windows VMs on kdk-hyp-01) failed for 10m. Tdarr lossless-audio jobs on that slot fail. Check the VM in Proxmox and its `dee-wrapper` scheduled task ([kdk-dee-01](../hosts/kdk-dee-01.md)). tdarr-verify (hourly) pages the same fault straight to Pushover |
+
+Backtest, 2026-11-29 to 12-29 (30 s steps, live Prometheus): every failure of
+these jobs longer than 1 min fell in three events, the rest were single
+30–60 s probe misses (DEE 12-09 to 12-11, the dkr-01 ping 12-01), and none of
+the four rules would have paged for any of them (all times UTC). 12-12 22:28
+UTC was the DMZ VM, 3 min (`MonitoringBlackout` fired 22:29–22:31 UTC);
+12-17 00:17 UTC was a ~2 min network blip with 61 targets down (shorter than
+every `for:`; the blackout stayed pending); 12-28 18:26–18:35 UTC was
+kdk-hyp-01 down ~9 min with its VMs, dns-01 and both DEE slots included
+(`MonitoringBlackout` fired 18:27–18:36 UTC; dns-01's host was down; DEE stayed
+under 10m).
 
 ## Smart-home availability
 
@@ -198,6 +236,23 @@ idrac-exporter (Redfish), independent of any fan controller.
 | `HostInletTempHigh` | Inlet air above 30C for 10m — ambient/room cooling issue |
 | `FanUnhealthy` | A chassis fan reports a non-OK health status |
 | `FansPinnedHigh` | Peak fan speed above 10000 RPM for 20m. Expected while the fan controller is in monitoring-only mode; otherwise sustained load or stopped fan control |
+
+## UPS power
+
+`stacks/loki/rules/hosts.yml` (`scope: hosts`), Loki ruler. The rules read the
+upsmon notify lines that the `nut` container on kdk-dkr-03 (`service_name="upsd"`)
+and kdk-hyp-01's `nut-monitor` (syslog) both write. upsmon logs each change only
+once, so each alert holds for its window and then resolves. A resolved alert
+does not mean the power is back. Check first, read-only:
+`ssh kdkadmin@10.1.30.22 'sudo docker exec nut-upsd-1 upsc eaton-5px@localhost' | grep -E 'ups.status|battery.(charge|runtime):'`.
+See [NUT](../services/nut.md) for the setup and the attended-only rules.
+**Never restart or recreate the nut container to clear one of these alerts.**
+
+| Alert | First checks |
+|---|---|
+| `UpsOnBattery` | The UPS went on battery: a mains loss, or possibly its monthly battery self-test. It pages on the first on-battery line and resolves 15m later. `ups.status` `OB` = still on battery; `OL` = power is back. A 5 s blip (2026-12-10 03:11Z) pages once. If it stays `OB`, hyp-01 and the NAS shut down by themselves at low battery, which comes at `battery.runtime` 360 s: about **4-7 min after going on battery** at today's load (`battery.runtime` read 623-780 s on 2026-12-29). Check `upsc eaton-5px@10.1.30.22 \| grep -E '^(ups.status\|battery.runtime):'` |
+| `UpsLowBattery` (critical) | Low battery within 30m of an on-battery line, or upsmon logged a power-fail shutdown (`Executing automatic power-fail shutdown`, `Auto logout and shutdown proceeding`, `forced shutdown in progress`). kdk-hyp-01 (with kdk-dkr-01, kdk-log-01, kdk-dee-01) and kdk-nas-01 are powering off. kdk-log-01 runs this ruler as a VM on hyp-01, and hyp-01 shuts down as soon as low battery is set on battery (1m evaluation plus a 30s group wait), so this page may never be sent. If low battery is already set when mains drops, hyp-01 goes down within seconds and **neither** UPS rule may be sent. `UpsOnBattery` is dependable only when the shutdown is minutes away. When power is back and `ups.status` is `OL`, start hyp-01 from iDRAC. A shutdown line while `OL` is the 2026-10-26 failure (comms lost during a battery self-test), see [NUT](../services/nut.md#incident-2026-10-26-upsd-restart-shut-proxmox-down-ups-was-fine). Low battery **on line power** does not page: the runtime estimate dips under the 360 s override at load peaks (19 lines from 11-30 to 12-13) |
+| `NutClientCommsLost` | upsmon on that host logged `UPS … is unavailable` (more than 5 min without an answer from upsd) and has not reconnected, held 2m. That client gets no shutdown signal while this fires. The ~2 min blips (a kdk-dkr-03 or switch reboot) never reach it. It reliably covers upsd or kdk-dkr-03 being down. It does **not** cover a network-path outage from hyp-01: rsyslog queues the lines, Loki stamps them on arrival, and the batch arrives with `established` and cancels the alert. Check that kdk-dkr-03 is up and `nut-upsd-1` is running; run `upsc eaton-5px@10.1.30.22 ups.status` from the client and `journalctl -u nut-monitor -n 30` on it. Stale data from upsd (it lost the card at 10.1.3.63) also shows here: see [NUT troubleshooting](../services/nut.md#troubleshooting) |
 
 ## Alerting pipeline
 

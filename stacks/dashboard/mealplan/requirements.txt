@@ -9,10 +9,11 @@ pyyaml==6.0.5
 # events. Transitive deps pinned too (recurring-ical-events wants dateutil < 3).
 icalendar==7.3.3
 recurring-ical-events==3.10.3
-x-wr-timezone==2.0.1
+x-wr-timezone==3.0.0
 python-dateutil==2.9.0.post0
 tzdata==2026.6
 typing-extensions==4.16.0
+# Flask's (x-wr-timezone 3 needs it only for its [cli] extra).
 click==8.5.1
 # Kitchen device pairing: the QR code for the pairing link (pure Python, no deps).
 segno==1.6.6
