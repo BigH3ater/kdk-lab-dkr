@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: no
 secrets: []
-updated: 2026-12-06
+updated: 2026-12-29
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -24,7 +24,7 @@ Daily one-shot that runs `scripts/vault-lint.py --json` against the headless-syn
 | Image | `python:3.12.16-alpine`, uid 1000, read-only rootfs, no caps, 256 MB |
 | Input | `/opt/kdk-lab/obsidian/vault` → `/vault:ro`; `scripts/vault-lint.py` and `stacks/vault-lint/run.py` from the repo clone |
 | Output | Loki `{job="vault-lint", host="kdk-dkr-01"}`, one JSON line per run (`status`, `today` + the twelve counts in the script's docstring), same line on stdout |
-| Network | default bridge, only for the push to Loki on 10.1.20.21:3100 (a one-shot exits before Alloy can scrape it) |
+| Network | default bridge, only for the push to Loki on 10.1.20.21:3100 (the push predates the host Alloy listing exited containers on 2026-12-29; the Alloy copy is `{job="docker", container="vault-lint"}`, the rules read `{job="vault-lint"}`) |
 | Exit | 0 ok (findings are a metric, not a failure) · 3 vault missing/empty · 4 lint script failed · 5 Loki push failed |
 | Blast radius | none: reads the vault read-only, writes only Loki |
 
