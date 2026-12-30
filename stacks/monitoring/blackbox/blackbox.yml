@@ -20,6 +20,8 @@ modules:
       validate_answer_rrs:
         fail_if_not_matches_regexp: ["scrypted.kmkdp.com.*\\s+A\\s+10\\.1\\.30\\.\\d+"]
 
+  # Strict: only a 2xx is UP (redirects are followed). Used by blackbox-service
+  # for anonymous app paths, so an Authelia 401 or a Traefik 403/404 is DOWN.
   http_2xx:
     prober: http
     timeout: 10s
@@ -46,3 +48,25 @@ modules:
   tcp_connect:
     prober: tcp
     timeout: 5s
+
+  # LDAPS: a full TLS handshake, verified against the system CAs for the target
+  # host name, so it also exports probe_ssl_earliest_cert_expiry (the
+  # TLSCertExpiringSoon rule then covers the LDAPS cert).
+  tcp_tls:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4
+      tls: true
+
+  # SMTP: the server's own 220 greeting, then a clean QUIT (blackbox appends \n
+  # to a send, so "QUIT\r" goes out as QUIT CRLF).
+  smtp_banner:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4
+      query_response:
+        - expect: "^220 "
+        - send: "QUIT\r"
+        - expect: "^221 "

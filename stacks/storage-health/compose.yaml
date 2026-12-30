@@ -23,6 +23,9 @@ services:
       # kdk-dkr-01's set; kdk-dkr-04 overrides NFS_MOUNTS to "media backup linux-tools 3d-prints insta360-upload insta360-flat immich".
       NAS_IP: "${NAS_IP:-172.16.30.2}"
       NFS_MOUNTS: "${NFS_MOUNTS:-media backup dee-exchange}"   # dkr-01 default; /mnt/loki released 2026-10-29 (Loki on kdk-log-01)
+      # One status line per run straight to Loki (rule StorageHealthMissing). The
+      # host label is `hostname` (host networking: the host's own name).
+      LOKI_URL: "${LOKI_URL:-http://10.1.20.21:3100}"
     volumes:
       - /etc/kdk:/kdk
       - ./verify.sh:/verify.sh:ro

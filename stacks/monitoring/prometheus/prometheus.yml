@@ -157,47 +157,103 @@ scrape_configs:
         replacement: blackbox-exporter:9115
 
   # --- migrated *.kmkdp.com services (HTTPS via Traefik) --------------------
-  # http_app accepts 2xx/3xx/401/403, so a ForwardAuth 302 to sso counts as
-  # UP. Also yields probe_ssl_earliest_cert_expiry for cert-expiry alerting.
+  # Every target here feeds EndpointDown (rules/service.yml) and the
+  # admin.kmkdp.com tile dots (stacks/dashboard/mealplan/admin.py TILES: change a
+  # URL here and there together; test_every_tile_probe_is_a_prometheus_target).
+  # The blackbox module is chosen per target group (__tmp_module -> module param,
+  # relabel below); the job default is http_app.
+  #
+  # Rule: a probe must reach the APP. Authelia answers an anonymous probe with
+  # 401 (no Accept: text/html, so no 302), and http_app counts 401/403 as UP, so
+  # a probe of a ForwardAuth'd "/" only proved Authelia was up (audit M3,
+  # 2026-12-29: wger answered 502 on its API while its "/" probe read UP).
+  # So: an anonymous app path (an Authelia bypass for exactly that path, or a
+  # router with no ForwardAuth) probed with http_2xx, which fails on 401/403 --
+  # a removed bypass shows DOWN instead of silently reading UP again.
   - job_name: blackbox-service
     metrics_path: /probe
     params: {module: [http_app]}
     static_configs:
-      - targets:
-          - "https://komodo.kmkdp.com"
-          - "https://docs.kmkdp.com/healthz"   # anonymous nginx path (Authelia bypass ^/healthz$)
-          - "https://sso.kmkdp.com"
-          - "https://users.kmkdp.com"
-          - "https://seerr.kmkdp.com"
-          - "https://jellyfin.kmkdp.com"
-          - "https://immich.kmkdp.com"
-          # *arr apps: probe the anonymous /ping (Authelia bypass rule for exactly
-          # ^/ping$) so the probe reaches the app instead of logging an Authelia
-          # denial every 15 s. Bazarr/SABnzbd/Tdarr have no confirmed anonymous
-          # health path yet and still probe / (ForwardAuth 302 = UP).
+      # Strict (http_2xx): the app itself answers 2xx on an anonymous path.
+      - labels: {__tmp_module: http_2xx}
+        targets:
+          - "https://docs.kmkdp.com/healthz"            # nginx; Authelia bypass ^/healthz$
+          # *arr apps: anonymous /ping (Authelia bypass ^/ping$, {"status":"OK"})
           - "https://sonarr.kmkdp.com/ping"
           - "https://radarr.kmkdp.com/ping"
           - "https://prowlarr.kmkdp.com/ping"
-          - "https://bazarr.kmkdp.com"
-          - "https://sabnzbd.kmkdp.com"
-          - "https://tdarr.kmkdp.com"
-          # admin.kmkdp.com tiles (added 2026-11-10 so every tile has a dot).
-          # Anonymous health paths where the app has one, else / (ForwardAuth
-          # 302 -> 401 = UP). opds/kosync answer 404 at /, so probe their paths.
-          - "https://trailarr.kmkdp.com"
-          - "https://jellystat.kmkdp.com"
-          - "https://lazylibrarian.kmkdp.com"
+          - "https://trailarr.kmkdp.com/status"         # bypass ^/status$, {"status":"healthy"}
+          - "https://alertmanager.kmkdp.com/-/healthy"  # bypass ^/-/healthy$, "OK"
+          - "https://users.kmkdp.com/health"            # LLDAP; bypass ^/health$, empty 200
+          - "https://nexroll.kmkdp.com/health"          # bypass ^/health$, {"status":"healthy"}
+          - "https://search.kmkdp.com/healthz"          # SearXNG; bypass ^/healthz$ (existing)
+          # Routers with no ForwardAuth on these paths (the app's own auth):
+          - "https://komodo.kmkdp.com/listener/"        # komodo-listener router (HMAC webhooks); Core serves 200
+          - "https://lazylibrarian.kmkdp.com/api"       # lazylibrarian-api router; 200 "Missing parameter: apikey"
+          - "https://wger.kmkdp.com/api/v2/version/"    # wger-open router; "2.7.0"
+          - "https://wizarr.kmkdp.com/favicon.ico"      # wizarr-public router
           - "https://audiobookshelf.kmkdp.com/healthcheck"
-          - "https://wizarr.kmkdp.com"
-          - "https://opds.kmkdp.com/opds"            # 401 without Basic auth = UP
           - "https://kosync.kmkdp.com/healthcheck"
           - "https://grafana.kmkdp.com/api/health"
-          - "http://10.1.20.30:9090/-/healthy"       # Prometheus on its published port
-          - "https://alertmanager.kmkdp.com"
+          - "https://silo.kmkdp.com/api/v1/health"
+          - "https://silo-jf.kmkdp.com/System/Info/Public"  # Jellyfin-compat port; 404 at /
+          - "https://libreseerr.kmkdp.com"              # own login page (302 -> 200)
+          - "https://learn.kmkdp.com"                   # static site (network-sre-learning repo)
+          # Direct on a published VLAN-20 port (no Traefik):
+          - "http://10.1.20.30:9090/-/healthy"          # Prometheus
+          - "http://10.1.20.20:8266/api/v2/status"      # Tdarr server (node RPC port)
+          - "http://10.1.20.20:8080/heartbeat"          # 1Password Connect API
+      # Route-level (http_app): the auth gate answers, not the app. Kept for the
+      # route, DNS and the TLS cert. Traefik's docker provider drops the router of
+      # a stopped, unhealthy or starting container (keepContainer, no
+      # allowEmptyServices here), so the probe then sees Traefik's 404 = DOWN
+      # (20 blackbox-service instances showed such 404s during recreates in the
+      # 30 days to 2026-12-29). That only watches the container CARRYING the
+      # router labels and its healthcheck: a hang the healthcheck misses, or a
+      # dead app behind a still-healthy sidecar, is NOT caught.
+      - targets:
+          - "https://sso.kmkdp.com"                     # Authelia itself
+          - "https://seerr.kmkdp.com"
+          - "https://jellyfin.kmkdp.com"
+          - "https://immich.kmkdp.com"
           - "https://recipes.kmkdp.com"
-          - "https://wger.kmkdp.com"
           - "https://budget.kmkdp.com"
+          - "https://opds.kmkdp.com/opds"               # the app's own Basic auth 401
+          - "https://kitchen.kmkdp.com"                 # dashboard-mealplan's own 401 (device cookie); same container as home/admin
+          - "https://tdarr.kmkdp.com"                   # route + cert; the app is probed on :8266 above
+          # ForwardAuth 401. No anonymous health path that leaks nothing:
+          # SABnzbd's is /api?mode=version and Jellystat's /auth/isConfigured,
+          # both return the app version. SABnzbd has no healthcheck either, so a
+          # hung SABnzbd still reads UP here (known gap).
+          - "https://sabnzbd.kmkdp.com"
+          - "https://jellystat.kmkdp.com"
+          # Bazarr: /api/system/ping is anonymous, but an Authelia bypass for it
+          # would expose the API key (see the bypass note in authelia
+          # configuration.yml), so it stays route-level. No healthcheck either.
+          - "https://bazarr.kmkdp.com"
+          - "https://home.kmkdp.com"                    # mealplan; the kitchen probe reaches the app
+          - "https://admin.kmkdp.com"                   # mealplan
+          - "https://house.kmkdp.com"                   # router on house-planner-web (static nginx); a dead api is not seen
+          # Traefik admin-sources ipAllowList 403 (mon-01 is not an admin source;
+          # do not add it). hermes/opencode: the router is on the caddy
+          # *-web-proxy sidecar, whose healthcheck is a static "ok" on :8081, so
+          # this only proves the route and the sidecar, NOT the agent behind it.
+          - "https://hermes.kmkdp.com"
+          - "https://opencode.kmkdp.com"
+          - "https://quest.kmkdp.com"                   # study-quest (obsidian-study-quest repo)
+          - "https://research.kmkdp.com"                # stock-research repo
+      # TCP services. LDAPS: TLS handshake + cert expiry (TLSCertExpiringSoon
+      # covers the LDAPS cert). The Proton bridge's :25 is socat in front of the
+      # bridge's 127.0.0.1:1025, so a bare connect only proves socat; expect the
+      # bridge's own 220 banner.
+      - labels: {__tmp_module: tcp_tls}
+        targets: ["lldap.kmkdp.com:6360"]
+      - labels: {__tmp_module: smtp_banner}
+        targets: ["10.1.20.20:25"]
     relabel_configs:
+      - source_labels: [__tmp_module]
+        regex: (.+)
+        target_label: __param_module
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
