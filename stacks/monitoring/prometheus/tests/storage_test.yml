@@ -1,0 +1,365 @@
+# promtool unit tests for the storage rules in service.yml (hosts group):
+# HostInodesLow, ZfsPoolDegraded, ZfsPoolNotOnline, ZfsPoolMissing,
+# ZfsPoolSpaceLow, ZfsDatasetSpaceLow,
+# NfsMountUnresponsive, NfsMountMissing (alert audit M6, 2026-12-29).
+# Sizes are the live 2026-12-29 values where a case says "today".
+# Run from the repo root:
+#   docker run --rm -v "$PWD/stacks/monitoring/prometheus:/p:ro" \
+#     prom/prometheus:v3.16.0 promtool test rules /p/tests/*_test.yml
+rule_files:
+  - ../rules/service.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ZfsPoolDegraded / ZfsPoolNotOnline: one series per state, 1 on the current
+  # one. tankz3 stays online (silent). vmpool goes DEGRADED at 10m: a warning
+  # after for: 5m, never the critical. At 20m it goes FAULTED: the warning
+  # resolves and the critical fires after 5m.
+  - interval: 1m
+    input_series:
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="tankz3",state="online"}'
+        values: '1x40'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="tankz3",state="degraded"}'
+        values: '0x40'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="online"}'
+        values: '1x9 0x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="degraded"}'
+        values: '0x9 1x10 0x20'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="faulted"}'
+        values: '0x19 1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ZfsPoolDegraded
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ZfsPoolDegraded
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ZfsPoolDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "10.1.3.5:9100"
+              zpool: vmpool
+              state: degraded
+            exp_annotations:
+              summary: "storage: ZFS pool vmpool is degraded (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "Pool vmpool on 10.1.3.5:9100 has been DEGRADED for 5m: a disk failed or dropped out and the pool runs without full redundancy. `sudo zpool status -x vmpool` on the host; replace or reseat the disk. It stays DEGRADED until the replacement resilver finishes."
+      - eval_time: 16m
+        alertname: ZfsPoolNotOnline
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: ZfsPoolNotOnline
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ZfsPoolDegraded
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ZfsPoolNotOnline
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "10.1.3.5:9100"
+              zpool: vmpool
+              state: faulted
+            exp_annotations:
+              summary: "storage: ZFS pool vmpool is faulted (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "Pool vmpool on 10.1.3.5:9100 has been faulted for 5m: its data is unavailable or I/O is suspended. `sudo zpool status -v vmpool` on the host, then the disks, HBA and cabling it names."
+
+  # ZfsPoolMissing: all four pools reporting = silent. tankz3's series vanish at
+  # 5m with the exporter up (not imported after a boot): critical after 10m.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="10.1.3.5:9100"}'
+        values: '1x30'
+      - series: 'up{job="node-external",instance="10.1.1.100:9100"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="tankz3",state="online"}'
+        values: '1x4 _x26'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="vmpool",state="online"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.3.5:9100",zpool="boot-pool",state="online"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.1.100:9100",zpool="rpool",state="online"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ZfsPoolMissing
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ZfsPoolMissing
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: ZfsPoolMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: external-monitor
+              scope: hosts
+              instance: "10.1.3.5:9100"
+              zpool: tankz3
+            exp_annotations:
+              summary: "storage: ZFS pool tankz3 not imported (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "node_exporter on 10.1.3.5:9100 is up but has reported no state for pool tankz3 for 10m: the pool is not imported, so none of its datasets or shares exist. `sudo zpool list` and `sudo zpool import` (lists importable pools, imports nothing) on the host."
+
+  # ZfsPoolMissing while the NAS exporter is down: InstanceDown owns it. rpool
+  # (hyp-01, exporter up) still reports, so nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="10.1.3.5:9100"}'
+        values: '0x30'
+      - series: 'up{job="node-external",instance="10.1.1.100:9100"}'
+        values: '1x30'
+      - series: 'node_zfs_zpool_state{job="node-external",instance="10.1.1.100:9100",zpool="rpool",state="online"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ZfsPoolMissing
+        exp_alerts: []
+
+  # ZfsPoolSpaceLow: today's free space on every pool is silent; tankz3 under
+  # 8 TiB and boot-pool under 40 GiB page after 30m.
+  - interval: 1m
+    input_series:
+      # tankz3: 39220 GiB free today, then 7 TiB from 5m
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="tankz3",mountpoint="/mnt/tankz3"}'
+        values: '42111819890688x4 7696581394432x60'
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="vmpool",mountpoint="/mnt/vmpool"}'
+        values: '1635300392960x64'
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.1.100:9100",fstype="zfs",device="rpool",mountpoint="/rpool"}'
+        values: '1220840275968x64'
+      # boot-pool: 440 GiB today, then 30 GiB
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="boot-pool/ROOT/25.10.6",mountpoint="/"}'
+        values: '472446402560x4 32212254720x60'
+      # a child dataset with the same free space must not page as a pool
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="tankz3/media",mountpoint="/mnt/tankz3/media"}'
+        values: '42111819890688x4 7696581394432x60'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ZfsPoolSpaceLow
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ZfsPoolSpaceLow
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: ZfsPoolSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "10.1.3.5:9100"
+              fstype: zfs
+              device: tankz3
+              mountpoint: /mnt/tankz3
+              zpool: tankz3
+            exp_annotations:
+              summary: "storage: ZFS pool tankz3 below ~10% free (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "Only 7TiB free in pool tankz3 on 10.1.3.5:9100 for 30m. ZFS slows down past ~90% full and every dataset in the pool runs out together. Find the growth (`sudo zfs list -o name,used,usedbysnapshots -s used -r tankz3`), then prune snapshots or data."
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "10.1.3.5:9100"
+              fstype: zfs
+              device: boot-pool/ROOT/25.10.6
+              mountpoint: /
+              zpool: boot-pool
+            exp_annotations:
+              summary: "storage: ZFS pool boot-pool below ~10% free (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "Only 30GiB free in pool boot-pool on 10.1.3.5:9100 for 30m. ZFS slows down past ~90% full and every dataset in the pool runs out together. Find the growth (`sudo zfs list -o name,used,usedbysnapshots -s used -r boot-pool`), then prune snapshots or data."
+
+  # ZfsDatasetSpaceLow: a quota dataset near its limit pages; a big dataset in a
+  # pool with plenty of space, the k3s pvc-* leftovers and `/` do not.
+  - interval: 1m
+    input_series:
+      # tankz3/laptop-backup: 300 GiB quota, 218 GiB free today, 20 GiB from 5m
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="tankz3/laptop-backup",mountpoint="/mnt/tankz3/laptop-backup"}'
+        values: '322122547200x64'
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="tankz3/laptop-backup",mountpoint="/mnt/tankz3/laptop-backup"}'
+        values: '234075717632x4 21474836480x60'
+      # tankz3/media today: 81399 GiB size, 39220 GiB free (48%)
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="tankz3/media",mountpoint="/mnt/tankz3/media"}'
+        values: '87401353330688x64'
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="tankz3/media",mountpoint="/mnt/tankz3/media"}'
+        values: '42111819890688x64'
+      # a k3s leftover at 0 free (excluded)
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="vmpool/nfs/vols/pvc-e8757bb4-9fc4-41a0-b097-82a736e0b7c7",mountpoint="/mnt/vmpool/nfs/vols/pvc-e8757bb4-9fc4-41a0-b097-82a736e0b7c7"}'
+        values: '131072x64'
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="vmpool/nfs/vols/pvc-e8757bb4-9fc4-41a0-b097-82a736e0b7c7",mountpoint="/mnt/vmpool/nfs/vols/pvc-e8757bb4-9fc4-41a0-b097-82a736e0b7c7"}'
+        values: '0x64'
+      # a nearly full ZFS `/` belongs to HostDiskSpaceLow, not this rule
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="10.1.1.100:9100",fstype="zfs",device="rpool/ROOT/pve-1",mountpoint="/"}'
+        values: '10737418240x64'
+      - series: 'node_filesystem_avail_bytes{job="node-external",instance="10.1.1.100:9100",fstype="zfs",device="rpool/ROOT/pve-1",mountpoint="/"}'
+        values: '536870912x64'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ZfsDatasetSpaceLow
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: ZfsDatasetSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "10.1.3.5:9100"
+              fstype: zfs
+              device: tankz3/laptop-backup
+              mountpoint: /mnt/tankz3/laptop-backup
+            exp_annotations:
+              summary: "storage: ZFS dataset tankz3/laptop-backup below 10% free (10.1.3.5:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "tankz3/laptop-backup (/mnt/tankz3/laptop-backup) on 10.1.3.5:9100 has 6.667% free for 30m. If ZfsPoolSpaceLow is not firing, the dataset's quota is the limit: raise it or clean up the writer (`sudo zfs get quota,refquota,used tankz3/laptop-backup`)."
+
+  # HostInodesLow: ext4 at 5% free inodes pages; ZFS at 0 (a full dataset) and
+  # an ext4 at 86% (dmz-01 / today) do not.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_files{job="node-external",instance="10.1.20.20:9100",fstype="ext4",device="/dev/sda1",mountpoint="/"}'
+        values: '1000000x40'
+      - series: 'node_filesystem_files_free{job="node-external",instance="10.1.20.20:9100",fstype="ext4",device="/dev/sda1",mountpoint="/"}'
+        values: '50000x40'
+      - series: 'node_filesystem_files{job="node-external",instance="192.168.191.20:9100",fstype="ext4",device="/dev/vda1",mountpoint="/"}'
+        values: '1000000x40'
+      - series: 'node_filesystem_files_free{job="node-external",instance="192.168.191.20:9100",fstype="ext4",device="/dev/vda1",mountpoint="/"}'
+        values: '860000x40'
+      - series: 'node_filesystem_files{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="vmpool/nfs/vols/pvc-x",mountpoint="/mnt/vmpool/nfs/vols/pvc-x"}'
+        values: '7x40'
+      - series: 'node_filesystem_files_free{job="node-external",instance="10.1.3.5:9100",fstype="zfs",device="vmpool/nfs/vols/pvc-x",mountpoint="/mnt/vmpool/nfs/vols/pvc-x"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: HostInodesLow
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: HostInodesLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "10.1.20.20:9100"
+              fstype: ext4
+              device: /dev/sda1
+              mountpoint: /
+            exp_annotations:
+              summary: "host: / below 10% free inodes (10.1.20.20:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "5% of the inodes on / are free on 10.1.20.20:9100: new files will fail with 'No space left on device' while df still shows free space. Look for a directory with millions of small files (docker build cache, a log or thumbnail tree)."
+
+  # NfsMountUnresponsive: a hung DMZ media mount (node_exporter's stuck-mount
+  # series) pages after 5m; a healthy mount and a non-NFS error do not.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_device_error{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/backup",mountpoint="/mnt/backup"}'
+        values: '0x20'
+      - series: 'node_filesystem_device_error{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/media",mountpoint="/mnt/media"}'
+        values: '0x4 _x20'
+      - series: 'node_filesystem_device_error{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/media",mountpoint="/mnt/media",device_error="mountpoint timeout"}'
+        values: '_x4 1x20'
+      - series: 'node_filesystem_device_error{job="node-external",instance="10.1.1.100:9100",fstype="fuse",device="/dev/fuse",mountpoint="/etc/pve",device_error="permission denied"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: NfsMountUnresponsive
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NfsMountUnresponsive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: hosts
+              job: node-external
+              instance: "192.168.191.20:9100"
+              fstype: nfs4
+              device: "172.16.30.2:/mnt/tankz3/media"
+              mountpoint: /mnt/media
+              device_error: mountpoint timeout
+            exp_annotations:
+              summary: "storage: NFS mount /mnt/media not responding (192.168.191.20:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "statfs on /mnt/media (172.16.30.2:/mnt/tankz3/media) on 192.168.191.20:9100 has failed for 5m (mountpoint timeout). Processes using it will hang in D state. Check the NAS and the storage path: docs/runbooks/storage-network.md#troubleshoot-a-hung-mount."
+
+  # NfsMountMissing: the four DMZ unit mounts present = silent (silo-scratch,
+  # an on-demand NFSv4 submount, is not checked); /mnt/insta360-flat
+  # unmounted at 5m pages after 10m. /mnt/media hung (size series gone, device
+  # error 1) is NfsMountUnresponsive's, not this one.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="192.168.191.20:9100"}'
+        values: '1x40'
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/media",mountpoint="/mnt/media"}'
+        values: '1x4 _x36'
+      - series: 'node_filesystem_device_error{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/media",mountpoint="/mnt/media",device_error="mountpoint timeout"}'
+        values: '_x4 1x36'
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/backup",mountpoint="/mnt/backup"}'
+        values: '1x40'
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/appdata",mountpoint="/mnt/appdata"}'
+        values: '1x40'
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/appdata/silo-scratch",mountpoint="/mnt/appdata/silo-scratch"}'
+        values: '1x40'
+      - series: 'node_filesystem_size_bytes{job="node-external",instance="192.168.191.20:9100",fstype="nfs4",device="172.16.30.2:/mnt/tankz3/insta360-flat",mountpoint="/mnt/insta360-flat"}'
+        values: '1x4 _x36'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NfsMountMissing
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: NfsMountMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: NfsMountMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: external-monitor
+              scope: hosts
+              instance: "192.168.191.20:9100"
+              mountpoint: /mnt/insta360-flat
+            exp_annotations:
+              summary: "storage: NFS mount /mnt/insta360-flat missing (192.168.191.20:9100)"
+              runbook: "docs/runbooks/pushover-alerts.md#storage-alerts"
+              description: "/mnt/insta360-flat is not mounted on 192.168.191.20:9100 (10m): apps there now write to the root disk or see an empty library. `systemctl status 'mnt-*.mount'` on the host, then `sudo systemctl restart <unit>`. If the mount was retired on purpose, delete its line from NfsMountMissing."
+
+  # NfsMountMissing while the exporter is down: every size series is gone, but
+  # InstanceDown owns that, so nothing here.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="192.168.191.20:9100"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: NfsMountMissing
+        exp_alerts: []
+
+  # NfsMountMissing while the exporter is up but its filesystem collector
+  # fails: every size series is gone at once, which is not a missing mount.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node-external",instance="192.168.191.20:9100"}'
+        values: '1x30'
+      - series: 'node_scrape_collector_success{job="node-external",instance="192.168.191.20:9100",collector="filesystem"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: NfsMountMissing
+        exp_alerts: []

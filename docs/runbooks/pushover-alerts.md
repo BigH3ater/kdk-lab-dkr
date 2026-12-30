@@ -154,10 +154,29 @@ service availability from kdk-mon-01's external vantage point.
 | `EndpointDown` (critical) | A `*.kmkdp.com` HTTPS probe failed 5m (a ForwardAuth 302 counts as up, so this is a real outage). Confirm it is an outage, not a deploy blip; check the stack on its host |
 | `CadvisorDown` | cAdvisor on the host is unscrapable 5m; container metrics are blind. Restart the `cadvisor` service |
 | `NetExporterDown` | A network exporter on kdk-dkr-01 (unpoller / adguard / snmp) is down 10m; the Network dashboards are blind, and with unpoller down so are the UniFi metric alerts. An unpoller that answers but cannot poll the controller does **not** trip this (it serves a cached snapshot, `up` stays 1): that is `UnifiExporterStale` ([UniFi network](#unifi-network)). Check the `net-exporters` stack |
-| `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance |
+| `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance. ZFS pools, datasets, NFS mounts and inodes: [Storage alerts](#storage-alerts) |
 | `HostMemoryHigh` | Available memory under 10% for 15m (kdk-nas-01 is excluded — its RAM is ZFS ARC). Find the hungry process/container |
 | `HostRebooted` | `node_boot_time_seconds` changed in the last 10m: the host rebooted, even if it was back before `InstanceDown`'s 5m (kdk-dkr-01, 2026-11-08: down ~90 s, nothing paged). Unplanned? `journalctl -b -1 -k \| tail -50` on the host for a lockup/panic (see `KernelOopsOrLockup`, [security-alerts.md#hosts](security-alerts.md#hosts)), then the hypervisor task log. Silence it for a planned reboot |
 | `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com) |
+
+## Storage alerts
+
+`stacks/monitoring/prometheus/rules/service.yml`, `hosts` group (`scope: hosts`),
+added 2026-12-29 (alert audit M6). They cover the ZFS pools on kdk-hyp-01
+(`rpool`) and kdk-nas-01 (`boot-pool`, `tankz3`, `vmpool`), quota datasets, the
+ext4/xfs inode tables, and the NFS client mounts as each host's node_exporter
+sees them. Tests: `stacks/monitoring/prometheus/tests/storage_test.yml`.
+
+| Alert | First checks |
+|---|---|
+| `ZfsPoolDegraded` | A pool has been DEGRADED for 5m (`node_zfs_zpool_state`): a disk failed or dropped out, data is still served without full redundancy. `sudo zpool status -x <pool>` on the host (NAS: `ssh kdkadmin@10.1.3.5`), identify the disk, replace or reseat it. A warning, not critical, because it can last days: the pool stays DEGRADED while the disk is on order **and through the replacement resilver, until the resilver finishes** |
+| `ZfsPoolNotOnline` (critical) | A pool has been FAULTED / SUSPENDED / UNAVAIL / REMOVED / OFFLINE for 5m: its data is unavailable or I/O is suspended. `sudo zpool status -v <pool>`, then the disks, HBA and cabling it names |
+| `ZfsPoolMissing` (critical) | The host's node_exporter is up but has reported no state for an expected pool (`tankz3`, `vmpool`, `boot-pool` on the NAS, `rpool` on hyp-01) for 10m: the pool is not imported (e.g. after a boot), so its datasets and shares are gone. `sudo zpool list`; `sudo zpool import` lists importable pools without importing. A new or retired pool needs its line in the rule |
+| `ZfsPoolSpaceLow` | The pool's free space (its root dataset's `avail`) is under a fixed amount per pool, about 10% of its size: `tankz3` 8 TiB, `vmpool` 160 GiB, `rpool` 150 GiB, `boot-pool` 40 GiB. A percentage does not work here: a dataset's df size is its own data plus the pool's free space, and node_exporter has no pool-size metric. `sudo zfs list -o name,used,usedbysnapshots -s used -r <pool>` for the growth. A new pool needs a line in the rule. The PBS datastore is `tankz3/PBS` (no quota), so `tankz3`'s line covers it |
+| `ZfsDatasetSpaceLow` | A dataset under 10% free **and** under 100 GiB free 30m. In practice a quota (e.g. `tankz3/laptop-backup`, 300 GiB) or a pool that is truly full. `sudo zfs get quota,refquota,used <dataset>`. The k3s leftovers `vmpool/nfs/vols/pvc-*` are excluded (two are at 0 free; owner clean-up item), and `/` belongs to `HostDiskSpaceLow` |
+| `HostInodesLow` | Under 10% free inodes on an ext4/xfs filesystem 30m: writes fail with "No space left on device" while `df -h` shows space. `sudo df -i` and look for a tree of millions of small files |
+| `NfsMountUnresponsive` | `statfs()` on an NFS mount failed for 5m. The mounts are `hard`, so a dead path hangs; node_exporter then marks the mount stuck (`device_error="mountpoint timeout"`) until it answers. Same checks as [Troubleshoot a hung mount](storage-network.md#troubleshoot-a-hung-mount). Fires on every NFS client (dkr-01, dkr-04, dmz-01); on dkr-01 and dkr-04 the hourly `storage-health` job pages the same fault straight to Pushover. Silence it for a planned NAS reboot |
+| `NfsMountMissing` | One of kdk-dkr-dmz-01's four unit mounts (`/mnt/media`, `/mnt/backup`, `/mnt/appdata`, `/mnt/insta360-flat`) is not mounted 10m (not while the exporter or its filesystem collector is down). `systemctl status 'mnt-*.mount'`, then restart the unit; containers that started on the empty directory need a restart afterwards. `/mnt/appdata/silo-scratch` is not checked: it is an on-demand NFSv4 submount that comes and goes. A mount retired on purpose: delete its line from the rule. dkr-01 and dkr-04 have the same check in `storage-health` (`NFS_MOUNTS`) |
 
 ## Monitoring blackout
 
@@ -235,6 +254,23 @@ idrac-exporter (Redfish), independent of any fan controller.
 | `HostInletTempHigh` | Inlet air above 30C for 10m — ambient/room cooling issue |
 | `FanUnhealthy` | A chassis fan reports a non-OK health status |
 | `FansPinnedHigh` | Peak fan speed above 10000 RPM for 20m. Expected while the fan controller is in monitoring-only mode; otherwise sustained load or stopped fan control |
+
+## UPS power
+
+`stacks/loki/rules/hosts.yml` (`scope: hosts`), Loki ruler. The rules read the
+upsmon notify lines that the `nut` container on kdk-dkr-03 (`service_name="upsd"`)
+and kdk-hyp-01's `nut-monitor` (syslog) both write. upsmon logs each change only
+once, so each alert holds for its window and then resolves. A resolved alert
+does not mean the power is back. Check first, read-only:
+`ssh kdkadmin@10.1.30.22 'sudo docker exec nut-upsd-1 upsc eaton-5px@localhost' | grep -E 'ups.status|battery.(charge|runtime):'`.
+See [NUT](../services/nut.md) for the setup and the attended-only rules.
+**Never restart or recreate the nut container to clear one of these alerts.**
+
+| Alert | First checks |
+|---|---|
+| `UpsOnBattery` | The UPS went on battery: a mains loss, or possibly its monthly battery self-test. It pages on the first on-battery line and resolves 15m later. `ups.status` `OB` = still on battery; `OL` = power is back. A 5 s blip (2026-12-10 03:11Z) pages once. If it stays `OB`, hyp-01 and the NAS shut down by themselves at low battery, which comes at `battery.runtime` 360 s: about **4-7 min after going on battery** at today's load (`battery.runtime` read 623-780 s on 2026-12-29). Check `upsc eaton-5px@10.1.30.22 \| grep -E '^(ups.status\|battery.runtime):'` |
+| `UpsLowBattery` (critical) | Low battery within 30m of an on-battery line, or upsmon logged a power-fail shutdown (`Executing automatic power-fail shutdown`, `Auto logout and shutdown proceeding`, `forced shutdown in progress`). kdk-hyp-01 (with kdk-dkr-01, kdk-log-01, kdk-dee-01) and kdk-nas-01 are powering off. kdk-log-01 runs this ruler as a VM on hyp-01, and hyp-01 shuts down as soon as low battery is set on battery (1m evaluation plus a 30s group wait), so this page may never be sent. If low battery is already set when mains drops, hyp-01 goes down within seconds and **neither** UPS rule may be sent. `UpsOnBattery` is dependable only when the shutdown is minutes away. When power is back and `ups.status` is `OL`, start hyp-01 from iDRAC. A shutdown line while `OL` is the 2026-10-26 failure (comms lost during a battery self-test), see [NUT](../services/nut.md#incident-2026-10-26-upsd-restart-shut-proxmox-down-ups-was-fine). Low battery **on line power** does not page: the runtime estimate dips under the 360 s override at load peaks (19 lines from 11-30 to 12-13) |
+| `NutClientCommsLost` | upsmon on that host logged `UPS … is unavailable` (more than 5 min without an answer from upsd) and has not reconnected, held 2m. That client gets no shutdown signal while this fires. The ~2 min blips (a kdk-dkr-03 or switch reboot) never reach it. It reliably covers upsd or kdk-dkr-03 being down. It does **not** cover a network-path outage from hyp-01: rsyslog queues the lines, Loki stamps them on arrival, and the batch arrives with `established` and cancels the alert. Check that kdk-dkr-03 is up and `nut-upsd-1` is running; run `upsc eaton-5px@10.1.30.22 ups.status` from the client and `journalctl -u nut-monitor -n 30` on it. Stale data from upsd (it lost the card at 10.1.3.63) also shows here: see [NUT troubleshooting](../services/nut.md#troubleshooting) |
 
 ## Alerting pipeline
 
