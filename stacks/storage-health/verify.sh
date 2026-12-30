@@ -59,7 +59,7 @@ push() {
 
 # One status line per run straight to Loki, {job="storage-health", host=<this
 # host>} (rule StorageHealthMissing, stacks/loki/rules/jobs.yml). Pushed directly
-# because this one-shot exits before Alloy's docker discovery sees it. Counts
+# so it does not depend on container-log shipping (Alloy). Counts
 # only, no problem text. host networking, so `hostname` is the host's name.
 # busybox wget, not the apk curl (a WAN outage must not stop the LAN push).
 # Bounded by timeout; a failed push never changes the run's result.

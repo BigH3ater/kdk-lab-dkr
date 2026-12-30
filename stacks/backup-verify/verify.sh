@@ -146,10 +146,11 @@ push() {
 
 # One status line per run straight to Loki, {job="backup-verify"} (rule
 # BackupVerifyMissing, stacks/loki/rules/backups.yml). Pushed directly because
-# this one-shot exits before Alloy's docker discovery sees it. Counts only: the
-# problem text quotes marker and status-file contents, so it stays in stdout and
-# Pushover. busybox wget, not the apk curl, so a WAN outage cannot stop the LAN
-# push. Bounded by timeout; a failed push never changes the exit code.
+# it must not depend on container-log shipping (Alloy also ships stdout now,
+# {job="docker", stack="backup-verify"}). Counts only: the problem text quotes
+# marker and status-file contents, so it is left to stdout and Pushover.
+# busybox wget, not the apk curl, so a WAN outage cannot stop the LAN push.
+# Bounded by timeout; a failed push never changes the exit code.
 loki_status() {   # $1 = ok|warn|fail
   [ -n "${LOKI_URL:-}" ] || return 0
   np=$(printf '%b' "$PROB" | grep -c '^- '); nw=$(printf '%b' "$WARN" | grep -c '^- ')

@@ -12,7 +12,7 @@ tags: [homelab/stack, tier/infra, status/new, security]
 
 # cloudflare-watch — read-only Cloudflare edge watch
 
-Two one-shots on [[kdk-log-01]] that read the `kmkdp.com` Cloudflare zone with a zone-scoped read-only token and print one JSON line per check to stdout, then push the same lines to Loki directly (`LOKI_URL`). The direct push is required because each run exits in seconds, so the host Alloy's `discovery.docker` (running containers only) never scrapes it — the same gap advisory-watch and trivy-scan avoid by pushing. `stacks/loki/rules/cloudflare.yml` pages. It answers "is the edge still configured and healthy the way we left it?" — tunnel up, Universal SSL valid, TLS/HSTS policy intact, and nobody changed the WAF rules or DNS without us noticing.
+Two one-shots on [[kdk-log-01]] that read the `kmkdp.com` Cloudflare zone with a zone-scoped read-only token and print one JSON line per check to stdout, then push the same lines to Loki directly (`LOKI_URL`). The direct push predates the host Alloy listing exited containers (2026-12-29); until then Alloy missed most runs, which exit in seconds. Alloy now also ships the same stdout as `{job="docker", container="cloudflare-watch"}`, so every query and rule selects the push stream with `job="cloudflare-watch"`; a bare `container=` selector counts each line twice. `stacks/loki/rules/cloudflare.yml` pages. It answers "is the edge still configured and healthy the way we left it?" — tunnel up, Universal SSL valid, TLS/HSTS policy intact, and nobody changed the WAF rules or DNS without us noticing.
 
 **Related:** [[observability]] · [[dmz-proxy]] · [[kdk-log-01]] · [security alerts runbook](../runbooks/security-alerts.md#cloudflare-watch)
 
@@ -35,7 +35,7 @@ Two one-shots on [[kdk-log-01]] that read the `kmkdp.com` Cloudflare zone with a
 ssh kdkadmin@10.1.20.21 'sudo docker logs cloudflare-watch 2>&1 | tail -4'   # 4 JSON lines, check=tunnel/edge_cert/zone_settings/firewall_events
 # From mon-01 (the laptop cannot reach Loki directly):
 ssh kdkadmin@10.1.20.30 "curl -sG http://10.1.20.21:3100/loki/api/v1/query_range \
-  --data-urlencode 'query={container=\"cloudflare-watch\"} | json | check=\"tunnel\"' --data-urlencode 'since=3h' | head -c 400"
+  --data-urlencode 'query={job=\"cloudflare-watch\", container=\"cloudflare-watch\"} | json | check=\"tunnel\"' --data-urlencode 'since=3h' | head -c 400"
 # Local dry run on a laptop with op (no container, writable state in /tmp):
 CF_API_TOKEN=$(op read op://kdk-cluster/cloudflare-monitor-ro/credential) \
   CF_ZONE=kmkdp.com STATE=/tmp/cfwatch.json python3 stacks/cloudflare-watch/watch.py
@@ -61,7 +61,7 @@ CF_API_TOKEN=$(op read op://kdk-cluster/cloudflare-monitor-ro/credential) \
 
 ## Observability
 
-Lines are pushed straight to Loki (job `cloudflare-watch`) and land under `{container="cloudflare-watch"}` and `{container="cloudflare-watch-weekly"}`. The five rules in `stacks/loki/rules/cloudflare.yml` are listed in [Observability → Alert rules](observability.md#alert-rules). firewall_events is deliberately not alerted (GraphQL analytics is forbidden for this token).
+Lines are pushed straight to Loki and land under `{job="cloudflare-watch", container="cloudflare-watch"}` and `{job="cloudflare-watch", container="cloudflare-watch-weekly"}` (keep the `job=`: the Alloy copy has `job="docker"`). The five rules in `stacks/loki/rules/cloudflare.yml` are listed in [Observability → Alert rules](observability.md#alert-rules). firewall_events is deliberately not alerted (GraphQL analytics is forbidden for this token).
 
 ## Architecture
 
@@ -86,4 +86,4 @@ Lines are pushed straight to Loki (job `cloudflare-watch`) and land under `{cont
 
 ## User Guide
 
-There is no UI. Read the lines in Grafana → Explore → Loki (`{container="cloudflare-watch"}`). An alert tells you what changed; the matching row in the [runbook](../runbooks/security-alerts.md#cloudflare-watch) says where to look. An intended WAF rule or DNS record change resolves itself: `CloudflareRuleDrift` pages once and resolves ~2h after the weekly run, which already recorded the new baseline. A `zone_settings` change you meant to keep is different: it fails every hourly run until the expected value is updated in `watch.py`.
+There is no UI. Read the lines in Grafana → Explore → Loki (`{job="cloudflare-watch", container="cloudflare-watch"}`). An alert tells you what changed; the matching row in the [runbook](../runbooks/security-alerts.md#cloudflare-watch) says where to look. An intended WAF rule or DNS record change resolves itself: `CloudflareRuleDrift` pages once and resolves ~2h after the weekly run, which already recorded the new baseline. A `zone_settings` change you meant to keep is different: it fails every hourly run until the expected value is updated in `watch.py`.
