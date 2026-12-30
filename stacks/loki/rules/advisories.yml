@@ -85,11 +85,11 @@ groups:
           (
             max by (host, repo) (max_over_time({job="trivy"} |= "fixable_critical="
               | logfmt | fixable_critical > 0
-              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` | unwrap fixable_critical [2h]))
+              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` | unwrap fixable_critical | __error__="" [2h]))
             > on (host, repo)
             max by (host, repo) (max_over_time({job="trivy"} |= "fixable_critical="
               | logfmt
-              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` | unwrap fixable_critical [15d] offset 2h))
+              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` | unwrap fixable_critical | __error__="" [15d] offset 2h))
           )
         for: 0m
         labels:

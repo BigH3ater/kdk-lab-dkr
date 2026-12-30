@@ -141,7 +141,7 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 
 ## Hosts
 
-`hosts.yml`: syslog from every host plus docker-event-watch on the DMZ host.
+`hosts.yml`: syslog from every host plus docker-event-watch on the DMZ host. Its UPS rules (`UpsOnBattery`, `UpsLowBattery`, `NutClientCommsLost`) are not security signals; their runbook is [UPS power](pushover-alerts.md#ups-power).
 
 | Alert | First checks |
 |---|---|
