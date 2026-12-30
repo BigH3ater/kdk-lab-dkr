@@ -73,12 +73,13 @@ Loki rules (`stacks/loki/rules/`), runbook [security alerts → mobile apps](../
 
 Upgraded from 2.39.0 to 3.0.1 (upstream release notes: v3.0.0, v3.0.1; auth background: upstream discussion #4460).
 
-- **Legacy tokens are gone.** The server accepts API keys (`type: api`) and the short-lived JWT access tokens only. Every lab consumer (abs-opds, kosync-helper, BookBridge, `abs-notify`, `abs_collections.py`) uses an API key. BookBridge used the legacy user token only for its live socket. On v3 a fresh start falls back to its API key (log line `Using API token directly`), but a running BookBridge reconnects with the cached legacy token, gets `Auth failed` and stops its socket listener (polling continues). So after the ABS v3 deploy, restart `bookbridge` once (`sudo docker restart bookbridge` on kdk-dkr-dmz-01).
+- **Legacy tokens are gone.** The server accepts API keys (`type: api`) and the short-lived JWT access tokens only. Every lab consumer (abs-opds, kosync-helper, BookBridge, `abs-notify`, `abs_collections.py`) is configured with an API key. The checked copies were the env and host files; BookBridge's live key is stored encrypted and was not read. The post-merge log checks (no 401 or `Cannot validate` lines) are the proof. BookBridge used the legacy user token only for its live socket. On v3 a fresh start falls back to its API key (log line `Using API token directly`), but a running BookBridge reconnects with the cached legacy token, gets `Auth failed` and stops its socket listener (polling continues). So after the ABS v3 deploy, restart `bookbridge` once (`sudo docker restart bookbridge` on kdk-dkr-dmz-01).
 - **New web client.** It is a Next.js app that runs inside the server process. Web logins go to `POST /audiobookshelf/internal-api/login`, token refreshes go to `/audiobookshelf/internal-api/refresh`, and web downloads and uploads go through `/audiobookshelf/internal-api/…`. The admin pages call `/api/…` from the server over localhost. Traefik and Cloudflare see only the page requests (`/audiobookshelf/settings/…`) and the server-action POSTs to the page URL (`next-action` header), never those `/api/…` calls. In 3.0.1 a web login is logged `from ip ::1`; the Traefik log still has the real client. The Loki rules and the edge-probe rows cover the new paths.
 - **Apps.** Plappa needs 2.0 or later. The official app needs 0.10.0-beta or later (0.10.1-beta or later on iOS). An app that kept a legacy token gets 401 or "token refresh failed": sign in again, or remove the server in the app and add it back.
 - **No database migration.** v3 adds no schema migration; only `migrationsMeta` moves to 3.0.1. Going back to 2.39.0 needs only the image pin reverted (rehearsed on throw-away data: 2.39.0 → 3.0.1 → 2.39.0, with login, API key and progress intact).
-- **Known 3.0.1 web-client bugs.** These are fixed in client v1.2.0, which no server release bundles yet. A paused web player can resume on its own when its session is re-created, and overwrite newer progress from another device (client #401). An OIDC logout URL gets a localhost redirect (client #402; not used here, `authOpenIDLogoutURL` is unset). Several reverse-proxy token-refresh cases fail (client #405; refresh worked in the rehearsal with Traefik-style single-value `X-Forwarded-*` headers).
-- **Publishing.** The [Publishing](#publishing) plan and its readiness review were written for 2.x. Because the v3 admin UI runs server-side, the WAF's admin-path branch now protects the API only. A web admin action reaches the edge as a settings page or a server-action POST to the page URL. Re-review before adding the tunnel hostname.
+- **Known 3.0.1 web-client bugs.** The first three are fixed in client v1.2.0, which no server release bundles yet. A paused web player can resume on its own when its session is re-created, and overwrite newer progress from another device (client #401). An OIDC logout URL gets a localhost redirect (client #402; not used here, `authOpenIDLogoutURL` is unset). Several reverse-proxy token-refresh cases fail (client #405; refresh worked in the rehearsal with Traefik-style single-value `X-Forwarded-*` headers). Still open upstream: the PDF reader's worker path under a sub-path proxy (client #451); here the bare `/vendor/pdfjs/…` path also answers 200 through the server's prefix middleware.
+- **Benign startup line.** `[client] Can't write to /app/client-react/.next/cache, so Next's image and data disk caches are disabled.` is expected under `read_only`.
+- **Publishing.** The [Publishing](#publishing) plan and its readiness review were written for 2.x. Because the v3 admin UI runs server-side, the WAF's admin-path branch now protects the API only. A web admin action reaches the edge as a settings page or a server-action POST to the page URL. Re-review before adding the tunnel hostname. **Also wait for the server release with upstream commit 0424c463b** ("Fix server crash on NUL character in username", master 2026-12-29): an unauthenticated `POST /login` with a NUL character in the username crashes the server in 2.39 and 3.0.1.
 
 ## Publishing
 
@@ -86,7 +87,7 @@ Repo side is done (router `entrypoints: websecure,tunnel`, `abs-headers` middlew
 
 ### Pre-publish hand steps (owner)
 
-1. **C1 — API keys (ABS UI, from the LAN).** The never-expiring legacy per-user tokens are dead since v3 (the server rejects them), so there is nothing to regenerate. Settings → API keys → give `readarr` and `kdk-cluster` an expiry (recreate them with one if the UI cannot edit it; a key's value is shown once). Move `abs-notify` onto an API key **in the same step**, on the laptop:
+1. **C1 — API keys (ABS UI, from the LAN).** The never-expiring legacy per-user tokens are dead since v3 (the server rejects them), so there is nothing to regenerate. Settings → API keys → give `readarr`, `kdk-cluster` and the `abs-notify` key (already an API key, but with no expiry) an expiry. Recreate a key with one if the UI cannot edit it; a key's value is shown once. For `abs-notify`, store the new key and write it to the host **in the same step**, on the laptop:
 
    ```bash
    op item edit audiobookshelf-api-root --vault kdk-ops 'credential=<the new API key>'
@@ -114,13 +115,13 @@ Repo side is done (router `entrypoints: websecure,tunnel`, `abs-headers` middlew
    ))
    ```
 
-   `"api/"`, not `"/api/"`, so the v3 web client's `/audiobookshelf/internal-api/backups/…` and `/internal-api/items/upload` proxies are covered too (one byte shorter). The rest of the v3 web admin UI calls `/api/…` server-side over localhost, so the edge cannot see it ([v3](#v3)).
+   `"api/"`, not `"/api/"`, so the v3 web client's `/audiobookshelf/internal-api/backups/…` and `/internal-api/items/upload` proxies are covered too (one byte shorter). The rest of the v3 web admin UI calls `/api/…` server-side over localhost. The edge sees only its page loads and server-action POSTs to the page URL, which this rule does not match ([v3](#v3)).
 
    Byte budget: the deployed rule is 3893 B of the 4096 B limit; the long one-path-per-line form would land at ~4180 B (rejected). The compact form is about +150 B → ~4040 B, ~50 B spare (the editor shows the count). If it is still rejected, drop `/upload` and `/custom-metadata` first (admin-only, LAN use). `/settings` also covers `/auth-settings`.
 5. **Rate-limit rule** ("Ratelimit Jellyfin /users"): add to the `in {…}` set
 
    ```
-   "/login" "/audiobookshelf/login" "/api/authorize" "/audiobookshelf/api/authorize" "/auth/refresh" "/audiobookshelf/auth/refresh" "/audiobookshelf/internal-api/login" "/audiobookshelf/internal-api/refresh"
+   "/login" "/audiobookshelf/login" "/api/authorize" "/audiobookshelf/api/authorize" "/auth/refresh" "/audiobookshelf/auth/refresh" "/internal-api/login" "/audiobookshelf/internal-api/login" "/internal-api/refresh" "/audiobookshelf/internal-api/refresh"
    ```
 
    and the line
@@ -129,7 +130,7 @@ Repo side is done (router `entrypoints: websecure,tunnel`, `abs-headers` middlew
    or starts_with(lower(http.request.uri.path), "/auth/openid")
    ```
 
-   (covers `/auth/openid`, `/auth/openid/callback`, `/auth/openid/mobile-redirect`). ABS has no lockout and its own limiter is 40 / 10 min in one shared bucket (not per IP): the edge rule is the real brake. The `internal-api` pair is the v3 web client's login and token refresh.
+   (covers `/auth/openid`, `/auth/openid/callback`, `/auth/openid/mobile-redirect`). ABS has no lockout and its own limiter is 40 / 10 min in one shared bucket (not per IP): the edge rule is the real brake. The `internal-api` paths are the v3 web client's login and token refresh; v3 serves them bare and prefixed, so both forms are listed.
 6. **Transform rule** "Strip client X-Forwarded-For": add `"audiobookshelf.kmkdp.com"` to the host set. Cosmetic since `cf-realip@file` on the `tunnel` entrypoint does the real work; keep the convention (every tunnel hostname is in the set).
 7. **Baseline:** `scripts/edge-probe.sh --no-ratelimit`: ABS rows SKIP, every other row PASS.
 
