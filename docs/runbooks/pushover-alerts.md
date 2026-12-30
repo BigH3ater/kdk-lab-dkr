@@ -154,7 +154,7 @@ service availability from kdk-mon-01's external vantage point.
 | `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance |
 | `HostMemoryHigh` | Available memory under 10% for 15m (kdk-nas-01 is excluded — its RAM is ZFS ARC). Find the hungry process/container |
 | `HostRebooted` | `node_boot_time_seconds` changed in the last 10m: the host rebooted, even if it was back before `InstanceDown`'s 5m (kdk-dkr-01, 2026-11-08: down ~90 s, nothing paged). Unplanned? `journalctl -b -1 -k \| tail -50` on the host for a lockup/panic (see `KernelOopsOrLockup`, [security-alerts.md#hosts](security-alerts.md#hosts)), then the hypervisor task log. Silence it for a planned reboot |
-| `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com) |
+| `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com). `lldap.kmkdp.com:6360` (LDAPS): LLDAP does not get its cert from Traefik ACME directly; `lldap-certs-dumper` on kdk-dkr-dmz-01 dumps the DMZ Traefik's renewed cert to disk, and LLDAP reads it only at start, so the fix is to restart `lldap` (check `docker logs lldap-certs-dumper` first if the dumped file is old too) |
 
 ## Monitoring blackout
 

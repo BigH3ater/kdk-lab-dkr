@@ -182,7 +182,6 @@ scrape_configs:
           - "https://sonarr.kmkdp.com/ping"
           - "https://radarr.kmkdp.com/ping"
           - "https://prowlarr.kmkdp.com/ping"
-          - "https://bazarr.kmkdp.com/api/system/ping"  # bypass ^/api/system/ping$, {"status": "OK"}
           - "https://trailarr.kmkdp.com/status"         # bypass ^/status$, {"status":"healthy"}
           - "https://alertmanager.kmkdp.com/-/healthy"  # bypass ^/-/healthy$, "OK"
           - "https://users.kmkdp.com/health"            # LLDAP; bypass ^/health$, empty 200
@@ -228,6 +227,10 @@ scrape_configs:
           # hung SABnzbd still reads UP here (known gap).
           - "https://sabnzbd.kmkdp.com"
           - "https://jellystat.kmkdp.com"
+          # Bazarr: /api/system/ping is anonymous, but an Authelia bypass for it
+          # would expose the API key (see the bypass note in authelia
+          # configuration.yml), so it stays route-level. No healthcheck either.
+          - "https://bazarr.kmkdp.com"
           - "https://home.kmkdp.com"                    # mealplan; the kitchen probe reaches the app
           - "https://admin.kmkdp.com"                   # mealplan
           - "https://house.kmkdp.com"                   # router on house-planner-web (static nginx); a dead api is not seen

@@ -857,19 +857,19 @@ access_control:
     # Audit M3 (2026-12-29): the kdk-mon-01 blackbox probe must reach the app, not
     # Authelia's 401. Each path is the app's own unauthenticated health endpoint and
     # returns no data (checked from inside the proxy network 2026-12-29):
-    #   bazarr       GET /api/system/ping -> {"status": "OK"}
     #   trailarr     GET /status          -> {"status":"healthy"}
     #   alertmanager GET /-/healthy       -> OK
     #   users (LLDAP) GET /health         -> 200, empty body
     #   nexroll      GET /health          -> {"status":"healthy"}
-    # Exact path, no query (resources match path+query). Everything else on these
-    # hosts falls through to their two_factor rules below. Probes:
+    # Exact path, no query (resources match path+query). LIMIT: Authelia decides on
+    # the DECODED, normalised path, while Traefik forwards the RAW path (encoded
+    # slashes allowed), so e.g. /x/..%2Fstatus matches this bypass in Authelia but
+    # reaches the app as an unknown path. A bypass is therefore only safe where the
+    # backend's unknown-path answer and SPA shell leak nothing and its API enforces
+    # its own auth (checked for these four 2026-12-29). NO bypass for Bazarr: its
+    # SPA shell carries the API key inline (window.Bazarr), so a traversal to
+    # /api/system/ping would hand it out without SSO. Probes:
     # stacks/monitoring/prometheus/prometheus.yml (blackbox-service, http_2xx).
-    - policy: bypass
-      domain:
-        - 'bazarr.kmkdp.com'
-      resources:
-        - '^/api/system/ping$'
     - policy: bypass
       domain:
         - 'trailarr.kmkdp.com'

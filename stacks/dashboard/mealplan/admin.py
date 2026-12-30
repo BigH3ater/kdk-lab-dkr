@@ -510,7 +510,7 @@ TILES = [
         ("Sonarr", "https://sonarr.kmkdp.com/", "dkr-01", "https://sonarr.kmkdp.com/ping"),
         ("Prowlarr", "https://prowlarr.kmkdp.com/", "dkr-01", "https://prowlarr.kmkdp.com/ping"),
         ("SABnzbd", "https://sabnzbd.kmkdp.com/", "dkr-01", "https://sabnzbd.kmkdp.com"),
-        ("Bazarr", "https://bazarr.kmkdp.com/", "dkr-01", "https://bazarr.kmkdp.com/api/system/ping"),
+        ("Bazarr", "https://bazarr.kmkdp.com/", "dkr-01", "https://bazarr.kmkdp.com"),
         ("Tdarr", "https://tdarr.kmkdp.com/", "dkr-01", "http://10.1.20.20:8266/api/v2/status"),
         ("Trailarr", "https://trailarr.kmkdp.com/", "dkr-01", "https://trailarr.kmkdp.com/status"),
         ("Jellystat", "https://jellystat.kmkdp.com/", "dmz-01", "https://jellystat.kmkdp.com"),
