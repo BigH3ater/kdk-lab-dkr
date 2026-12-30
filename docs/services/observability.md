@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [pushover-kdk-lab, kdk-lab-idrac-fanctl-admin]
-updated: 2026-12-30
+updated: 2026-12-29
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
