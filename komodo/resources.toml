@@ -1206,10 +1206,13 @@ executions = [
 # Failed-deploy reporter. Komodo 2.4 has no "deploy failed" alert type. A
 # DeployStack run by a Procedure stage fails its Procedure, so ProcedureFailed
 # (KomodoRunFailed) covers it. One run by RunSync fails RunSync too (since Core
-# 2.4.0; on 2.3.x RunSync stayed green), but RunSync retries a stack only while
-# it is not Running or its config/files differ: a failed deploy that left the
-# old containers up is not retried, gitops-sync fails once (KomodoRunFailed
-# needs 2) and the next sync is green. So a failed sync deploy is reported here
+# 2.4.0; on 2.3.x RunSync stayed green), but RunSync retries a Running stack
+# only while its config or files differ. A failed deploy after a FILE change
+# keeps the old deployed contents, so it is retried every tick (KomodoRunFailed).
+# One after a toml CONFIG diff is not: the same sync applied the config, so the
+# next sync sees no diff (nor is one cut off before its contents were
+# recorded). gitops-sync fails once (KomodoRunFailed needs 2) and the next sync
+# is green. So a failed sync deploy is reported here
 # once a LATER RunSync has finished (green or red: red may be another stack)
 # and it is still the stack's newest deploy, i.e. that sync did not retry it: a
 # failure the next tick fixes stays silent, one retried and failing every tick

@@ -211,7 +211,8 @@ groups:
       # count is per stack, so that is one page. Deploys run by a Procedure
       # stage fail it and page as KomodoRunFailed; so do RunSync's while
       # gitops-sync keeps failing. A failed RunSync deploy that the next sync
-      # did not retry (old containers still up) is reported here.
+      # did not retry (one from a toml config diff, old containers still up,
+      # or one cut off mid-deploy) is reported here.
       - alert: KomodoDeployFailed
         expr: |
           sum by (stack) (count_over_time({job="komodo-alerts"}

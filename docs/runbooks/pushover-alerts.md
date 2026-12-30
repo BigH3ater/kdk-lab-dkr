@@ -451,15 +451,22 @@ a failed deploy matters whoever started it.
 
 A deploy run by RunSync fails RunSync (Core 2.4.0 and later; 2.3.x left
 RunSync green). A stack that RunSync retries and that fails on every tick
-therefore pages once, as `KomodoRunFailed`. But RunSync only retries a stack
-that is not Running or whose config or files differ. A failed deploy that left
-the old containers up is not retried, gitops-sync fails just once (below the
-2-in-40m threshold) and the next sync is green. So once a RunSync that started
-after the failed deploy has finished, green or red (red can be another
-stack), and no later deploy of that stack exists, the action reports it: about
-23 min after the failure, from the second slot. A failure that the next tick's retry fixes is never
-reported (the dns-reconcile midnight `Compose Pull` "lease does not exist"
-errors, 14 in 2026-12).
+therefore pages once, as `KomodoRunFailed`. But RunSync only retries a
+Running stack whose config or files differ. A failed deploy after a repo FILE
+change keeps the old deployed contents, so the next sync sees "File contents
+have changed" and retries it every tick (`KomodoRunFailed`). A failed deploy
+after a `resources.toml` CONFIG diff is not retried: the same sync applied the
+config, so the next sync sees no diff. Neither is one cut off before its
+contents were recorded. gitops-sync then fails just once (below the 2-in-40m
+threshold) and the next sync is green. So once a RunSync that started after
+the failed deploy has finished, green or red (red can be another stack), and
+no later deploy of that stack exists, the action reports it: about 23 min
+after the failure, from the second slot. A failure that the next tick's retry
+fixes is never reported (the dns-reconcile midnight `Compose Pull` "lease does
+not exist" errors, 14 in 2026-12). Known extra pages: a next RunSync that fails
+before its deploy stage (git fetch error, "Found file errors", the busy-sync
+guard) still counts as a later finished sync, and a deploy killed by a Komodo
+upgrade ("Komodo shutdown") is reported too.
 
 1. Komodo UI → Stacks → `<stack>` → Updates → the failed Deploy: the stage
    (`Pre Deploy`, `Compose Pull`, `Compose Up`) and its error.
