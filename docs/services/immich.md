@@ -315,8 +315,16 @@ PG ≥ 14 and VectorChord ≥ 0.4); the move to upstream's `19-vectorchord1.5.0`
 ```bash
 sudo docker stop immich-server   # no writes during the dump; the deploy recreates it
 sudo docker exec immich-postgres pg_dump --clean --if-exists -U immich immich | gzip | sudo tee /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/pre-v4-immich-$(date +%F).sql.gz >/dev/null
-sudo sh -c 'f=$(ls -t /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/pre-v4-immich-*.sql.gz | head -1); gzip -t "$f" && zcat "$f" | tail -n 4 | grep -c "dump complete"'   # 1
+sudo sh -c 'f=$(ls -t /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/pre-v4-immich-*.sql.gz | head -1); gzip -t "$f" && zcat "$f" | grep -c "^-- PostgreSQL database dump complete"'   # 1
 ```
+
+**Window rules.** Between the stop + dump and the upgrade merge, merge nothing else that
+touches `komodo/resources.toml` or `stacks/immich` (gitops-sync would redeploy and restart
+the old server after the dump). Between a restore and the revert merge, the same (a deploy
+would start the new server on the restored DB): open the revert PR **before** restoring.
+Merge just before a :00/:15/:30/:45 gitops-sync tick, or have the owner press **Deploy** on
+stack `immich` in Komodo right after the merge, so the stopped server does not trip
+`EndpointDown` (`for: 5m`).
 
 **Rollback** (restore into a fresh PGDATA; the migrated one is kept aside):
 
@@ -336,7 +344,9 @@ Then merge the revert PR and deploy `immich` (the older server starts on the res
 The `sed` lines: the search_path rewrite is Immich's documented restore step; the
 `transaction_timeout` line is only in dumps made by a pg_dump newer than 16 (the nightly
 `pgdump-immich` runs pg_dump 19), and PG14 rejects it (`unrecognized configuration parameter`),
-which aborts an `ON_ERROR_STOP` restore. Photos uploaded after the dump are on disk but not in
+which aborts an `ON_ERROR_STOP` restore. A second clean source is Immich's own 02:00 backup in `/mnt/appdata/immich/backups/`
+(`immich-db-backup-<time>-v<version>-pg14.19.sql.gz`, made by pg_dump 14, so it has no
+`transaction_timeout` line). Photos uploaded after the dump are on disk but not in
 the restored DB; the phones re-upload them on their next backup. Delete
 `postgres.rollback-*` once the rollback is confirmed.
 
