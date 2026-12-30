@@ -34,7 +34,11 @@
 #     when a host still ships Docker logs but no heartbeat. The ticker runs
 #     beside the event loop, so it shows the watcher stopped, the stream down
 #     or the Docker API unreachable; it does not prove the loop below is still
-#     reading (a stuck reader would keep beating). Never paged from
+#     reading (a stuck reader would keep beating). A hung stream (connects,
+#     then goes silent) logs no FAILED line either: if the proxy or daemon is
+#     what hangs, the bounded probe times out too, so only "heartbeat SKIPPED"
+#     is logged and the rule fires; if only that one long connection hangs
+#     while new calls work, the heartbeat goes on (same limit as a stuck reader). Never paged from
 #     here: if the proxy is down this script cannot reach Docker either, and
 #     Alloy (same proxy) cannot ship these lines until it recovers, so the
 #     per-host LokiShippingStalled rule owns that case.
@@ -119,7 +123,7 @@ rm -f "$STREAM_UP" "$FAILING"
     sleep "$HEARTBEAT"
   done
 ) &
-last_fail_log=0
+last_fail_log=0; last_clean_log=0; clean_n=0
 while true; do
   # Same-key filters OR, different keys AND:
   #   (container|image) x (die|start|health_status|create|pull).
@@ -183,7 +187,13 @@ while true; do
   err=$(tr '\n' ' ' < /tmp/events.err 2>/dev/null | cut -c1-200)
   now=$(date +%s)
   if [ "$rc" = "0" ] && [ -z "$err" ]; then
-    log "events stream ended cleanly on ${NODE_NAME}, reconnecting"
+    # At most one line per 300 s, like the FAILED line: a stream that keeps
+    # ending with rc 0 would otherwise log every ~3 s. Reconnects as before.
+    clean_n=$((clean_n + 1))
+    if [ $((now - last_clean_log)) -ge 300 ]; then
+      log "events stream ended cleanly on ${NODE_NAME}, reconnecting (${clean_n} clean end(s) since the last such line)"
+      last_clean_log=$now; clean_n=0
+    fi
   else
     fs=$now; ft=0; st=$now
     read -r st 2>/dev/null < /tmp/events.start || st=$now

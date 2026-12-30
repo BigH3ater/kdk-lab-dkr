@@ -30,7 +30,9 @@
 # stream is up and a bounded events call through the proxy succeeds
 # (stacks/observability-agent/docker-event-watch.sh), so this covers the
 # watcher stopped, its events stream down or the Docker API unreachable. (The
-# ticker runs beside the event loop: a stuck reader alone would still beat.) When the whole docker source
+# ticker runs beside the event loop: a stuck reader alone would still beat. A
+# hung stream logs no FAILED line; if the proxy or daemon hangs, the bounded
+# probe times out too and only "heartbeat SKIPPED" is logged, so this fires.) When the whole docker source
 # of a host is gone (proxy down), the left side is empty too and only
 # LokiShippingStalled fires for it: one incident, one page. The left window
 # (5m) is shorter than the heartbeat window (15m), so on a proxy outage the
