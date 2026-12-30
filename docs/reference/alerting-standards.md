@@ -106,7 +106,7 @@ flaps.
 
 | Rule kind | `for:` | Why |
 |---|---|---|
-| Host / endpoint reachability (`up == 0`, `probe_success == 0`) | **≥ 5m** (smart-home 3m) | ride out a restart or a scrape blip |
+| Host / endpoint reachability (`up == 0`, `probe_success == 0`) | **≥ 5m** (smart-home 3m, `DnsServiceDown` 3m) | ride out a restart or a scrape blip; household DNS down should not wait 5m, and 3m still clears the ~2 min network blip of 2026-12-17 |
 | Resource pressure (disk, memory, temp) | 10–30m | slow-moving; a brief spike is not an incident |
 | Security tripwire / burst counter (log rules) | `0m` | the count window (`[10m]`) already debounces; catch the first occurrence |
 | Point-in-time event (OOM kill, manual deploy) | `0m` | it either happened in the window or it didn't |
@@ -131,10 +131,19 @@ Live examples (`alertmanager.yml`):
 - `MonitoringBlackout` (service.yml `availability` group; fires when
   `count(up==0) + count(probe_success==0) >= 10`) inhibits `InstanceDown`,
   `EndpointDown`, `SmartHomeEndpointDown`, `CadvisorDown`, `NetExporterDown`,
-  `SmartHomeProbeExporterDown`, `IdracExporterDown` and the Komodo-side
-  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, so a correlated reachability loss pages **once** instead of 15+ times (the
+  `SmartHomeProbeExporterDown`, `IdracExporterDown`, the Komodo-side
+  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable` and the probe-job
+  `DnsResolverDown` / `PingTargetDown` / `DeeEncoderDown`, so a correlated reachability loss pages **once** instead of 15+ times (the
   2026-10-27 02:10–02:50 blackout, ~18 targets down across 4 hosts/subnets). The
-  per-target detail stays visible in the Alertmanager UI.
+  per-target detail stays visible in the Alertmanager UI. `DnsServiceDown` is
+  left out on purpose: kdk-mon-01 resolves through the AdGuard VIPs, so a full
+  DNS outage can fire the blackout too and the DNS page is the cause. It is
+  delivered only while `.54` (or any resolver) answers: Alertmanager resolves
+  Pushover through the AdGuard VIPs alone, so a full AdGuard outage is
+  undeliverable until it gets a non-AdGuard fallback resolver (follow-up).
+- `DnsServiceDown` inhibits `DnsResolverDown` (household DNS down explains each
+  replica failing), and `PingTargetDown` inhibits `IdracExporterDown` with
+  `equal: [instance]` (a BMC that does not answer ping cannot be scraped).
 
 Future work: a finer, **per-host** cascade — a host's `InstanceDown` inhibiting
 only that host's `EndpointDown` / `CadvisorDown` / `ContainerOOMKilled` — so a
