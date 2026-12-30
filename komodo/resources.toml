@@ -271,6 +271,17 @@ server = "kdk-dkr-01"
 repo = "BigH3ater/kdk-lab-dkr"
 run_directory = "stacks/dns-reconcile"
 destroy_before_deploy = true
+# No `compose pull` on each run. The image is pinned by tag@digest, so a pull
+# can only re-confirm what is on the host, but it hit Docker Hub ~190 times a
+# day (RunSync and the dns stage both deploy this one-shot every tick) and
+# failed the deploy on every Hub 5xx: 13 of 54 gitops-sync failures, 2026-12.
+# A Renovate digest bump still lands: `compose up` pulls an image that is
+# missing (pull_policy "missing"). Core's daily auto_prune (`docker image
+# prune -a -f`, 00:00:05Z) can land in the down/up gap, when this container
+# does not exist; other containers on the same digest (hermes-filter,
+# tdarr-remediate, ...) hold the image then. If it is pruned anyway, `up`
+# pulls it as a missing image (worst case: one failed tick).
+auto_pull = false
 pre_deploy.command = "sh -c '. /etc/komodo/op.env && op inject -f -i .env.tpl -o .env'"
 
 [[stack]]
