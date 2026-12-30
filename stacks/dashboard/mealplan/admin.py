@@ -198,6 +198,10 @@ def parse_alerts(raw: list) -> list[dict]:
         lab = a.get("labels") or {}
         if (a.get("status") or {}).get("state", "active") != "active":
             continue
+        # The always-firing Watchdog (severity=heartbeat) is the dead-man's
+        # switch, not a problem (docs/runbooks/pushover-alerts.md#dead-mans-switch).
+        if (lab.get("severity") or "").lower() == "heartbeat":
+            continue
         out.append({"name": lab.get("alertname") or "?",
                     "severity": (lab.get("severity") or "none").lower(),
                     "instance": lab.get("instance") or lab.get("host") or lab.get("job") or "",

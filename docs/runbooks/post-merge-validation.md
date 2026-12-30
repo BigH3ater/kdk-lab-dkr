@@ -38,7 +38,7 @@ Typical set:
 ssh kdkadmin@<host> 'sudo docker ps --format "{{.Names}} {{.Image}} {{.Status}}" | grep <stack>'      # new tag, Up (healthy)
 ssh kdkadmin@<host> 'sudo docker logs <ctr> --since 15m 2>&1 | grep -i -c -E "error|fatal"'            # 0, or explain each
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://<host>.kmkdp.com/                      # expected code
-ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.30:9090/api/v1/alerts' | grep -c '"firing"'            # 0 new
+ssh kdkadmin@10.1.20.30 "curl -sG http://10.1.20.30:9090/api/v1/query --data-urlencode 'query=ALERTS{alertstate=\"firing\",alertname!=\"Watchdog\"}'" | grep -o '"alertname":"[^"]*"' | sort | uniq -c   # no new names (Watchdog always fires, excluded)
 ```
 
 **Checking Loki for lines with old timestamps** (a backfill: Alloy shipping an

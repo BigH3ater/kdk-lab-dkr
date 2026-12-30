@@ -30,6 +30,11 @@ else:
 | `critical` | broken or unsafe **now**; act immediately | Pushover (high priority) **and** email |
 | `warning` | degraded or suspicious; look soon | Pushover (high priority) |
 | `info` | a provenance/app note; expected while you work on X | **email digest only** — not paged |
+| `heartbeat` | **one rule only**: `Watchdog`, always firing (dead-man's switch) | none (`blackhole` receiver); `stacks/deadman` on kdk-dkr-03 reads it and pages Pushover directly when it goes missing |
+
+`heartbeat` is not a fourth level for new rules. It exists so the always-firing
+`Watchdog` reaches Alertmanager without notifying anyone; see
+[Dead-man's switch](../runbooks/pushover-alerts.md#dead-mans-switch).
 
 Rules of thumb:
 
@@ -60,7 +65,7 @@ Required on every rule:
 
 | Label | Value | Used for |
 |---|---|---|
-| `severity` | `critical` \| `warning` \| `info` | routing (§1, §7) |
+| `severity` | `critical` \| `warning` \| `info` (`heartbeat` on `Watchdog` only, §1) | routing (§1, §7) |
 | `source` | `loki` \| `external-monitor` | routing + provenance; `loki` = ruler on kdk-log-01, `external-monitor` = Prometheus on kdk-mon-01 |
 | `scope` | the rule family / file (`containers`, `hosts`, `jellyfin`, `komodo`, …) | grouping, dashboards, inhibition targeting |
 
@@ -165,6 +170,7 @@ Set in `alertmanager.yml`; routing keys on labels, never on rule names:
 
 | Match | Receiver | Transport |
 |---|---|---|
+| `severity="heartbeat"` (matched first) | `blackhole` | nothing: the `Watchdog` heartbeat, read back by `stacks/deadman` |
 | `severity="critical"` | `critical-ops` | Pushover (high) **+** email, 1 h repeat |
 | `severity="info", notify="phone"` | `pushover-quiet` (then `continue`) | quiet Pushover (priority -1), 15 s/1 m grouping — then falls through to the info digest |
 | `severity="info"` | `email-info` | email only, grouped into a ~6 h digest, 24 h repeat |

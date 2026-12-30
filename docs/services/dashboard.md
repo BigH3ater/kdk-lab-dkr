@@ -437,7 +437,7 @@ last good value when it had one. The browser never talks to any of them.
 
 | Tile / panel | Source | Cache |
 |---|---|---|
-| Alerts firing + the alert list | Alertmanager `GET /api/v2/alerts?active=true&silenced=false&inhibited=false` on `10.1.20.30:9093` | 30 s |
+| Alerts firing + the alert list | Alertmanager `GET /api/v2/alerts?active=true&silenced=false&inhibited=false` on `10.1.20.30:9093`; the always-firing `Watchdog` (`severity=heartbeat`, the [dead-man's switch](../runbooks/pushover-alerts.md#dead-mans-switch)) is left out | 30 s |
 | Services down + the tile dots | Prometheus `probe_success` and `up{job!~"blackbox-.*"}` on `10.1.20.30:9090` | 60 s |
 | Backups | Loki: the backup-* one-shots' `event name=backup-… action=die code=N` lines from docker-event-watch (the Grafana "Backups" dashboard's source), last 26 h, latest exit per container | 5 min |
 | Deploys failed | Komodo `POST /read` `ListUpdates` (updates of the last 24 h; failed = a finished `*Deploy*` update with `success: false`). Shows **"not configured"** until `KOMODO_API_KEY`/`KOMODO_API_SECRET` exist (hand step below) | 5 min |

@@ -303,6 +303,14 @@ def test_alerts_sorted_and_suppressed_dropped():
                                                              tzinfo=datetime.timezone.utc).timestamp())
 
 
+def test_watchdog_heartbeat_is_not_listed():
+    wd = {"labels": {"alertname": "Watchdog", "severity": "heartbeat", "source": "external-monitor"},
+          "annotations": {"summary": "Alerting pipeline heartbeat"}, "startsAt": "2026-11-10T00:00:00Z",
+          "status": {"state": "active"}}
+    assert [x["name"] for x in admin.parse_alerts(AM_ALERTS + [wd])] == ["ProbeDown", "HostDiskFull"]
+    assert admin.parse_alerts([wd]) == []
+
+
 def test_alert_rows_link_to_alertmanager_filter(adm, monkeypatch):
     monkeypatch.setattr(app.time, "time", lambda: NOW)
     body = aget(adm).get_data(as_text=True)
