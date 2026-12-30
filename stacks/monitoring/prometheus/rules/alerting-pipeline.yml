@@ -30,6 +30,145 @@ groups:
             publish (a stale compose unit removed it on 2026-10-30) and
             `docker ps` on kdk-mon-01.
 
+      # Loki itself is gone (audit 2026-12-29 H2). Every log rule in
+      # stacks/loki/rules/ -- LokiShippingStalled and the job-silence rules
+      # included -- is evaluated BY Loki, and the LokiRuler* rules below read
+      # loki_* series that vanish with it, so before this rule a dead Loki paged
+      # nobody. absent() covers the scrape job itself being removed or renamed.
+      # for: 7m, two minutes past InstanceDown's 5m, so that a kdk-log-01 host
+      # outage (12-28: ~11 min reboot) fires InstanceDown first and the
+      # Alertmanager inhibit suppresses this one; a Loki restart after a rules
+      # change takes ~1-2 min and stays quiet. host is static because the
+      # absent() branch carries no labels but job.
+      - alert: LokiDown
+        expr: up{job="loki"} == 0 or absent(up{job="loki"})
+        for: 7m
+        labels: {severity: critical, source: external-monitor, scope: alerting-pipeline, host: kdk-log-01}
+        annotations:
+          summary: "Loki on kdk-log-01 is down: every log-based alert is blind"
+          runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
+          description: >-
+            Prometheus has not been able to scrape Loki on 10.1.20.21:3100 for
+            7m, or the loki scrape job is missing. The Loki ruler evaluates
+            every rule in stacks/loki/rules/ (security, shipping, job silence,
+            Komodo), so none of them can fire until Loki is back. Check
+            `docker ps` and `docker logs --tail 50 loki` on kdk-log-01 and the
+            mon-01 -> 10.1.20.21:3100 path.
+
+      # Loki answers /metrics but its ruler is not working: the hung case that
+      # LokiDown cannot see. Three branches, all keyed {job, host}:
+      #   A. a rule group's last finished evaluation is older than 10 min AND
+      #      older than twice its own interval (all live groups were 60 s on
+      #      2026-12-29, 30-day maximum age 188 s; the 2x term keeps a 5m, 10m
+      #      or 1h group from paging between its normal runs). Matched on
+      #      rule_group, user, instance (live labels of both series). A group
+      #      that never evaluates after a restart keeps its timestamp at 0 and
+      #      is caught here too; the ~1 min ts=0 window after a restart is
+      #      absorbed by for: 10m.
+      #   B. Loki is up but exports no rule groups at all (ruler not running or
+      #      no rules loaded).
+      #   C. more than half of all rule evaluations fail (a wedged querier: the
+      #      timestamps keep advancing while every query errors). 0 failures in
+      #      the 30 days to 2026-12-29.
+      - alert: LokiRulerStalled
+        expr: >-
+          max by (job, host) (
+            (time() - loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki"} > 600)
+            and on (rule_group, user, instance)
+            (time() - loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki"}
+              > on (rule_group, user, instance) 2 * loki_prometheus_rule_group_interval_seconds{job="loki"})
+          )
+          or
+          max by (job, host) (up{job="loki"} == 1 unless on (job) loki_prometheus_rule_group_last_evaluation_timestamp_seconds{job="loki"})
+          or
+          (sum by (job, host) (rate(loki_prometheus_rule_evaluation_failures_total{job="loki"}[10m]))
+            / sum by (job, host) (rate(loki_prometheus_rule_evaluations_total{job="loki"}[10m]))) > 0.5
+        for: 10m
+        labels: {severity: critical, source: external-monitor, scope: alerting-pipeline}
+        annotations:
+          summary: "Loki ruler on kdk-log-01 is not evaluating its rules"
+          runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
+          description: >-
+            Loki still answers on 10.1.20.21:3100 but its ruler is stuck: a rule
+            group has not evaluated for 10 min and two of its intervals, no
+            rule groups are loaded, or
+            most evaluations are failing. Log-based alerts are not firing.
+            Check `docker logs --tail 100 loki` on kdk-log-01 and
+            `curl -s http://10.1.20.21:3100/prometheus/api/v1/rules` (via
+            mon-01) for groups with lastError or an old lastEvaluation.
+
+      # Alertmanager gave up on, or keeps failing, the e-mail leg (audit M7).
+      # alertmanager_notifications_failed_total only counts a notification once
+      # its retries run out, and the retry deadline is the route's
+      # group_interval (dispatch.go / retry_stage.go at v0.35.1) -- 6 h for the
+      # email-info digest -- so it alone would report a dead Proton bridge up to
+      # 6 h late. The first branch reads the per-attempt counter instead
+      # (retries back off to at most 60 s, so a failing leg keeps it rising);
+      # for: 10m ignores one transient failed attempt. The second branch
+      # catches an unrecoverable error, which fails at once and is not retried.
+      # warning, so it leaves by Pushover (default `pushover` receiver), not
+      # by the broken e-mail leg. Only sees a failure when there is mail to
+      # send (76 mails in the 30 days to 2026-12-29).
+      - alert: AlertmanagerEmailDeliveryFailing
+        expr: >-
+          sum by (integration) (increase(alertmanager_notification_requests_failed_total{job="alertmanager", integration="email"}[5m])) > 0
+          or
+          sum by (integration) (increase(alertmanager_notifications_failed_total{job="alertmanager", integration="email"}[30m])) > 0
+        for: 10m
+        labels: {severity: warning, source: external-monitor, scope: alerting-pipeline}
+        annotations:
+          summary: "Alertmanager cannot send e-mail (Proton bridge on kdk-dkr-01)"
+          runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
+          description: >-
+            Alertmanager's e-mail sends through 10.1.20.20:25 have been failing
+            for 10m. Info alerts are e-mail only and criticals lose their
+            second copy. Check `docker logs --tail 50 alertmanager-ext` on
+            kdk-mon-01 for the SMTP error and the Proton bridge container on
+            kdk-dkr-01.
+
+      # A Pushover notification ran out of retries (pushover routes give up
+      # within their 1-5 min group_interval, so this counter is prompt). A
+      # failed flush writes no notification-log entry, so the next flush
+      # re-sends while the alert still fires: the page is late, or lost if the
+      # alert resolved first. critical, so it routes to critical-ops and also
+      # leaves by e-mail, the leg that still works while Pushover is failing.
+      - alert: AlertmanagerPushoverDeliveryFailing
+        expr: sum by (integration) (increase(alertmanager_notifications_failed_total{job="alertmanager", integration="pushover"}[30m])) > 0
+        labels: {severity: critical, source: external-monitor, scope: alerting-pipeline}
+        annotations:
+          summary: "Alertmanager failed to deliver to Pushover"
+          runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
+          description: >-
+            At least one Pushover notification ran out of retries in the last
+            30m; it may arrive late, or be lost if its alert resolved first. If
+            Pushover is still failing, this alert reaches you by e-mail only.
+            Check `docker logs --tail 50 alertmanager-ext` on
+            kdk-mon-01 for the reason (auth, rate limit, network) and the
+            Pushover status page.
+
+      # The ruler threw alerts away (send errors or a full queue). 4 were
+      # dropped on 2026-12-16 ~23:55Z while the monitoring stack on mon-01
+      # restarted (Prometheus and Alertmanager both came back ~00:00Z, so
+      # AlertmanagerDown could not fire and LokiRulerCannotNotify only went
+      # pending). Expect this warning after any alertmanager-ext recreate that
+      # happens while a Loki alert is firing: still-firing alerts are re-sent
+      # on the ruler's next resend. LokiRulerCannotNotify below pages a
+      # sustained outage.
+      - alert: LokiRulerNotificationsDropped
+        expr: increase(loki_prometheus_notifications_dropped_total{job="loki"}[30m]) > 0
+        for: 10m
+        labels: {severity: warning, source: external-monitor, scope: alerting-pipeline}
+        annotations:
+          summary: "Loki ruler dropped alert notifications"
+          runbook: docs/runbooks/pushover-alerts.md#alerting-pipeline
+          description: >-
+            loki_prometheus_notifications_dropped_total rose in the last 30m:
+            the ruler on kdk-log-01 discarded alerts it could not send to
+            10.1.20.30:9093. Still-firing alerts are re-sent, so they may have
+            arrived late; a one-off log alert may be lost. Check the
+            Alertmanager UI and `docker logs loki` on kdk-log-01 around the
+            time of the drop.
+
       # The ruler cannot reach ANY Alertmanager: its configured AM is down,
       # mis-addressed, or firewalled. loki_prometheus_notifications_errors_total
       # climbs when sends fail; discovered==0 means it has no AM at all.
