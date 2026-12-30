@@ -15,7 +15,16 @@ discovery.docker "containers" {
   // koreader-highlights, docs-to-vault, insta360-flat, the backup pgdump/rsync/
   // gate steps, ... (they run 0.2-5 s). loki.source.docker reads a newly seen
   // container's log from the start, so the next refresh after the exit ships
-  // the whole run (<= 1 min late, original timestamps). A container that WAS
+  // the whole run (<= 1 min late, original timestamps). Lines that reach Loki
+  // more than 3h after their own timestamp (the first deploy's backlog, or a
+  // host whose Alloy was down > 3h) are accepted but NOT visible to queries or
+  // rules until the ingester flushes the chunk (30 min idle, 2h max): queriers
+  // ask ingesters only for the last 3h (query_ingesters_within), older ranges
+  // come from storage. "entry too far behind" is per stream (its newest line
+  // minus 1h), so a new stream or a new run never hits it; only a re-read of
+  // lines a stream already holds does (resume from a stale position after an
+  // Alloy recreate, the exit re-read below), and those rejected lines are
+  // duplicates. A container that WAS
   // seen running changes target labels when it exits (its IP/port labels go),
   // so it gets a new tailer and its log is re-read once in full. Loki 3.7 drops
   // an identical line only while it is still in the stream's current head
