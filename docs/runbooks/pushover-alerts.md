@@ -57,10 +57,13 @@ do not set it on warning/critical, which already page. See
 | Log pattern (LogQL) | `stacks/loki/rules/*.yml` | Loki ruler (kdk-log-01) | published `10.1.20.30:9093` |
 
 The alerting pipeline watches itself: `stacks/monitoring/prometheus/rules/alerting-pipeline.yml`
-pages (`AlertmanagerDown`, `LokiRulerCannotNotify`, `LokiRulerNoAlertmanager`,
-`LokiRulerConfigReloadFailed`) if the published :9093 or the Loki ruler's
-delivery path breaks — the gap that hid a 1.5 h outage on 2026-10-30
-(hosts/README.md "Legacy boot units").
+pages (`AlertmanagerDown`, `LokiDown`, `LokiRulerStalled`,
+`AlertmanagerEmailDeliveryFailing`, `AlertmanagerPushoverDeliveryFailing`,
+`LokiRulerNotificationsDropped`, `LokiRulerCannotNotify`,
+`LokiRulerNoAlertmanager`, `LokiRulerConfigReloadFailed`) if the published
+:9093, Loki itself, the Loki ruler's delivery path or one of the two transports
+breaks — the gap that hid a 1.5 h outage on 2026-10-30 (hosts/README.md
+"Legacy boot units").
 
 **How to add a rule:** a metric rule → section **C** below; a log rule →
 [Add a Loki alert rule](add-loki-alert-rule.md). Pick `severity` from the table,
@@ -155,10 +158,29 @@ service availability from kdk-mon-01's external vantage point.
 | `EndpointDown` (critical) | A `*.kmkdp.com` HTTPS probe failed 5m (a ForwardAuth 302 counts as up, so this is a real outage). Confirm it is an outage, not a deploy blip; check the stack on its host |
 | `CadvisorDown` | cAdvisor on the host is unscrapable 5m; container metrics are blind. Restart the `cadvisor` service |
 | `NetExporterDown` | A network exporter on kdk-dkr-01 (unpoller / adguard / snmp) is down 10m; the Network dashboards are blind, and with unpoller down so are the UniFi metric alerts. An unpoller that answers but cannot poll the controller does **not** trip this (it serves a cached snapshot, `up` stays 1): that is `UnifiExporterStale` ([UniFi network](#unifi-network)). Check the `net-exporters` stack |
-| `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance |
+| `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance. ZFS pools, datasets, NFS mounts and inodes: [Storage alerts](#storage-alerts) |
 | `HostMemoryHigh` | Available memory under 10% for 15m (kdk-nas-01 is excluded — its RAM is ZFS ARC). Find the hungry process/container |
 | `HostRebooted` | `node_boot_time_seconds` changed in the last 10m: the host rebooted, even if it was back before `InstanceDown`'s 5m (kdk-dkr-01, 2026-11-08: down ~90 s, nothing paged). Unplanned? `journalctl -b -1 -k \| tail -50` on the host for a lockup/panic (see `KernelOopsOrLockup`, [security-alerts.md#hosts](security-alerts.md#hosts)), then the hypervisor task log. Silence it for a planned reboot |
 | `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com) |
+
+## Storage alerts
+
+`stacks/monitoring/prometheus/rules/service.yml`, `hosts` group (`scope: hosts`),
+added 2026-12-29 (alert audit M6). They cover the ZFS pools on kdk-hyp-01
+(`rpool`) and kdk-nas-01 (`boot-pool`, `tankz3`, `vmpool`), quota datasets, the
+ext4/xfs inode tables, and the NFS client mounts as each host's node_exporter
+sees them. Tests: `stacks/monitoring/prometheus/tests/storage_test.yml`.
+
+| Alert | First checks |
+|---|---|
+| `ZfsPoolDegraded` | A pool has been DEGRADED for 5m (`node_zfs_zpool_state`): a disk failed or dropped out, data is still served without full redundancy. `sudo zpool status -x <pool>` on the host (NAS: `ssh kdkadmin@10.1.3.5`), identify the disk, replace or reseat it. A warning, not critical, because it can last days: the pool stays DEGRADED while the disk is on order **and through the replacement resilver, until the resilver finishes** |
+| `ZfsPoolNotOnline` (critical) | A pool has been FAULTED / SUSPENDED / UNAVAIL / REMOVED / OFFLINE for 5m: its data is unavailable or I/O is suspended. `sudo zpool status -v <pool>`, then the disks, HBA and cabling it names |
+| `ZfsPoolMissing` (critical) | The host's node_exporter is up but has reported no state for an expected pool (`tankz3`, `vmpool`, `boot-pool` on the NAS, `rpool` on hyp-01) for 10m: the pool is not imported (e.g. after a boot), so its datasets and shares are gone. `sudo zpool list`; `sudo zpool import` lists importable pools without importing. A new or retired pool needs its line in the rule |
+| `ZfsPoolSpaceLow` | The pool's free space (its root dataset's `avail`) is under a fixed amount per pool, about 10% of its size: `tankz3` 8 TiB, `vmpool` 160 GiB, `rpool` 150 GiB, `boot-pool` 40 GiB. A percentage does not work here: a dataset's df size is its own data plus the pool's free space, and node_exporter has no pool-size metric. `sudo zfs list -o name,used,usedbysnapshots -s used -r <pool>` for the growth. A new pool needs a line in the rule. The PBS datastore is `tankz3/PBS` (no quota), so `tankz3`'s line covers it |
+| `ZfsDatasetSpaceLow` | A dataset under 10% free **and** under 100 GiB free 30m. In practice a quota (e.g. `tankz3/laptop-backup`, 300 GiB) or a pool that is truly full. `sudo zfs get quota,refquota,used <dataset>`. The k3s leftovers `vmpool/nfs/vols/pvc-*` are excluded (two are at 0 free; owner clean-up item), and `/` belongs to `HostDiskSpaceLow` |
+| `HostInodesLow` | Under 10% free inodes on an ext4/xfs filesystem 30m: writes fail with "No space left on device" while `df -h` shows space. `sudo df -i` and look for a tree of millions of small files |
+| `NfsMountUnresponsive` | `statfs()` on an NFS mount failed for 5m. The mounts are `hard`, so a dead path hangs; node_exporter then marks the mount stuck (`device_error="mountpoint timeout"`) until it answers. Same checks as [Troubleshoot a hung mount](storage-network.md#troubleshoot-a-hung-mount). Fires on every NFS client (dkr-01, dkr-04, dmz-01); on dkr-01 and dkr-04 the hourly `storage-health` job pages the same fault straight to Pushover. Silence it for a planned NAS reboot |
+| `NfsMountMissing` | One of kdk-dkr-dmz-01's four unit mounts (`/mnt/media`, `/mnt/backup`, `/mnt/appdata`, `/mnt/insta360-flat`) is not mounted 10m (not while the exporter or its filesystem collector is down). `systemctl status 'mnt-*.mount'`, then restart the unit; containers that started on the empty directory need a restart afterwards. `/mnt/appdata/silo-scratch` is not checked: it is an on-demand NFSv4 submount that comes and goes. A mount retired on purpose: delete its line from the rule. dkr-01 and dkr-04 have the same check in `storage-health` (`NFS_MOUNTS`) |
 
 ## Monitoring blackout
 
@@ -169,9 +191,9 @@ count(probe_success==0) >= 10`, `for: 2m`) — a correlated reachability loss, n
 one service. It **inhibits** the per-target reachability alerts
 (`InstanceDown` / `EndpointDown` / `SmartHomeEndpointDown` / `CadvisorDown` /
 `NetExporterDown` / `SmartHomeProbeExporterDown` / `IdracExporterDown`, the
-Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, and the
+Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, the
 [probe-job](#probe-jobs) `DnsResolverDown` / `PingTargetDown` /
-`DeeEncoderDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
+`DeeEncoderDown`, and `LokiDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
 was ~18 targets down → 15+ pages without this). `DnsServiceDown` is not
 inhibited: kdk-mon-01 resolves through the AdGuard VIPs, so a full DNS outage
 can fire the blackout too, and the DNS page is the cause. It is delivered only
@@ -265,6 +287,11 @@ the page still gets out when the published host-port is what broke.
 | Alert | First checks |
 |---|---|
 | `AlertmanagerDown` (critical) | Prometheus cannot scrape Alertmanager on 10.1.20.30:9093 for 5m; kdk-log-01's ruler delivers here, so log alerts are dropped. Check the `alertmanager-ext` port publish and `docker ps` on kdk-mon-01 |
+| `LokiDown` (critical) | Prometheus cannot scrape Loki on 10.1.20.21:3100 for 7m (or the `loki` scrape job is gone). Every rule in `stacks/loki/rules/` is evaluated by Loki, so all log alerts are blind. `sudo docker ps` and `sudo docker logs --tail 50 loki` on kdk-log-01. Inhibited while `InstanceDown` for 10.1.20.21:9100 fires (the host page covers it) and during `MonitoringBlackout` |
+| `LokiRulerStalled` (critical) | Loki answers but its ruler is stuck: a rule group has not evaluated for 10 min and twice its interval, no groups are loaded, or over half the evaluations fail, for 10m. `sudo docker logs --tail 100 loki` on kdk-log-01; `ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/prometheus/api/v1/rules'` for groups with a `lastError` or an old `lastEvaluation` |
+| `AlertmanagerEmailDeliveryFailing` (warning, arrives by Pushover) | E-mail sends through the Proton bridge (10.1.20.20:25) keep failing for 10m (per-attempt counter, so a retrying 6 h digest still shows), or one failed outright. Info alerts are e-mail only and criticals lose their e-mail copy. `sudo docker logs --tail 50 alertmanager-ext` on kdk-mon-01, then the bridge on kdk-dkr-01. It only sees a failure when there is mail to send |
+| `AlertmanagerPushoverDeliveryFailing` (critical, also by e-mail) | A Pushover notification ran out of retries in the last 30m. Alertmanager re-sends on the next flush while the alert still fires, so the page is late, or lost if the alert resolved first; while Pushover is still failing this one reaches you by e-mail only. `sudo docker logs --tail 50 alertmanager-ext` on kdk-mon-01 for the reason (auth, rate limit, network) |
+| `LokiRulerNotificationsDropped` (warning) | The ruler discarded alerts it could not send to :9093 (4 on 2026-12-16 ~23:55Z, while the mon-01 monitoring stack restarted). Still-firing alerts are re-sent, so they may only be late; a one-off log alert may be lost. Look in the Alertmanager UI and `sudo docker logs loki` on kdk-log-01 around the drop. Inhibited by `AlertmanagerDown`, `LokiRulerCannotNotify` and `LokiRulerNoAlertmanager`, but its 30m window outlasts the inhibit, so it can page just after an Alertmanager outage or an `alertmanager-ext` recreate ends: expected |
 | `LokiRulerCannotNotify` (critical) | `loki_prometheus_notifications_errors_total` on kdk-log-01 rising 10m; the ruler's log alerts are not reaching :9093. Check the published :9093 and kdk-log-01 → kdk-mon-01 reachability |
 | `LokiRulerNoAlertmanager` (critical) | The ruler discovered zero Alertmanagers 10m. Check `alertmanager_url` in `stacks/loki/loki-config.yaml` and that 10.1.20.30:9093 is published and reachable |
 | `LokiRulerConfigReloadFailed` | The ruler rejected its `rules/` directory, so recent edits are not active. `docker logs loki` on kdk-log-01 for the parse error |
