@@ -19,6 +19,30 @@
 #     Every other non-zero exit (a real crash) pages at once, as before.
 #   - The "kdk container watch online" startup ping is log-only unless
 #     EVENT_WATCH_ONLINE_PAGE=1; it fired once per host on every deploy wave.
+#
+# Blind-watcher visibility (2026-12-29, after the 2026-12-28 obs-socket-proxy
+# stale-inode outage, when every `docker events` call failed for ~11 h and this
+# script logged nothing):
+#   - A stream that ends with an error logs "EVENTS STREAM FAILED" with the
+#     Docker CLI's error text: on the first failure, then at most every 5 min
+#     while it keeps failing. A clean end (rc 0, no stderr) logs one line.
+#   - A background ticker logs "event-watch heartbeat: events stream up" every
+#     EVENT_WATCH_HEARTBEAT seconds (300), but only while the long-running
+#     stream is up AND a bounded `docker events --since/--until` call through
+#     the proxy succeeds. Otherwise it logs "event-watch heartbeat SKIPPED".
+#     Loki rule DockerEventWatchBlind (stacks/loki/rules/shipping.yml) fires
+#     when a host still ships Docker logs but no heartbeat. The ticker runs
+#     beside the event loop, so it shows the watcher stopped, the stream down
+#     or the Docker API unreachable; it does not prove the loop below is still
+#     reading (a stuck reader would keep beating). A hung stream (connects,
+#     then goes silent) logs no FAILED line either: if the proxy or daemon is
+#     what hangs, the bounded probe times out too, so only "heartbeat SKIPPED"
+#     is logged and the rule fires; if only that one long connection hangs
+#     while new calls work, the heartbeat goes on (same limit as a stuck
+#     reader). Never paged from here: if the proxy is down this script
+#     cannot reach Docker either, and Alloy (same proxy) cannot ship these
+#     lines until it recovers, so the per-host LokiShippingStalled rule owns
+#     that case.
 set -u
 # Grace window (seconds) to wait for a recreate `start` before paging a 130/137/143
 # die. busybox date/read only; state lives in /tmp like the rate-limit state.
@@ -76,14 +100,43 @@ if [ "$WATCH_ONLINE_PAGE" = "1" ]; then
 else
   log "kdk container watch online on ${NODE_NAME} (startup ping log-only; set EVENT_WATCH_ONLINE_PAGE=1 to page)"
 fi
+# Stream state shared with the heartbeat ticker (files: the pipe sides are subshells).
+STREAM_UP=/tmp/events-stream-up      # exists while `docker events` runs
+FAILING=/tmp/events-failing          # "<first-fail-epoch> <tries>" while it fails
+HEARTBEAT="${EVENT_WATCH_HEARTBEAT:-300}"
+rm -f "$STREAM_UP" "$FAILING"
+( sleep 15   # let the first stream connect
+  while true; do
+    now=$(date +%s)
+    # timeout: --until bounds the query, not the wait (the proxy's events
+    # backend has no server timeout), and a hung probe would stop the ticker.
+    if [ -f "$STREAM_UP" ] && timeout 10 docker events --since "$((now - 1))" --until "$now" \
+         --filter type=container >/dev/null 2>&1; then
+      if [ -f "$FAILING" ]; then
+        read -r fs ft 2>/dev/null < "$FAILING" || { fs=$now; ft=0; }
+        log "events stream restored on ${NODE_NAME} after $((now - fs))s (${ft} failed tries)"
+        rm -f "$FAILING"
+      fi
+      log "event-watch heartbeat: events stream up on ${NODE_NAME}"
+    else
+      log "event-watch heartbeat SKIPPED on ${NODE_NAME}: events stream down or Docker API unreachable"
+    fi
+    sleep "$HEARTBEAT"
+  done
+) &
+last_fail_log=0; last_clean_log=0; clean_n=0
 while true; do
   # Same-key filters OR, different keys AND:
   #   (container|image) x (die|start|health_status|create|pull).
   # `start` is tracked so a just-seen 130/137/143 die can be recognised as a recreate.
-  docker events --filter type=container --filter type=image \
-    --filter event=die --filter event=start --filter event=health_status \
-    --filter event=create --filter event=pull \
-    --format '{{.Actor.Attributes.name}}|{{.Action}}|{{.Actor.Attributes.exitCode}}|{{index .Actor.Attributes "com.docker.compose.project"}}|{{.Type}}|{{.Actor.Attributes.image}}|{{.Actor.ID}}' 2>/dev/null |
+  # rc and stderr go to files: the pipe would lose docker's exit status.
+  { date +%s > "$STREAM_UP"; cp "$STREAM_UP" /tmp/events.start
+    docker events --filter type=container --filter type=image \
+      --filter event=die --filter event=start --filter event=health_status \
+      --filter event=create --filter event=pull \
+      --format '{{.Actor.Attributes.name}}|{{.Action}}|{{.Actor.Attributes.exitCode}}|{{index .Actor.Attributes "com.docker.compose.project"}}|{{.Type}}|{{.Actor.Attributes.image}}|{{.Actor.ID}}' 2>/tmp/events.err
+    echo "$?" > /tmp/events.rc
+    rm -f "$STREAM_UP"; } |
   while IFS='|' read -r name action code project etype image actor; do
     # Image pull: log the reference for Loki, nothing else (Actor.ID = the ref).
     if [ "$etype" = "image" ]; then
@@ -131,5 +184,29 @@ while true; do
         ) & ;;
     esac
   done
+  rc=$(cat /tmp/events.rc 2>/dev/null || echo '?')
+  err=$(tr '\n' ' ' < /tmp/events.err 2>/dev/null | cut -c1-200)
+  now=$(date +%s)
+  if [ "$rc" = "0" ] && [ -z "$err" ]; then
+    # At most one line per 300 s, like the FAILED line: a stream that keeps
+    # ending with rc 0 would otherwise log every ~3 s. Reconnects as before.
+    clean_n=$((clean_n + 1))
+    if [ $((now - last_clean_log)) -ge 300 ]; then
+      log "events stream ended cleanly on ${NODE_NAME}, reconnecting (${clean_n} clean end(s) since the last such line)"
+      last_clean_log=$now; clean_n=0
+    fi
+  else
+    fs=$now; ft=0; st=$now
+    read -r st 2>/dev/null < /tmp/events.start || st=$now
+    # A stream that ran >= 60s was healthy: this is a new failure episode.
+    [ $((now - ${st:-$now})) -ge 60 ] && rm -f "$FAILING"
+    [ -f "$FAILING" ] && read -r fs ft 2>/dev/null < "$FAILING"
+    ft=$((${ft:-0} + 1))
+    echo "${fs:-$now} $ft" > "$FAILING"
+    if [ "$ft" -eq 1 ] || [ $((now - last_fail_log)) -ge 300 ]; then
+      log "EVENTS STREAM FAILED on ${NODE_NAME} (rc=${rc}, try ${ft}, failing $((now - ${fs:-$now}))s): ${err:-no error text} -- crash paging is blind until it recovers"
+      last_fail_log=$now
+    fi
+  fi
   sleep 3   # reconnect if the events stream drops
 done

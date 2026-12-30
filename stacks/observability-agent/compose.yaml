@@ -115,6 +115,9 @@ services:
       #   "watch online" ping is log-only unless ONLINE_PAGE=1.
       EVENT_WATCH_DIE_GRACE: "${EVENT_WATCH_DIE_GRACE:-90}"
       EVENT_WATCH_ONLINE_PAGE: "${EVENT_WATCH_ONLINE_PAGE:-0}"
+      # Seconds between "event-watch heartbeat" lines. Keep it well under the
+      # 15m window of the Loki rule DockerEventWatchBlind (rules/shipping.yml).
+      EVENT_WATCH_HEARTBEAT: "${EVENT_WATCH_HEARTBEAT:-300}"
     # The script is a compose `config`, not a bind mount, so the file ships with
     # the compose project. CAUTION (verified 2026-10-27 on the identity stack):
     # non-swarm compose does NOT content-hash `configs:`; a script-only edit
