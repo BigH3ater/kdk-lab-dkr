@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [proton-mirror-crypt, authelia-postgres, immich-postgres, jellystat, wger-postgres, authelia-app-secrets]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -96,6 +96,8 @@ backup-change-summary date=2026-11-16 added=1 changed=1 removed=0 truncated=fals
 - `backup-photos` (`stacks/backup-photos/photos.sh`, Loki `{stack="backup-photos", service="photos"}`) writes one `backup-manifest ... kind=photos host=kdk-nas-01 series=immich|insta360-flat name=photos/<series> bytes=N prev_bytes=N|none pct=P|none files=N prev_files=N|none guard=ok|<why>` line per photo source: bytes = the whole source tree, prev = the last night the deletion guard accepted. They show in the Files table (Proton = the final `photos rclone exit=`, `left out (guard)` for a refused source) and feed `BackupFileShrank` like the pack lines. [[photo-offsite]]
 - `offsite.sh` adds `secs=` to each `offsite pass N: rclone exit=N` line and `passes=N secs=S` to the final `offsite rclone exit=N` line (the `rclone exit=N` text is unchanged).
 - Alert `BackupFileShrank` (`stacks/loki/rules/backups.yml`, warning → Pushover like every Loki warning): a manifest line with `pct < 50`, labels `host` + `name`, fires for 2 h after the run. Check the Files table, then the previous file on kdk-dkr-04 (`sudo ls -l /mnt/backup/dkr/offsite/` or `/mnt/backup/dkr/<host>/pgdump/`) before it rotates out (archives keep 3, dumps keep 15).
+- `backup-verify` pushes one line per run straight to Loki (`stacks/backup-verify/verify.sh` `loki_status`, busybox wget to `10.1.20.21:3100`, not via Alloy): `{job="backup-verify", host="kdk-dkr-01"}` `backup-verify status=ok|warn|fail problems=N warnings=N`. The pushed line carries counts only. The problem text quotes marker and status-file contents, so it is left to Pushover and stdout (stdout reaches Loki as `{job="docker", stack="backup-verify"}`, see One-shot output below); the push does not depend on that shipping. A failed push is logged to stderr and never changes the exit code.
+- Alert `BackupVerifyMissing` (`backups.yml`, warning): no ok/warn run for 31 h, held 1 h (32 h: a slow night with offsite and photos at their caps ends ~15:52Z). Neither that status line nor docker-event-watch's `action=die code=0 project=backup-verify` appeared, so the night never reached the verify stage (an earlier stage failed, the procedure is disabled, Komodo Core was down) or verify kept failing. Open Komodo → Procedures → `nightly-backups`, latest run, the stage that failed. [Scheduled job missing](../runbooks/pushover-alerts.md#scheduled-job-missing)
 
 **Re-emit the report without a backup run** (`pack.sh --report-only [YYYY-MM-DD]`): reads the files already on disk, writes the same lines, and does not pack, rotate, copy the CAD marker or write anything under `/mnt/backup`. The date defaults to the newest archive date in `offsite/`. It then holds the container `REPORT_HOLD` seconds (90): Alloy's `discovery.docker` refreshes every 60 s and only sees running containers, so a container that exits sooner never reaches Loki. Run it from a repo checkout on kdk-dkr-04, **not** the Komodo clone, outside the nightly window (03:20 until the photos step ends):
 
@@ -108,7 +110,7 @@ cd / && rm -rf /tmp/kdk-report
 
 `name: backup-offsite` in `compose.yaml` makes the run container (`backup-offsite-pack-run-<id>`) carry the same Loki labels as the nightly one (`stack="backup-offsite"`, `service="pack"`, `host="kdk-dkr-04"`): Alloy takes `stack` and `service` from the `com.docker.compose.project` / `.service` container labels (`stacks/observability-agent/alloy/config.alloy`). The dashboard's step panels ignore `*-run-*` containers.
 
-**Known gap:** the dkr-01 one-shots' own output (pgdump, rsync, collect, verify) never reaches Loki: they exit before Alloy's next 60 s discovery. Their exit codes do arrive (docker-event-watch), so the step panels are complete; only their log lines are missing. Tracked in the vault `10.Homelab/TODO.README.md`.
+**One-shot output in Loki (since 2026-12-29):** the dkr-01 and DMZ one-shots' own output (pgdump, rsync, collect, verify, gate) reaches Loki within a minute of each step's exit, under `{job="docker", stack="backup-<x>", service="<step>"}`: Alloy lists exited containers too ([Observability → Troubleshooting](observability.md#troubleshooting)). Before that they exited before Alloy's next 60 s discovery and only their exit codes arrived. The step panels still take each result from the docker-event-watch die events; the log lines are extra detail. A step that prints nothing (the gates, the pgdumps and rsync on a clean night) has no lines.
 
 **Proton leftovers, decision pending.** Besides `offsite/`, `pve-templates/` and `*/pgdump/`, the Proton crypt root still holds the per-host folders of the old whole-tree sync, frozen since before 2026-10-31 (~10.4k files), and 47 `_archive/` days. rclone no longer touches them (outside the `--filter` set). The owner has not decided whether to remove them: **do not delete them, and do not script a delete.** They are visible read-only through the laptop mount ([CAD library → Validate offsite from the laptop](../runbooks/cad-library.md#validate-offsite-from-the-laptop)).
 

@@ -11,8 +11,8 @@ failure is logged to stderr and never changes the exit code.
 
 | Stack | Schedule | Mode | Container / Loki stream |
 |---|---|---|---|
-| `cloudflare-watch` | hourly, `:17` | hourly checks | `{container="cloudflare-watch"}` |
-| `cloudflare-watch-weekly` | Monday 07:10 CT | `--weekly` (via `CFWATCH_MODE=weekly`) | `{container="cloudflare-watch-weekly"}` |
+| `cloudflare-watch` | hourly, `:17` | hourly checks | `{job="cloudflare-watch", container="cloudflare-watch"}` |
+| `cloudflare-watch-weekly` | Monday 07:10 CT | `--weekly` (via `CFWATCH_MODE=weekly`) | `{job="cloudflare-watch", container="cloudflare-watch-weekly"}` |
 
 ## Checks
 

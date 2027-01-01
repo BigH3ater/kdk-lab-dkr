@@ -29,7 +29,7 @@ a new family gets a new file **and** a new section in
 | `home-assistant.yml` | HA, Node-RED, zigbee2mqtt, Mosquitto, Scrypted |
 | `hosts.yml` | syslog (sshd, sudo), docker-event-watch |
 | `advisories.yml` | advisory-watch, trivy-scan |
-| `shipping.yml` | `LokiShippingStalled` per host |
+| `shipping.yml` | `LokiShippingStalled` per host and log source (`job="docker"` on the compose hosts, `job="syslog"` on kdk-gw-01 / kdk-dns-01 / kdk-hyp-01); `DockerEventWatchBlind` (crash-pager heartbeat) |
 | `media.yml` | media stack on kdk-dkr-01 (LazyLibrarian); operational, runbook [Add a book](add-a-book.md) |
 | `backups.yml` | `backup-offsite` pack.sh `backup-manifest` lines; operational, runbook [Backups → Observability](../services/backups.md#observability) |
 | `network.yml` | UniFi gateway syslog (`{job="syslog", host="kdk-gw-01"}`, mcad); operational, runbook [UniFi network](pushover-alerts.md#unifi-network) |

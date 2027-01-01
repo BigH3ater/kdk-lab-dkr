@@ -38,8 +38,18 @@ Typical set:
 ssh kdkadmin@<host> 'sudo docker ps --format "{{.Names}} {{.Image}} {{.Status}}" | grep <stack>'      # new tag, Up (healthy)
 ssh kdkadmin@<host> 'sudo docker logs <ctr> --since 15m 2>&1 | grep -i -c -E "error|fatal"'            # 0, or explain each
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://<host>.kmkdp.com/                      # expected code
-ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.30:9090/api/v1/alerts' | grep -c '"firing"'            # 0 new
+ssh kdkadmin@10.1.20.30 "curl -sG http://10.1.20.30:9090/api/v1/query --data-urlencode 'query=ALERTS{alertstate=\"firing\",alertname!=\"Watchdog\"}'" | grep -o '"alertname":"[^"]*"' | sort | uniq -c   # no new names (Watchdog always fires, excluded)
 ```
+
+**Checking Loki for lines with old timestamps** (a backfill: Alloy shipping an
+old exited container's log, or a host whose Alloy was down for more than 3 h):
+lines ingested now whose own timestamp is older than 3 h are accepted but stay
+invisible to queries, hidden until the ingester flushes that chunk: about 30 min after the stream's last line (`chunk_idle_period`), or within about a minute when the chunk spans more than 2 h of timestamps (`max_chunk_age`), because queriers ask ingesters only for the last
+3 h (`query_ingesters_within`). Either wait ~35 min before calling it missing,
+or check a line whose timestamp falls inside the last 3 h. The job-silence rules are not affected in practice: the short-window rules have windows under 3 h, and the longer ones key on the busy docker-event-watch stream or also need the direct push to be absent.
+"Not there" 5 minutes after the deploy is not a failure
+([Observability → Troubleshooting](../services/observability.md#troubleshooting),
+2026-12-30).
 
 Never print a secret to prove it exists: check names (`env | grep -c '^KEY='`),
 byte counts (`stat -c %s`) and HTTP codes.

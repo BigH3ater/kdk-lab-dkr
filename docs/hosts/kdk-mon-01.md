@@ -12,7 +12,7 @@ vmid: none
 console: physical (Raspberry Pi 5); keyboard + HDMI
 standards: drifted
 secrets: [pushover-kdk-lab, proton-bridge-smtp-incluster]
-updated: 2026-12-22
+updated: 2026-12-29
 tags: [homelab/host, role/monitor, status/live, tier/internal]
 ---
 
@@ -70,7 +70,9 @@ ssh kdkadmin@10.1.20.30 'sudo docker exec alertmanager-ext amtool check-config /
 
 ## Observability
 
-This host **is** the observability. Prometheus jobs: `idrac`, `node-external`, `blackbox-icmp/-dns/-http-app`, `prometheus-self`. Alert rules: `thermal.yml` (idrac-exporter: CPU/inlet temps, fan health, fans-pinned), `service.yml` (host/container/endpoint/cert), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). Alertmanager delivers to Pushover.
+This host **is** the observability. Prometheus jobs: `idrac`, `node-external`, `blackbox-icmp/-dns/-http-app`, `prometheus-self`. Alert rules: `thermal.yml` (idrac-exporter: CPU/inlet temps, fan health, fans-pinned), `service.yml` (host/container/endpoint/cert, DNS/ICMP/DEE probes), `smart-home.yml`, `network.yml` (unpoller: stale exporter cache, UniFi gateway memory, devices off the controller). Alertmanager delivers to Pushover.
+
+**Watched from outside:** the always-firing `Watchdog` (`alerting-pipeline.yml`) is read back from Alertmanager every minute by `deadman` on [[kdk-dkr-03]], which pages Pushover directly if it is missing for 10 min (this host down, its uplink down, Prometheus or Alertmanager dead or hung). See [Dead-man's switch](../runbooks/pushover-alerts.md#dead-mans-switch).
 
 ## Standards compliance
 

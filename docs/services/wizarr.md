@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [wizarr-ldap, lldap-admin, jellyfin-api-wizarr, jellyfin-api-wizarr-sync]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -110,7 +110,7 @@ stack's server — moving the stack moved the record).
 
 ## Observability
 
-No dashboard and no blackbox probe yet (add `/j/TEST` 200 + `/admin` 302 when published); the `wizarr-sync` run pages
+No dashboard. kdk-mon-01 probes `https://wizarr.kmkdp.com/favicon.ico` (the `wizarr-public` router, no Authelia; strict 2xx), so a dead app pages `EndpointDown`; the `wizarr-sync` run pages
 Pushover on error (and on any change it made).
 
 ## Architecture
@@ -172,8 +172,17 @@ creating LDAP user <name>: entry <dn> already exists` at WARNING and returns `Fa
 "This username is already taken. Choose another username." before any Jellyfin account
 is made. The admin "link to LDAP, create in LDAP" action (`user_sync.py`) refuses an
 existing entry too, rather than setting a random password on it. The
-`WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`) is kept as a
-tripwire: the lines it matches are no longer in upstream's code.
+`WizarrLdapExistingUserTouched` Loki alert (`stacks/loki/rules/wizarr.yml`, critical) is
+the tripwire: it matches that WARNING refusal line. `create_user()` has two callers, the
+invite flow (`InvitationLDAPHandler`) and `user_sync.convert_user_to_ldap`, and both search
+for the name first, so the line means the pre-check was raced or bypassed and nothing was
+changed. Two benign paths still page: the invite pre-check fails open on an LDAP search
+error (`Cannot look up LDAP user` just before), and a double submit of one invite form
+(the second request is refused). The rule still matches the two pre-v2026.12.0 update lines, should a
+build bring that path back. Wizarr runs at its default `LOG_LEVEL=WARNING`, so its own
+INFO line "Created LDAP user with password" never reaches Loki; `WizarrLdapUserCreated`
+reads lldap's log of the LDAP add instead. Raising Wizarr to INFO is not an option: its
+INFO lines carry invite codes, password-reset tokens and invitee e-mails.
 
 **Build.** `stacks/wizarr/Dockerfile` is `FROM` the upstream digest pin and runs
 `apk upgrade --no-cache` as root (Alpine fixes upstream has not shipped yet; added

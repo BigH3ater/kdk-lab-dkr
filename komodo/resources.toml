@@ -1204,25 +1204,35 @@ executions = [
 ]
 
 # Failed-deploy reporter. Komodo 2.4 has no "deploy failed" alert type. A
-# DeployStack run by a Procedure stage or by RunSync fails its parent, so
-# ProcedureFailed covers it. One queued by an Action does not: deploy-changed
-# queues its DeployStacks and returns, so a failed one fails nothing, and
-# nothing was raised (media x3, grocery-weekly x5 in 2026-12). Every 15 min this
-# action reads the finished DeployStack Updates (failed AND successful) that
-# STARTED in the last 45 min, so a deploy that takes up to 30 min is still
-# caught. Per stack it looks only at the NEWEST one: a failure that a later
-# deploy fixed is not reported, and a fixed stack stops being reported. If that
-# newest deploy failed and was not run by a Procedure or by RunSync (those fail
-# their parent: KomodoRunFailed), it sends ONE Custom alert per stack, with the
-# stack name only (no log text), to the loki-komodo-alerts alerter. That covers
-# deploy-changed, hand deploys, git webhooks and auto-redeploy alike: any
-# failed deploy nobody else reports. The overlap re-sends a failure up to 3
-# times; the Loki rule (KomodoDeployFailed) groups by stack, so that is one
-# page. SendAlert reports a failed delivery only in its own Update (not in
-# Core's log, so the KomodoAlertDeliveryFailing tripwire would not see it): the
-# action waits for each SendAlert, carries on with the other stacks if one
-# fails, then throws, and that ActionFailed goes through Core's logged alert
-# path. It writes no
+# DeployStack run by a Procedure stage fails its Procedure, so ProcedureFailed
+# (KomodoRunFailed) covers it. One run by RunSync fails RunSync too (since Core
+# 2.4.0; on 2.3.x RunSync stayed green), but RunSync retries a Running stack
+# only while its config or files differ. A failed deploy after a FILE change
+# keeps the old deployed contents, so it is retried every tick (KomodoRunFailed).
+# One after a toml CONFIG diff is not: the same sync applied the config, so the
+# next sync sees no diff (nor is one cut off before its contents were
+# recorded). gitops-sync fails once (KomodoRunFailed needs 2) and the next sync
+# is green. So a failed sync deploy is reported here
+# once a LATER RunSync has finished (green or red: red may be another stack)
+# and it is still the stack's newest deploy, i.e. that sync did not retry it: a
+# failure the next tick fixes stays silent, one retried and failing every tick
+# pages as KomodoRunFailed only. A deploy queued by an Action fails nothing:
+# deploy-changed queues its DeployStacks and returns, so nothing was raised
+# (media x3, grocery-weekly x5 in 2026-12). Every 15 min this action reads the
+# finished DeployStack Updates (failed AND successful) that STARTED in the last
+# 45 min, so a deploy that takes up to 30 min is still caught, and the latest
+# RunSync Updates. Per stack it looks only at the NEWEST deploy: a failure that
+# a later deploy fixed is not reported, and a fixed stack stops being reported.
+# If that newest deploy failed and no parent run reports it (above), it sends
+# ONE Custom alert per stack, with the stack name only (no log text), to the
+# loki-komodo-alerts alerter. That covers deploy-changed, hand deploys, git
+# webhooks, auto-redeploy and unretried sync deploys alike: any failed deploy
+# nobody else reports. The overlap re-sends a failure up to 3 times; the Loki
+# rule (KomodoDeployFailed) groups by stack, so that is one page. SendAlert
+# reports a failed delivery only in its own Update (not in Core's log, so the
+# KomodoAlertDeliveryFailing tripwire would not see it): the action waits for
+# each SendAlert, carries on with the other stacks if one fails, then throws,
+# and that ActionFailed goes through Core's logged alert path. It writes no
 # Komodo variable (KomodoDeployChangedHeadLookupFailing counts variable
 # writes by "Action"). :08/:23/:38/:53, off the gitops-sync slots.
 # Tests: komodo/tests/deploy-failures.test.mjs.
@@ -1240,15 +1250,20 @@ const ALERTER = "loki-komodo-alerts";
 const LOOKBACK_MS = 45 * 60 * 1000;
 
 // ---- decision logic: plain JS, evaluated on its own by the tests ----
-// System operators whose failed deploys already fail a parent run that
-// raises ProcedureFailed (user ids from komodo_client entities/user.rs).
-const COVERED_OPERATORS = new Set([
-  "000000000000000000000001",   // Procedure
-  "000000000000000000000005",   // Resource Sync
-]);
+// System operators (user ids from komodo_client entities/user.rs). A failed
+// deploy by PROCEDURE fails its Procedure (ProcedureFailed). One by
+// RESOURCE_SYNC fails RunSync, but the next RunSync may not retry it (then it
+// is still the newest deploy), so it counts as reported only until a RunSync
+// that started after it has finished.
+const PROCEDURE = "000000000000000000000001";
+const RESOURCE_SYNC = "000000000000000000000005";
+function syncFinishedSince(syncs, ts) {
+  return (syncs || []).some((s) => s && s.operation === "RunSync" && s.status === "Complete"
+    && typeof s.start_ts === "number" && s.start_ts > ts);
+}
 // The newest finished DeployStack per stack inside the lookback, kept only if
 // it failed and no parent run reports it.
-function failedDeploys(updates, now, lookbackMs) {
+function failedDeploys(updates, now, lookbackMs, syncs) {
   const newest = new Map();
   for (const u of updates || []) {
     if (!u || u.operation !== "DeployStack" || u.status !== "Complete") continue;
@@ -1257,7 +1272,8 @@ function failedDeploys(updates, now, lookbackMs) {
     const prev = newest.get(u.target.id);
     if (!prev || u.start_ts > prev.start_ts) newest.set(u.target.id, u);
   }
-  return [...newest.values()].filter((u) => u.success === false && !COVERED_OPERATORS.has(u.operator));
+  return [...newest.values()].filter((u) => u.success === false && u.operator !== PROCEDURE
+    && (u.operator !== RESOURCE_SYNC || syncFinishedSince(syncs, u.start_ts)));
 }
 function alertFor(name) {
   return {
@@ -1278,7 +1294,9 @@ for (let page = 0; page < 10; page++) {
   updates.push(...part);
   if (res?.next_page == null || part.length === 0 || part[part.length - 1].start_ts < now - LOOKBACK_MS) break;
 }
-const failed = failedDeploys(updates, now, LOOKBACK_MS);
+// The RunSyncs of the lookback (3 at most at 15 min; newest first).
+const syncs: any[] = (await komodo.read("ListUpdates", { query: { operation: "RunSync" }, page: 0 }))?.updates ?? [];
+const failed = failedDeploys(updates, now, LOOKBACK_MS, syncs);
 const ids = [...new Set(failed.map((u) => u.target.id))];
 const names: string[] = [];
 for (const id of ids) {
@@ -1977,6 +1995,27 @@ repo = "BigH3ater/kdk-lab-dkr"
 run_directory = "stacks/observability-agent"
 pre_deploy.command = "sh -c 'echo AGENT_CONFIG_SHA=$(cat alloy/config.alloy docker-event-watch.sh | sha256sum | cut -c1-12) >> .env'"   # APPEND: Komodo renders LOKI_HOST/NODE_NAME into .env first; '>' wiped them (host=unknown, 2026-10-28)
 environment = "LOKI_HOST=10.1.20.21\nNODE_NAME=kdk-dkr-03\nBIND_IP=10.1.30.22"
+webhook_enabled = true
+
+# Dead-man's switch for kdk-mon-01's Prometheus + Alertmanager (2026-12-29):
+# long-running checker that pages Pushover DIRECTLY when the always-firing
+# Watchdog alert is missing from Alertmanager for 10m (stacks/deadman,
+# docs/runbooks/pushover-alerts.md#dead-mans-switch). On kdk-dkr-03 so it
+# shares no host with mon-01, kdk-dkr-01 (Core) or kdk-log-01 (Loki). Not a
+# Procedure: once deployed it runs without Komodo. Reuses /etc/kdk/pushover.env.
+# pre_deploy: deadman.py is a single-file bind mount (compose does not hash it),
+# so its sha goes into the kdk.config-sha label; `>` is safe, no `environment`.
+[[stack]]
+tags = ["kdk-lab"]
+name = "deadman"
+deploy = true
+[stack.config]
+compose_cmd_wrapper = "/usr/local/sbin/kdk-compose-config-redact [[COMPOSE_COMMAND]]"   # redact env values from the stored Compose Config log (komodo#1636)
+compose_cmd_wrapper_include = ["config"]
+server = "kdk-dkr-03"
+repo = "BigH3ater/kdk-lab-dkr"
+run_directory = "stacks/deadman"
+pre_deploy.command = "sh -c 'echo DEADMAN_SHA=$(sha256sum deadman.py | cut -c1-12) > .env'"
 webhook_enabled = true
 
 [[stack]]

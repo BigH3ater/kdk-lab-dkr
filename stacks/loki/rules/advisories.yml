@@ -48,18 +48,57 @@ groups:
           description: "advisory-watch could not compare the pinned tag (latest, floating, digest or an RSS/NVD item) against a Critical/High advisory. Read the advisory and decide by hand; pinning an exact tag lets the next run decide."
           runbook: docs/runbooks/security-alerts.md#advisories
 
+      # A NEW fixable CRITICAL on a weekly run, two legs joined with `or`:
+      #  1. a (host, image repository, top_cve) that the previous 15 days of
+      #     scans did not report (a new image, or a new most-urgent CVE);
+      #  2. fixable_critical for a (host, repository) is higher than its
+      #     highest value in the previous 15 days. report.py ranks top_cve by
+      #     (severity, not fixable, CVE id ascending), so an old CVE pins
+      #     top_cve and a new critical behind it changes only the count (9
+      #     such rises in the 30d to 2026-12-29, e.g. audiobookshelf 4 -> 14
+      #     on 12-07, all missed by leg 1 alone).
+      # `or on (host, repo)` drops a leg-2 series when leg 1 already fires for
+      # that (host, repo), so one image never pages twice with two label sets.
+      # Leg 2 carries only host and repo (the summary says so); fixable_critical
+      # in the line and the Grafana table have the detail.
+      # Until 2026-12-29 this fired on every image with fixable_critical > 0 on
+      # every run (52 series on 6 run days in 30d, the same images each Monday),
+      # so nobody acted on it. The standing backlog stays in Grafana (Security
+      # Advisories, Trivy table). `repo` is the image ref without tag and
+      # digest, so a Renovate bump that keeps the same CVEs and count is not
+      # new. 15d = two weekly runs, so one missed Monday does not turn the
+      # backlog into "new". A count that falls and later climbs back to an
+      # earlier 15-day high does not fire; a new CVE replacing a fixed one at
+      # the same count fires only if it becomes top_cve.
       - alert: TrivyFixableCritical
         expr: |
-          sum by (host, image, top_cve) (count_over_time({job="trivy"} |= "fixable_critical="
-            | logfmt | fixable_critical > 0 [2h])) > 0
+          (
+            sum by (host, repo, image, top_cve, top_pkg, top_fixed) (count_over_time({job="trivy"} |= "fixable_critical="
+              | logfmt | fixable_critical > 0
+              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` [2h])) > 0
+            unless on (host, repo, top_cve)
+            sum by (host, repo, top_cve) (count_over_time({job="trivy"} |= "fixable_critical="
+              | logfmt | fixable_critical > 0
+              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` [15d] offset 2h))
+          )
+          or on (host, repo)
+          (
+            max by (host, repo) (max_over_time({job="trivy"} |= "fixable_critical="
+              | logfmt | fixable_critical > 0
+              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` | unwrap fixable_critical | __error__="" [2h]))
+            > on (host, repo)
+            max by (host, repo) (max_over_time({job="trivy"} |= "fixable_critical="
+              | logfmt
+              | label_format repo=`{{ regexReplaceAll ":[^:/]+$" (regexReplaceAll "@sha256:[0-9a-f]+$" .image "") "" }}` | unwrap fixable_critical | __error__="" [15d] offset 2h))
+          )
         for: 0m
         labels:
           severity: warning
           source: loki
           scope: advisories
         annotations:
-          summary: "{{ $labels.image }} on {{ $labels.host }} has a fixable CRITICAL vulnerability ({{ $labels.top_cve }})"
-          description: "The weekly trivy-scan on {{ $labels.host }} found a CRITICAL CVE with a fix available in {{ $labels.image }}. Grafana Security Advisories Trivy table shows top_pkg/top_fixed; a newer tag or a rebuild on a current base usually fixes it."
+          summary: "New fixable CRITICAL in {{ $labels.repo }} on {{ $labels.host }}: {{ if $labels.top_cve }}{{ $labels.top_cve }} ({{ $labels.top_pkg }}, fixed in {{ $labels.top_fixed }}){{ else }}fixable_critical rose to {{ $value }}{{ end }}"
+          description: "The weekly trivy-scan on {{ $labels.host }} found a fixable CRITICAL in {{ $labels.repo }} that the previous 15 days of scans did not: {{ if $labels.top_cve }}{{ $labels.top_cve }} in {{ $labels.image }}, package {{ $labels.top_pkg }} fixed in {{ $labels.top_fixed }}{{ else }}the fixable_critical count rose to {{ $value }} while top_cve stayed the same (read the job=trivy line and the Grafana Security Advisories Trivy table for which CVEs){{ end }}. Check whether a newer tag ships the fix (Renovate PR or Dependency Dashboard); for a local build (kdk/*) bump its apk/apt refresh and rebuild. Older findings are only in the Grafana table."
           runbook: docs/runbooks/security-alerts.md#advisories
 
       # The weekly jobs stopped reporting (procedure disabled, job failing before
@@ -79,15 +118,27 @@ groups:
           description: "No job=advisory-watch line reached Loki in 8 days (one missed Monday run). Check Komodo Procedures run history and docker logs advisory-watch on kdk-log-01."
           runbook: docs/runbooks/security-alerts.md#advisories
 
+      # Per host (one trivy-scan-<host> stack per compose host in
+      # komodo/resources.toml): absent_over_time keeps the equality matchers as
+      # labels, so each `or` leg yields its own series with `host`. Until
+      # 2026-12-29 this was one fleet-wide absent_over_time({job="trivy"}),
+      # which stayed quiet while any one host still reported. A new compose
+      # host with a trivy-scan stack needs its leg added here.
       - alert: TrivyScanSilent
         expr: |
-          absent_over_time({job="trivy"}[8d])
+          absent_over_time({job="trivy", host="kdk-dkr-01"}[8d])
+          or absent_over_time({job="trivy", host="kdk-dkr-02"}[8d])
+          or absent_over_time({job="trivy", host="kdk-dkr-03"}[8d])
+          or absent_over_time({job="trivy", host="kdk-dkr-04"}[8d])
+          or absent_over_time({job="trivy", host="kdk-dkr-dmz-01"}[8d])
+          or absent_over_time({job="trivy", host="kdk-log-01"}[8d])
+          or absent_over_time({job="trivy", host="kdk-mon-01"}[8d])
         for: 1h
         labels:
           severity: warning
           source: loki
           scope: advisories
         annotations:
-          summary: "No trivy-scan output in Loki for 8 days"
-          description: "No job=trivy line reached Loki in 8 days (one missed Monday run). Check Komodo Procedures run history and docker logs trivy-scan-report on the compose hosts."
+          summary: "No trivy-scan output from {{ $labels.host }} in Loki for 8 days"
+          description: "No job=trivy line from {{ $labels.host }} reached Loki in 8 days (one missed Monday run). Check the trivy-scan procedure run history in Komodo (its DeployStack of trivy-scan-<host>) and docker logs trivy-scan-report on {{ $labels.host }}."
           runbook: docs/runbooks/security-alerts.md#advisories
