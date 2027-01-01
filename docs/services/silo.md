@@ -337,10 +337,13 @@ admin shows both switches off, and the log has one line
 ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -E "feature=(direct|engine|nat_mapping|port_mapping) "'
 ```
 
-**Optional GPU pre-check** (owner, before merging): pull the new image on dmz-01
-(about 4.3 GB on the root disk; it also shortens the deploy) and run the new FFmpeg
-on the A380 in a throw-away container with `/dev/dri` and no `/config` (it never
-starts Silo or the bundled DB):
+**GPU pre-check** (owner, **required** before merging). 0.24.x replaced the whole
+Intel stack: intel-media-driver 25.2.3 to 26.3.5, libva 2.22.0 to 2.24.1, compute
+runtime (NEO) 26.18 to 26.44, libmfx-gen 25.1.4 to 26.3.3, and Silo FFmpeg silo6 to
+silo9. After the merge, the only remedy for a broken A380 path is the full DB
+rollback below. Pull the new image on dmz-01 (about 4.2 GB on the root disk; it also
+shortens the deploy) and run the new FFmpeg on the A380 in a throw-away container
+with `/dev/dri` and no `/config` (it never starts Silo or the bundled DB):
 
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker pull ghcr.io/silo-server/silo-server:<version>@<digest>'
@@ -354,20 +357,48 @@ ssh kdkadmin@192.168.191.20 'sudo docker run --rm --network none --device /dev/d
 # expected: VAAPI-OK, QSV-OK, OPENCL-TONEMAP-OK; any ffmpeg error = the new Intel stack does not work on the A380: do not merge
 ```
 
-**Before merging** (owner, required, about a minute of downtime, after the Direct
-rows are saved): a cold copy of the local state. A Pushover page for the stop is
-possible if the relay is not back within docker-event-watch's grace window.
+**Komodo restarts a stopped Silo.** `silo` is `deploy = true`, and every
+gitops-sync run (`:00/:15/:30/:45`) deploys a `deploy = true` stack that is not
+Running. A container stopped by hand therefore comes back (with the image `main`
+pins) at the next quarter hour. Every step below that stops Silo must start just
+after a gitops-sync run has **finished** (Komodo, Procedures, `gitops-sync`: the
+run of this quarter is done; usually about :03 to :10 past) and be over before the
+next `:00/:15/:30/:45`. For a longer job, turn the `gitops-sync` schedule off in
+Komodo first and back on afterwards.
+
+**Cold copy** (owner, required before merging, after the Direct rows are saved;
+about a minute of downtime; inside one quarter-hour window as above). A Pushover
+page for the stop is possible if the relay is not back within docker-event-watch's
+grace window. silo may come back with new IPs, so the last command re-applies the
+DOCKER-USER rule for its mail (otherwise the 5-minute `kdk-docker-user.timer` closes
+that gap).
 
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo \
   && sudo cp -a /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.pre-<version> \
-  && sudo docker start silo && sudo docker start silo-smtp-relay'
+  && sudo docker start silo && sudo docker start silo-smtp-relay \
+  && sudo systemctl start kdk-docker-user.service'
+# The copy must hold a cleanly stopped cluster: this must print "shut down".
+ssh kdkadmin@192.168.191.20 'sudo docker run --rm --network none -v /opt/kdk-lab/silo/config.pre-<version>/postgres/data:/d:ro --entrypoint sh ghcr.io/silo-server/silo-server:build-3485@sha256:543633d138f4fb67f21aca176b507ab9cc62ac1548b2bd6abf402dc10968a6a9 -c "pg_controldata /d | grep \"cluster state\""'
+# Database cluster state:               shut down
 ```
+
+Anything other than `shut down` (for example `in production`: a gitops-sync run
+started Silo during the copy) means the copy is torn: delete it and take it again
+in the next window.
 
 The copy (about 0.7 GB) sits under `/opt/kdk-lab`, so the nightly `backup-dmz` rsync
 carries it to the NAS too (only `silo/config/postgres` and `silo/config/redis` are
 excluded) until it is deleted. Delete it once the new version has run for a week:
 `ssh kdkadmin@192.168.191.20 'sudo rm -r /opt/kdk-lab/silo/config.pre-<version>'`.
+
+**Just before merging**, record the newest appdata snapshot (the artwork fallback
+of rollback step 5):
+
+```bash
+ssh kdkadmin@10.1.3.5 'sudo zfs list -H -t snapshot -o name -s creation tankz3/appdata | tail -1'
+# tankz3/appdata@auto-YYYY-MM-DD_HH-00
+```
 
 **After the deploy:** the [Verify](#verify) checks, the Direct SELECT above, and the
 new before-upgrade folder:
@@ -378,22 +409,32 @@ ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -maxdep
 ```
 
 **Rollback of an upgrade.** Silo cannot downgrade its DB in place: do not just pin
-the old tag on the migrated data. **Nothing may start the new version on the
-restored `config`** (no `docker start silo`, no Komodo Deploy) until the revert has
-merged: it would migrate the restored copy again.
+the old tag on the migrated data. The new version must never start on the restored
+`config` (it would migrate it again), and the old one must never start on the
+migrated `config`. Because gitops-sync restarts a stopped stack (above), the
+revert is merged **first** and the swap is done inside one quarter-hour window:
 
-1. Stop: `ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo'`.
-   Stopped containers stay down across a reboot (`unless-stopped`).
-2. Put the cold copy back:
-   `ssh kdkadmin@192.168.191.20 'sudo mv /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.failed-<version> && sudo cp -a /opt/kdk-lab/silo/config.pre-<version> /opt/kdk-lab/silo/config'`.
-3. Merge the revert of the upgrade PR. The gitops sync deploys the old tag on the
-   old data (after that merge, Komodo `silo` **Deploy** is also fine).
-4. Artwork written by the new version stays on the NFS share. Only if the old
-   version complains about it, restore `/mnt/appdata/silo/artwork` from the hourly
-   `tankz3/appdata` snapshot taken before the merge. **First copy the
-   `*-before-upgrade` dump aside**: it was written after that snapshot, and the
-   restore would delete it:
-   `ssh kdkadmin@192.168.191.20 'sudo mkdir -p /opt/kdk-lab/silo/before-upgrade-keep && sudo cp -a /mnt/appdata/silo/artwork/backups/*/*-before-upgrade /opt/kdk-lab/silo/before-upgrade-keep/'`.
+1. Open the revert PR of the upgrade and wait until its CI is green.
+2. Just after a gitops-sync run has finished, merge the revert. (Safer: turn the
+   `gitops-sync` schedule off in Komodo before the merge, and back on after step 3.)
+3. Immediately, before the next `:00/:15/:30/:45`:
+   `ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo && sudo mv /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.failed-<version> && sudo cp -a /opt/kdk-lab/silo/config.pre-<version> /opt/kdk-lab/silo/config'`.
+4. The next gitops-sync run (or Komodo, `silo`, **Deploy**) deploys the old tag on
+   the restored data; its `post_deploy` re-applies the DOCKER-USER rule.
+5. Artwork written by the new version stays on the NFS share. Only if the old
+   version complains about it, restore `silo/artwork` from the snapshot recorded
+   before the merge. It cannot be done from dmz-01: over NFS the
+   `/mnt/appdata/.zfs/snapshot/auto-*` directories are empty. Copy out of the
+   snapshot **on the NAS**, with Silo stopped (same quarter-hour rule, or the
+   schedule off). **Never `zfs rollback tankz3/appdata`**: it rolls back every DMZ
+   service on that dataset and destroys the newer snapshots. First copy the
+   `*-before-upgrade` dump aside (it is newer than the snapshot), then restore
+   without touching `backups/`:
+
+   ```bash
+   ssh kdkadmin@192.168.191.20 'sudo mkdir -p /opt/kdk-lab/silo/before-upgrade-keep && sudo cp -a /mnt/appdata/silo/artwork/backups/*/*-before-upgrade /opt/kdk-lab/silo/before-upgrade-keep/'
+   ssh kdkadmin@10.1.3.5 'sudo rsync -a --numeric-ids --delete --exclude /backups/ /mnt/tankz3/appdata/.zfs/snapshot/<snapshot>/silo/artwork/ /mnt/tankz3/appdata/silo/artwork/'
+   ```
 
 Without a cold copy, the only path is restoring the `<time>-before-upgrade` dump (or the
 last nightly) with `silo backup restore` on the old version (upstream

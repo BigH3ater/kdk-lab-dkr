@@ -91,9 +91,11 @@ services:
     cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID, KILL]
     # Sizing (dmz-01: 32 GiB VM since 2026-12-12, ~31 GiB visible, no swap; caps already
     # overcommitted: Jellyfin 10g, Satisfactory 10g, Immich 6g+4g+2g, tandoor 2g).
-    # Working set estimate: Silo ~0.5-1 GiB, Postgres ~0.5 GiB (auto-tune gives
-    # shared_buffers 1/4 of a 25 % budget of THIS limit = 256 MiB), Redis small,
-    # one VAAPI/QSV ffmpeg ~0.5 GiB. No tmpfs is charged here (transcode is on NFS).
+    # Working set estimate: Silo ~0.5-1 GiB, Postgres ~0.5 GiB (POSTGRES_TUNE=auto
+    # sizes from THIS limit: since 0.24.3 a <=4 GB container gets shared_buffers
+    # 64 MiB (256 MiB before), effective_cache_size 768 MiB. Upstream's value is
+    # accepted: the page cache, inside this limit and reclaimable, holds the rest),
+    # Redis small, one VAAPI/QSV ffmpeg ~0.5 GiB. No tmpfs is charged here (transcode is on NFS).
     # 4g leaves headroom for the first library scan. Do NOT run the in-app
     # "Jellyfin Web" installer: upstream says it needs ~4.5 GB free and would OOM
     # this cgroup (taking the bundled Postgres with it); native/Neptune clients do
