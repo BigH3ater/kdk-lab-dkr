@@ -17,7 +17,12 @@ groups:
       # ABS log text Confirmed 2026-11-08 on 2.37.2 (vault
       # audiobookshelf-public-readiness-2026-11-08 §2.6), e.g.
       #   ERROR: [LocalAuth] Failed login attempt for username "x" from ip 10.1.30.188 (User not found)
-      # ABS has no lockout; its own limiter allows 40 POST /login per 10 min per IP.
+      # ABS has no lockout; its own limiter allows 40 POST /login per 10 min (one
+      # shared bucket, not per IP). Since v3 (3.0.1) a web-client login is made by
+      # the in-process Next.js client over localhost, so its line says
+      # `from ip ::1`; app logins (POST /login straight to the server) keep the
+      # client IP. Find a web client's IP in the Traefik log
+      # (POST /audiobookshelf/internal-api/login, DownstreamStatus 401).
       # The edge probe's ABS /login burst (scripts/edge-probe.sh without
       # --no-ratelimit) trips this on purpose: up to 36 failed logins for
       # "edge-probe-nonexistent" once the hostname is public.
@@ -32,7 +37,7 @@ groups:
           scope: mobile-apps
         annotations:
           summary: "Audiobookshelf: more than 5 failed logins in 10m"
-          description: "The audiobookshelf container on kdk-dkr-dmz-01 logged more than 5 [LocalAuth] Failed login attempt lines in 10m. ABS has no lockout; each line names the username and client IP: block a public IP at the WAF."
+          description: "The audiobookshelf container on kdk-dkr-dmz-01 logged more than 5 [LocalAuth] Failed login attempt lines in 10m. ABS has no lockout; each line names the username and client IP (web-client logins show ::1: take the IP from the Traefik log line for POST /audiobookshelf/internal-api/login): block a public IP at the WAF."
           runbook: docs/runbooks/security-alerts.md#mobile-apps
 
       # Confirmed: `INFO: [ApiKeyController] Created API key "kdk-cluster"`
@@ -61,11 +66,13 @@ groups:
       # 200 JSON for the app flow. A broken OIDC callback can also answer 302, so
       # this may over-fire on a failed SSO attempt; it is info. GET /login is the
       # client page (200/301), not a login. Same shape as JellyfinLoginFromInternet.
+      # v3: the web client logs in with POST /audiobookshelf/internal-api/login
+      # (200 ok, 401 bad password); the apps still POST /login.
       - alert: AbsLoginFromInternet
         expr: |
           sum by (client) (count_over_time({host="kdk-dkr-dmz-01", container="traefik"}
             |= "audiobookshelf.kmkdp.com" | json | entryPointName="tunnel" | RequestHost="audiobookshelf.kmkdp.com"
-            | (RequestMethod="POST" and RequestPath=~"(/audiobookshelf)?/login(\\?.*)?" and DownstreamStatus="200")
+            | (RequestMethod="POST" and RequestPath=~"(/audiobookshelf)?/(internal-api/)?login(\\?.*)?" and DownstreamStatus="200")
               or (RequestPath=~"(/audiobookshelf)?/auth/openid/callback(\\?.*)?" and DownstreamStatus=~"200|302")
             | label_format client="{{ if .request_Cf_Connecting_Ip }}{{ .request_Cf_Connecting_Ip }}{{ else }}{{ .ClientHost }}{{ end }}" [5m])) > 0
         for: 0m
@@ -84,11 +91,14 @@ groups:
       # Bulk download: per-item download, single-file download and the bulk
       # library download (2.36+). Streaming (/public/session/<id>/track/<n>) is
       # not counted. Any entrypoint: a stolen token is used from wherever it leaked.
+      # v3: the web client downloads through its own /internal-api/ proxies of
+      # the same routes; its chapter-preview stream (.../file/<id>/media) is not a
+      # download and is left out.
       - alert: AbsMassDownload
         expr: |
           sum by (ClientHost) (count_over_time({host="kdk-dkr-dmz-01", container="traefik"}
             |= "audiobookshelf.kmkdp.com" | json | RequestHost="audiobookshelf.kmkdp.com"
-            | RequestPath=~"(/audiobookshelf)?/api/(items/[^/]+/(download|file/.*)|libraries/[^/]+/download).*" [15m])) > 10
+            | RequestPath=~"(/audiobookshelf)?/(api/(items/[^/]+/(download|file/.*)|libraries/[^/]+/download).*|internal-api/(items/[^/]+/(download|file/[^/]+(/download)?)|libraries/[^/]+/download))" [15m])) > 10
         for: 0m
         labels:
           severity: warning

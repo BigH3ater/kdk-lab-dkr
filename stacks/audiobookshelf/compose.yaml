@@ -27,7 +27,10 @@ x-hardened: &hardened
 services:
   audiobookshelf:
     <<: *hardened
-    image: ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed
+    # v3 (2026-12): the web client is the Next.js React client, run inside the
+    # server process; legacy per-user API tokens are rejected (API keys and the
+    # JWT access/refresh tokens only). Upgrade notes: docs/services/audiobookshelf.md#v3.
+    image: ghcr.io/advplyr/audiobookshelf:3.0.1@sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69
     container_name: audiobookshelf
     # The image runs as root but does not need to. uid 1000 == kdkadmin on the
     # host, which already owns the rw podcasts NFS dir (/mnt/appdata/audiobookshelf/
@@ -41,14 +44,14 @@ services:
       # tmpfs mounted below, so any cache written to $HOME stays in RAM and does
       # not need a rootfs write.
       HOME: /tmp
-      # ABS is HARD-BUILT for the /audiobookshelf base path: index.js defaults
-      # ROUTER_BASE_PATH to '/audiobookshelf' and the client assets are baked with
-      # that prefix (base href + all /_nuxt, /api, icon URLs) with NO runtime
-      # rewrite. Serving at true root breaks the client (assets 404). So we keep the
-      # native /audiobookshelf base path. The server's request-prefix middleware
-      # still lets the bare domain (/) resolve, and OIDC works: the callback is
-      # built from the (empty) "Subfolder for Redirect URLs" field = /auth/openid/
-      # callback (root), which Authelia has registered and the middleware prefixes.
+      # Keep the native /audiobookshelf base path. The v3 image ships its Next.js
+      # client already built for '/audiobookshelf' (the default). Any other value
+      # makes the client rewrite /app/client-react/.next at startup, which fails
+      # under read_only (upstream #5876) and crash-loops the container. The
+      # server's request-prefix middleware still lets the bare domain (/) and bare
+      # paths (/api, /healthcheck, /login, /vendor/...) resolve, and OIDC works:
+      # the callback is built from the (empty) "Subfolder for Redirect URLs" field
+      # = /auth/openid/callback (root), which Authelia has registered.
       ROUTER_BASE_PATH: "/audiobookshelf"
     volumes:
       - /opt/kdk-lab/audiobookshelf/config:/config

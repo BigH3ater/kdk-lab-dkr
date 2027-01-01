@@ -105,11 +105,16 @@ groups:
       # rule is missing that path. On websecure these paths are the owner's admin
       # UI (18 in 7d on 2026-11-08), which is why this is tunnel-only. The edge
       # probe (kdk-edge-probe/1) is split out into EdgeAbsAdminPathProbe below.
+      # v3: the web client proxies backup upload/download and item upload through
+      # /audiobookshelf/internal-api/ (covered here). Its other admin pages call
+      # /api/... server-side over localhost (Next.js SSR and server actions): the
+      # browser only sends GET /audiobookshelf/settings/... pages and server-action
+      # POSTs (`next-action` header) to the page URL, which this rule does not match.
       - alert: EdgeAbsAdminPathHit
         expr: |
           sum(count_over_time({host="kdk-dkr-dmz-01", container="traefik"}
             |= "audiobookshelf.kmkdp.com" | json | entryPointName="tunnel" | RequestHost="audiobookshelf.kmkdp.com"
-            | RequestPath=~"(?i)(/audiobookshelf)?/api/(users|backups|settings|auth-settings|tools|api-keys|filesystem|cache|emails|notifications|share|upload|custom-metadata-providers).*"
+            | RequestPath=~"(?i)(/audiobookshelf)?/(api/(users|backups|settings|auth-settings|tools|api-keys|filesystem|cache|emails|notifications|share|upload|custom-metadata-providers)|internal-api/(backups|items/upload)).*"
             | request_User_Agent!~"kdk-edge-probe.*" [5m])) > 0
         for: 0m
         labels:
@@ -127,7 +132,7 @@ groups:
         expr: |
           sum(count_over_time({host="kdk-dkr-dmz-01", container="traefik"}
             |= "audiobookshelf.kmkdp.com" | json | entryPointName="tunnel" | RequestHost="audiobookshelf.kmkdp.com"
-            | RequestPath=~"(?i)(/audiobookshelf)?/api/(users|backups|settings|auth-settings|tools|api-keys|filesystem|cache|emails|notifications|share|upload|custom-metadata-providers).*"
+            | RequestPath=~"(?i)(/audiobookshelf)?/(api/(users|backups|settings|auth-settings|tools|api-keys|filesystem|cache|emails|notifications|share|upload|custom-metadata-providers)|internal-api/(backups|items/upload)).*"
             | request_User_Agent=~"kdk-edge-probe.*" [5m])) > 0
         for: 0m
         labels:
