@@ -39,3 +39,34 @@ groups:
           summary: "Backup {{ $labels.name }} ({{ $labels.host }}) is under 50% of the previous file's size"
           description: "pack.sh's backup-manifest line for {{ $labels.name }} has bytes below half of prev_bytes. Open Grafana Backups / Nightly backups (Files produced tonight), compare with the previous file on kdk-dkr-04 (sudo ls -l /mnt/backup/dkr/offsite/ or /mnt/backup/dkr/<host>/pgdump/) and check that night's source (mounts, pg_dump output; for name=photos/* the backup-photos log and docs/runbooks/photo-offsite.md) before the old files rotate out (archives keep 3, dumps keep 15)."
           runbook: docs/services/backups.md#observability
+
+      # backup-verify (stage 6 of 6) has not reported ok/warn for 31h: the night
+      # never reached verify (an earlier stage failed, the procedure is disabled,
+      # Komodo Core was down) or verify ran and reported fail (it pages that
+      # itself; this is the reminder when it stays failed). Two independent
+      # signals, either one keeps it quiet:
+      #   - verify.sh pushes `backup-verify status=ok|warn|fail problems=N warnings=N`
+      #     straight to Loki ({job="backup-verify"}, not via Alloy);
+      #   - docker-event-watch logs the container's exit, `action=die code=0
+      #     project=backup-verify` (verify exits 1 on fail, 0 on ok/warn).
+      # Window: verify ended 09:38-12:05Z over 30 d of die events, but offsite at
+      # its own cap (6 passes x 25 min, hit on 12-27/28/29) plus photos at its
+      # caps puts verify at ~15:52Z. After an early night that is a ~30h14m gap,
+      # ~31h14m on the November DST night (03:20 America/Chicago). 31h + for 1h
+      # = 32h. Backtest 2026-11-30..12-29: quiet on every normal night; pending
+      # from 12-27 ~17:10Z and firing ~18:10Z while 12-27 and 12-28 failed
+      # (true positive), clear at the 12-29 11:50Z ok run.
+      - alert: BackupVerifyMissing
+        expr: |
+          absent_over_time({job="backup-verify", host="kdk-dkr-01"} |~ "status=(ok|warn) " [31h])
+            and on()
+          absent_over_time({host="kdk-dkr-01", container="docker-event-watch"} |= "action=die code=0 project=backup-verify " [31h])
+        for: 1h
+        labels:
+          severity: warning
+          source: loki
+          scope: backups
+        annotations:
+          summary: "Nightly backups: no backup-verify ok for 32h (kdk-dkr-01)"
+          description: "Neither backup-verify's Loki status line nor its container exit shows an ok/warn run in 32h. Either the night never reached the verify stage (Komodo → Procedures → nightly-backups: the latest run and the stage that failed; a disabled procedure or a Komodo Core outage leaves no run at all), or verify ran and failed (its own Pushover page has the reasons; `{job=\"backup-verify\"}` shows status=fail). Clears at the next ok/warn run."
+          runbook: docs/services/backups.md#observability

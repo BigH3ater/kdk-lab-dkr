@@ -6,7 +6,7 @@ tier: internal
 status: live
 storage: yes
 secrets: [vikunja-app, vikunja-api-rw, dashboard-tandoor-rw, homepage-ha-token, proton-calendar-ics, dashboard-kitchen-device-key]
-updated: 2026-12-21
+updated: 2026-12-29
 tags: [homelab/stack, tier/internal, status/live]
 ---
 
@@ -136,7 +136,7 @@ good value and is retried after a minute; errors log the exception type only.
 |---|---|---|
 | Meal plan + recipes | the groceries snapshot (120 s warmer) and the recipe cache (30 min) | Tandoor `/api/meal-plan/`, `/api/recipe/<id>/` (steps, step ingredients, step files) |
 | Weather | 15 min, shared with `/meal/weather` | Open-Meteo forecast (keyless). The point (`WX_LATITUDE`/`WX_LONGITUDE`) and the forecast page label (`WX_LABEL`) come from the op-injected `.env` (1Password `kdk-cluster/dashboard-forecast-point`, fields `latitude`, `longitude`, `label`); the repo is public, so no coordinates in git. Unset: every weather card shows its "unavailable" state ("Weather unavailable right now." on `/meal/weather`, "Forecast unavailable" on the forecast page) |
-| Calendar | 15 min | the Proton ICS feed (`HOMEPAGE_VAR_ICS_URL`, already in `.env`), expanded with `recurring-ical-events` (RRULE, EXDATE, moved occurrences, multi-day all-day events, times shown in America/Chicago). The URL is a secret: it is never logged or rendered |
+| Calendar | 15 min | the Proton ICS feed (`HOMEPAGE_VAR_ICS_URL`, already in `.env`), expanded with `recurring-ical-events` (RRULE, EXDATE, moved occurrences, multi-day all-day events, times shown in America/Chicago; `x-wr-timezone` 3 normalises an `X-WR-TIMEZONE` header first, and since 3.0 a repeated header no longer fails the whole calendar). The URL is a secret: it is never logged or rendered |
 | Chores | 2 min; a tick re-reads it | Vikunja, every project (jmack token), the `Approvals` project left out |
 | Vacuum line | 60 s | Home Assistant `GET /api/states` at `http://10.1.30.21:8123` (`HA_URL`) with `HOMEPAGE_VAR_HA_TOKEN`, filtered to `sensor.rr_room_*_cleaned` (attribute `at`), `input_datetime.rr_next_run`, `sensor.rr_vacuum_error` and Miss Slave's `sensor.miss_slave_*_time_left` (hours; negative = due). Room sensors HA only restored (`restored: true`, an orphaned old id) are not counted. No water-tank alert since 2026-12-06 (Miss Slave took the main floor, vacuum only). Needs the `allow_ctr dashboard-mealplan 10.1.30.21 tcp 8123` line in `hosts/kdk-dkr-01/kdk-docker-user.conf`; without it the line is simply missing |
 
@@ -437,7 +437,7 @@ last good value when it had one. The browser never talks to any of them.
 
 | Tile / panel | Source | Cache |
 |---|---|---|
-| Alerts firing + the alert list | Alertmanager `GET /api/v2/alerts?active=true&silenced=false&inhibited=false` on `10.1.20.30:9093` | 30 s |
+| Alerts firing + the alert list | Alertmanager `GET /api/v2/alerts?active=true&silenced=false&inhibited=false` on `10.1.20.30:9093`; the always-firing `Watchdog` (`severity=heartbeat`, the [dead-man's switch](../runbooks/pushover-alerts.md#dead-mans-switch)) is left out | 30 s |
 | Services down + the tile dots | Prometheus `probe_success` and `up{job!~"blackbox-.*"}` on `10.1.20.30:9090` | 60 s |
 | Backups | Loki: the backup-* one-shots' `event name=backup-… action=die code=N` lines from docker-event-watch (the Grafana "Backups" dashboard's source), last 26 h, latest exit per container | 5 min |
 | Deploys failed | Komodo `POST /read` `ListUpdates` (updates of the last 24 h; failed = a finished `*Deploy*` update with `success: false`). Shows **"not configured"** until `KOMODO_API_KEY`/`KOMODO_API_SECRET` exist (hand step below) | 5 min |

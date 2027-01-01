@@ -1,0 +1,29 @@
+# promtool unit test for Watchdog (alerting-pipeline.yml): the dead-man's
+# switch heartbeat fires from the first evaluation, with no input series, and
+# keeps firing. stacks/deadman on kdk-dkr-03 pages when it goes missing.
+# Run from the repo root:
+#   docker run --rm -v "$PWD/stacks/monitoring/prometheus:/p:ro" \
+#     prom/prometheus:v3.16.0 promtool test rules /p/tests/*_test.yml
+rule_files:
+  - ../rules/alerting-pipeline.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: Watchdog
+        exp_alerts: &watchdog
+          - exp_labels:
+              severity: heartbeat
+              source: external-monitor
+              scope: alerting-pipeline
+            exp_annotations:
+              summary: "Alerting pipeline heartbeat (always firing, never pages)"
+              runbook: "docs/runbooks/pushover-alerts.md#dead-mans-switch"
+              description: "Always firing by design. The deadman checker on kdk-dkr-03 pages Pushover directly when this alert disappears from Alertmanager for 10m. It is routed to the blackhole receiver and hidden from the admin page; nothing to do while it fires."
+      - eval_time: 3d
+        alertname: Watchdog
+        exp_alerts: *watchdog

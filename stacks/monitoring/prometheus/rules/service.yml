@@ -40,6 +40,131 @@ groups:
             which targets. Check the kdk-mon-01 uplink/DNS and the path to the
             affected hosts/subnets before assuming each service failed.
 
+  # Probe jobs that had no rule of their own (alert audit 2026-12-29, M5):
+  # blackbox-dns, blackbox-icmp and blackbox-dee only counted towards
+  # MonitoringBlackout. Backtest over 2026-11-29..12-29 (30 s steps): every
+  # failure longer than 1 min fell in three events (UTC) -- 12-12 22:28 (DMZ
+  # VM, 3 min; the blackout fired 22:29-22:31), 12-17 00:17 (61 targets down
+  # for ~2 min, a network blip; the blackout stayed pending) and 12-28
+  # 18:26-18:35 (kdk-hyp-01 down ~9 min, its VMs with it; the blackout fired
+  # 18:27-18:36); the rest were single 30-60 s probe misses
+  # (DEE 12-09..12-11, dkr-01 ping 12-01). The `for:` values and the guards
+  # below make none of these rules page for any of them
+  # (see docs/runbooks/pushover-alerts.md#probe-jobs).
+  # DnsResolverDown, PingTargetDown and DeeEncoderDown are in the
+  # MonitoringBlackout inhibit list; DnsServiceDown deliberately is not.
+  - name: probes
+    rules:
+      # One AdGuard replica (dns-01/02/03) fails to resolve while its host is
+      # still scrapable. The VIP is DnsServiceDown's job. `unless ... up == 0`
+      # drops a resolver whose host is down: InstanceDown (critical) already
+      # pages for the host, and a mon-01 uplink loss takes the node scrapes down
+      # with the probes, so it never pages once per resolver.
+      - alert: DnsResolverDown
+        expr: >-
+          probe_success{job="blackbox-dns", instance!="10.1.1.53"} == 0
+          unless on(instance)
+          label_replace(up{job="node-external"} == 0, "instance", "$1", "instance", "([^:]+):[0-9]+")
+        for: 5m
+        labels: {severity: warning, source: external-monitor, scope: probes}
+        annotations:
+          summary: "dns: resolver not answering ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            AdGuard on {{ $labels.instance }} has not answered scrypted.kmkdp.com
+            with a 10.1.30.x A record for 5m while the host itself is up. The
+            VIP still serves from the other replicas. Check the AdGuard container
+            on that host and adguardhome-sync (a replica with lost rewrites
+            answers, but with the wrong address).
+
+      # Clients resolve through the VRRP VIPs 10.1.1.53/.54 (docs/network.md);
+      # .53 is the one probed (.54 is not a probe target). The VIP failing, or
+      # all three replicas failing, is a household DNS outage, or at best every
+      # lookup timing out on .53 before a fallback to .54. The
+      # `and on() ... == 1` guard needs at least one resolver HOST to still
+      # answer its node_exporter scrape (by IP, no DNS needed): a mon-01 uplink
+      # loss takes those down too, so this stays quiet and MonitoringBlackout is
+      # the one page. It is NOT inhibited by MonitoringBlackout on purpose:
+      # mon-01 resolves through the same VIPs, so a full DNS outage also fails
+      # every blackbox-service probe by name and can fire the blackout -- this
+      # alert is then the root cause, so it must not be inhibited. Delivery is
+      # NOT guaranteed: mon-01 and the alertmanager container resolve only via
+      # 10.1.1.53/.54 (the mail bridge host only via .53), so the page goes out
+      # while .54 (or any resolver) still answers; a full AdGuard outage cannot
+      # reach Pushover until Alertmanager gets a non-AdGuard fallback resolver
+      # (separate follow-up). for: 3m, not 2m (an
+      # exception to the 5m reachability default, alerting-standards §5): the
+      # 12-17 network blip failed all four DNS probes for ~2 min, and a
+      # household DNS outage should not wait 5m.
+      - alert: DnsServiceDown
+        expr: >-
+          (
+            max by (job) (probe_success{job="blackbox-dns", instance="10.1.1.53"}) == 0
+            or
+            max by (job) (probe_success{job="blackbox-dns", instance!="10.1.1.53"}) == 0
+          )
+          and on()
+          (max(up{job="node-external", instance=~"10\\.1\\.1\\.12[0-2]:9100"}) == 1)
+        for: 3m
+        labels: {severity: critical, source: external-monitor, scope: probes}
+        annotations:
+          summary: "dns: household DNS down (VIP 10.1.1.53 or every resolver)"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            The AdGuard VIP 10.1.1.53, or all three resolvers, have failed the
+            scrypted.kmkdp.com lookup for 3m while at least one resolver host is
+            up. Clients using that VIP cannot resolve names, or wait for a
+            fallback to 10.1.1.54. Run `dig @10.1.1.53 scrypted.kmkdp.com`, then
+            the same against .54 and .120/.121/.122, and check keepalived on the
+            VIP holder. A MonitoringBlackout may fire at the same time: mon-01
+            resolves through the same VIPs, so probes by name fail too.
+
+      # ICMP targets with no node_exporter of their own: the gateway (10.1.1.1)
+      # and the UniFi console (10.1.3.1), both kdk-gw-01, and the two BMCs.
+      # Targets that are also node-external hosts (hyp-01, nas-01, pbs-01, the
+      # compose VMs) are left out by the `unless`: InstanceDown pages for those,
+      # so one dead host is one page. 10.1.1.53 is DnsServiceDown's.
+      # warning, not critical, for the gateway too: mon-01 (10.1.20.30) reaches
+      # 10.1.1.1 and 10.1.3.1 THROUGH kdk-gw-01 (default via 10.1.20.1), so a
+      # dead gateway cuts every off-VLAN target and the internet path to
+      # Pushover -- MonitoringBlackout is that page. When only these pings fail,
+      # the gateway is still routing, which is worth a look, not a wake-up.
+      - alert: PingTargetDown
+        expr: >-
+          probe_success{job="blackbox-icmp", instance!="10.1.1.53"} == 0
+          unless on(instance)
+          label_replace(up{job="node-external"}, "instance", "$1", "instance", "([^:]+):[0-9]+")
+        for: 5m
+        labels: {severity: warning, source: external-monitor, scope: probes}
+        annotations:
+          summary: "ping: no ICMP reply ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            {{ $labels.instance }} (gateway, UniFi console or a BMC) has not
+            answered ping from kdk-mon-01 for 5m. A BMC also stops thermal
+            alerting (IdracExporterDown is inhibited for the same instance).
+            Check the device's link and the gateway's firewall/zone rules.
+
+      # The two Dolby-encoder Windows VMs behind dee-lb (kdk-dee-01/-02 on
+      # kdk-hyp-01). A batch path: Tdarr's lossless-audio jobs fail while a slot
+      # is down and nobody waits on them live. tdarr-verify (hourly at :40)
+      # also probes both slots and pushes straight to Pushover; this rule is the
+      # faster, Alertmanager-side signal with history and silences. for: 10m
+      # rides out a VM reboot; the 12-28 hyp-01 outage (both slots down ~9 min)
+      # already paged as InstanceDown/MonitoringBlackout.
+      - alert: DeeEncoderDown
+        expr: probe_success{job="blackbox-dee"} == 0
+        for: 10m
+        labels: {severity: warning, source: external-monitor, scope: probes}
+        annotations:
+          summary: "dee: encoder health check failing ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#probe-jobs
+          description: >-
+            The DEE wrapper /healthz on {{ $labels.instance }} has failed for
+            10m (it stays 200 mid-encode, so this is not a busy slot). Tdarr
+            lossless-audio jobs routed to this slot will fail. Check the VM on
+            kdk-hyp-01 and its dee-wrapper scheduled task (docs/hosts/kdk-dee-01.md).
+
   - name: hosts
     rules:
       - alert: InstanceDown
@@ -79,6 +204,165 @@ groups:
           summary: "service: root filesystem below 10% free ({{ $labels.instance }})"
           runbook: docs/runbooks/pushover-alerts.md#service-and-host-alerts
           description: "Less than 10% free on / for 30m on {{ $labels.instance }}."
+
+      # Inodes on the ext4/xfs disks (every VM/Pi root). ZFS allocates inodes on
+      # demand and NFS reports the server's count, so both are left out; a full
+      # ZFS dataset is ZfsDatasetSpaceLow. Lowest on 2026-12-29: 86% free (dmz-01 /).
+      - alert: HostInodesLow
+        expr: >-
+          node_filesystem_files_free{fstype=~"ext4|xfs"}
+          / node_filesystem_files{fstype=~"ext4|xfs"} < 0.10
+        for: 30m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "host: {{ $labels.mountpoint }} below 10% free inodes ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "{{ $value | humanizePercentage }} of the inodes on {{ $labels.mountpoint }} are free on {{ $labels.instance }}: new files will fail with 'No space left on device' while df still shows free space. Look for a directory with millions of small files (docker build cache, a log or thumbnail tree)."
+
+      # ZFS pool health (kdk-hyp-01 rpool; kdk-nas-01 boot-pool, tankz3, vmpool).
+      # node_exporter reads /proc/spl/kstat/zfs/<pool>/state and emits one series
+      # per possible state, value 1 on the current one, so a pool that is
+      # DEGRADED/FAULTED/SUSPENDED/UNAVAIL/... has exactly one non-online 1.
+      # DEGRADED (redundancy lost, data still served) is a warning: it lasts days
+      # while a disk is on order and through the replacement resilver, and a
+      # critical would re-page by Pushover + e-mail every hour all that time.
+      # Every other non-online state means data is (or may be) unavailable.
+      - alert: ZfsPoolDegraded
+        expr: node_zfs_zpool_state{state="degraded"} == 1
+        for: 5m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS pool {{ $labels.zpool }} is degraded ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "Pool {{ $labels.zpool }} on {{ $labels.instance }} has been DEGRADED for 5m: a disk failed or dropped out and the pool runs without full redundancy. `sudo zpool status -x {{ $labels.zpool }}` on the host; replace or reseat the disk. It stays DEGRADED until the replacement resilver finishes."
+
+      - alert: ZfsPoolNotOnline
+        expr: node_zfs_zpool_state{state=~"faulted|suspended|unavail|removed|offline"} == 1
+        for: 5m
+        labels: {severity: critical, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS pool {{ $labels.zpool }} is {{ $labels.state }} ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "Pool {{ $labels.zpool }} on {{ $labels.instance }} has been {{ $labels.state }} for 5m: its data is unavailable or I/O is suspended. `sudo zpool status -v {{ $labels.zpool }}` on the host, then the disks, HBA and cabling it names."
+
+      # A pool whose state series vanished while its exporter is up: not imported
+      # (e.g. tankz3 missing after a NAS boot) or exported. node_exporter only
+      # emits node_zfs_zpool_state for imported pools, so ZfsPoolNotOnline cannot
+      # see this. One absent() per expected pool; a new pool needs a line. The zfs
+      # collector failing is NOT a guard: with no pool imported it fails, and that
+      # is the case to catch.
+      - alert: ZfsPoolMissing
+        expr: >-
+          (
+            absent(node_zfs_zpool_state{instance="10.1.3.5:9100",zpool="tankz3"})
+            or absent(node_zfs_zpool_state{instance="10.1.3.5:9100",zpool="vmpool"})
+            or absent(node_zfs_zpool_state{instance="10.1.3.5:9100",zpool="boot-pool"})
+            or absent(node_zfs_zpool_state{instance="10.1.1.100:9100",zpool="rpool"})
+          )
+          unless on (instance) up{job="node-external"} == 0
+        for: 10m
+        labels: {severity: critical, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS pool {{ $labels.zpool }} not imported ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "node_exporter on {{ $labels.instance }} is up but has reported no state for pool {{ $labels.zpool }} for 10m: the pool is not imported, so none of its datasets or shares exist. `sudo zpool list` and `sudo zpool import` (lists importable pools, imports nothing) on the host."
+
+      # ZFS pool free space. A dataset's df size is its own data + the pool's free
+      # space, so a percentage of a pool ROOT dataset stays ~100% until the pool
+      # is full, and node_exporter has no pool-size metric. The pool root's avail
+      # IS the pool's free space (no quota on a root), so the threshold is an
+      # absolute amount per pool, ~10% of its usable size:
+      #   tankz3 ~85 TiB usable (48 TiB referenced + 38 TiB free, 2026-12-29) -> 8 TiB
+      #   vmpool 1.73 TB SSD mirror (~1.6 TiB)                                -> 160 GiB
+      #   rpool  1.45 TiB (`zpool list` on kdk-hyp-01)                        -> 150 GiB
+      #   boot-pool (NAS boot, ~443 GiB; its root is not mounted, `/` is
+      #     boot-pool/ROOT/<version> and has the pool's free space)           -> 40 GiB
+      # A new pool needs a line here. The PBS datastore is tankz3/PBS (no quota),
+      # so tankz3's line covers it.
+      - alert: ZfsPoolSpaceLow
+        expr: >-
+          label_replace(
+            node_filesystem_avail_bytes{fstype="zfs",device="tankz3"} < 8 * 2^40
+            or node_filesystem_avail_bytes{fstype="zfs",device="vmpool"} < 160 * 2^30
+            or node_filesystem_avail_bytes{fstype="zfs",device="rpool"} < 150 * 2^30
+            or node_filesystem_avail_bytes{fstype="zfs",device=~"boot-pool/ROOT/[^/]+",mountpoint="/"} < 40 * 2^30,
+            "zpool", "$1", "device", "([^/]+).*")
+        for: 30m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS pool {{ $labels.zpool }} below ~10% free ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "Only {{ $value | humanize1024 }}B free in pool {{ $labels.zpool }} on {{ $labels.instance }} for 30m. ZFS slows down past ~90% full and every dataset in the pool runs out together. Find the growth (`sudo zfs list -o name,used,usedbysnapshots -s used -r {{ $labels.zpool }}`), then prune snapshots or data."
+
+      # A ZFS dataset with a quota near its limit (e.g. tankz3/laptop-backup, a
+      # 300 GiB quota). Percentage AND an absolute floor: without a quota a
+      # dataset's df size is its data + the pool's free space, so the
+      # percentage alone would also fire for every big dataset of a pool that is
+      # merely filling (ZfsPoolSpaceLow's job); the < 100 GiB floor keeps it to
+      # real quota limits and to a pool that is truly out of space. `/` is
+      # HostDiskSpaceLow's. The k3s leftovers under vmpool/nfs/vols/pvc-* (democratic-
+      # csi volumes, k3s retired 2026-09) are excluded: two are at 0 free and would
+      # fire at once; they are an owner clean-up item, not an incident.
+      - alert: ZfsDatasetSpaceLow
+        expr: >-
+          (
+            node_filesystem_avail_bytes{fstype="zfs",mountpoint!="/",mountpoint!~"/mnt/vmpool/nfs/vols/pvc-.*"}
+            / node_filesystem_size_bytes{fstype="zfs"} < 0.10
+          )
+          and node_filesystem_avail_bytes{fstype="zfs"} < 100 * 2^30
+        for: 30m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: ZFS dataset {{ $labels.device }} below 10% free ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "{{ $labels.device }} ({{ $labels.mountpoint }}) on {{ $labels.instance }} has {{ $value | humanizePercentage }} free for 30m. If ZfsPoolSpaceLow is not firing, the dataset's quota is the limit: raise it or clean up the writer (`sudo zfs get quota,refquota,used {{ $labels.device }}`)."
+
+      # NFS client mounts on every host whose node_exporter sees them (kdk-dkr-01,
+      # kdk-dkr-04, kdk-dkr-dmz-01). The mounts are `hard`, so a dead NAS path
+      # hangs statfs(); node_exporter gives up after --collector.filesystem.mount-
+      # timeout (5s), marks the mount stuck and from then on reports it with
+      # node_filesystem_device_error 1 (device_error="mountpoint timeout") and no
+      # size series, until the call returns. Any statfs error (ESTALE, EIO) is 1 too.
+      # The first scrape after a hang can time out as a whole (one up==0 sample).
+      # storage-health (hourly, dkr-01 + dkr-04) pages the same condition straight
+      # to Pushover; this is the only check on kdk-dkr-dmz-01 and pages within 5m.
+      - alert: NfsMountUnresponsive
+        expr: node_filesystem_device_error{fstype=~"nfs4?"} == 1
+        for: 5m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: NFS mount {{ $labels.mountpoint }} not responding ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "statfs on {{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.instance }} has failed for 5m ({{ $labels.device_error }}). Processes using it will hang in D state. Check the NAS and the storage path: docs/runbooks/storage-network.md#troubleshoot-a-hung-mount."
+
+      # A DMZ NFS mount that is gone (unmounted, or the unit failed at boot): its
+      # series simply disappear, so the expected set is listed here. It mirrors
+      # the mnt-*.mount units on kdk-dkr-dmz-01 (docs/runbooks/storage-network.md);
+      # dkr-01 and dkr-04 get the same check from storage-health's NFS_MOUNTS.
+      # Not while the exporter is down (InstanceDown), while its filesystem
+      # collector fails (every size series gone at once), or while the mount is
+      # hung (NfsMountUnresponsive, which also drops the size series).
+      # /mnt/appdata/silo-scratch is deliberately NOT listed: it has no unit, it
+      # is an NFSv4 submount the kernel mounts on first access below /mnt/appdata
+      # and unmounts again when idle, so its series comes and goes (absent for
+      # most of the 30 days before 2026-12-29). Silo's pre_deploy checks it.
+      - alert: NfsMountMissing
+        expr: >-
+          (
+            absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/media"})
+            or absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/backup"})
+            or absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/appdata"})
+            or absent(node_filesystem_size_bytes{instance="192.168.191.20:9100",fstype=~"nfs4?",mountpoint="/mnt/insta360-flat"})
+          )
+          unless on (instance) up{job="node-external"} == 0
+          unless on (instance) node_scrape_collector_success{collector="filesystem"} == 0
+          unless on (instance, mountpoint) node_filesystem_device_error == 1
+        for: 10m
+        labels: {severity: warning, source: external-monitor, scope: hosts}
+        annotations:
+          summary: "storage: NFS mount {{ $labels.mountpoint }} missing ({{ $labels.instance }})"
+          runbook: docs/runbooks/pushover-alerts.md#storage-alerts
+          description: "{{ $labels.mountpoint }} is not mounted on {{ $labels.instance }} (10m): apps there now write to the root disk or see an empty library. `systemctl status 'mnt-*.mount'` on the host, then `sudo systemctl restart <unit>`. If the mount was retired on purpose, delete its line from NfsMountMissing."
 
       # kdk-nas-01 (10.1.3.5) is excluded: its RAM is ZFS ARC, which is
       # reclaimable and reported as "used" — 90%+ is normal, not pressure.

@@ -75,7 +75,6 @@ services:
       KOMODO_HOST: https://komodo.kmkdp.com
       KOMODO_TITLE: kdk-lab
       KOMODO_DATABASE_URI: mongodb://${KOMODO_DB_USERNAME}:${KOMODO_DB_PASSWORD}@ferretdb:27017/komodo?authSource=admin
-      KOMODO_PASSKEY: ${KOMODO_PASSKEY}
       KOMODO_JWT_SECRET: ${KOMODO_JWT_SECRET}
       KOMODO_WEBHOOK_SECRET: ${KOMODO_WEBHOOK_SECRET}
       KOMODO_LOCAL_AUTH: "true"

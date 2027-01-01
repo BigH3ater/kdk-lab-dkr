@@ -52,7 +52,7 @@ ssh kdkadmin@10.1.20.20 "sudo docker ps --filter name=onepassword-connect --form
 
 ## Observability
 
-No dashboard. Health is the `/heartbeat` endpoint; no alert wired.
+No dashboard. Health is the `/heartbeat` endpoint, probed from kdk-mon-01 (`blackbox-service`, `http://10.1.20.20:8080/heartbeat`, strict 2xx), so a dead API pages `EndpointDown` after 5m.
 
 ## Architecture
 

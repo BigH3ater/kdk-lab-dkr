@@ -30,6 +30,11 @@ else:
 | `critical` | broken or unsafe **now**; act immediately | Pushover (high priority) **and** email |
 | `warning` | degraded or suspicious; look soon | Pushover (high priority) |
 | `info` | a provenance/app note; expected while you work on X | **email digest only** — not paged |
+| `heartbeat` | **one rule only**: `Watchdog`, always firing (dead-man's switch) | none (`blackhole` receiver); `stacks/deadman` on kdk-dkr-03 reads it and pages Pushover directly when it goes missing |
+
+`heartbeat` is not a fourth level for new rules. It exists so the always-firing
+`Watchdog` reaches Alertmanager without notifying anyone; see
+[Dead-man's switch](../runbooks/pushover-alerts.md#dead-mans-switch).
 
 Rules of thumb:
 
@@ -60,7 +65,7 @@ Required on every rule:
 
 | Label | Value | Used for |
 |---|---|---|
-| `severity` | `critical` \| `warning` \| `info` | routing (§1, §7) |
+| `severity` | `critical` \| `warning` \| `info` (`heartbeat` on `Watchdog` only, §1) | routing (§1, §7) |
 | `source` | `loki` \| `external-monitor` | routing + provenance; `loki` = ruler on kdk-log-01, `external-monitor` = Prometheus on kdk-mon-01 |
 | `scope` | the rule family / file (`containers`, `hosts`, `jellyfin`, `komodo`, …) | grouping, dashboards, inhibition targeting |
 
@@ -106,7 +111,7 @@ flaps.
 
 | Rule kind | `for:` | Why |
 |---|---|---|
-| Host / endpoint reachability (`up == 0`, `probe_success == 0`) | **≥ 5m** (smart-home 3m) | ride out a restart or a scrape blip |
+| Host / endpoint reachability (`up == 0`, `probe_success == 0`) | **≥ 5m** (smart-home 3m, `DnsServiceDown` 3m) | ride out a restart or a scrape blip; household DNS down should not wait 5m, and 3m still clears the ~2 min network blip of 2026-12-17 |
 | Resource pressure (disk, memory, temp) | 10–30m | slow-moving; a brief spike is not an incident |
 | Security tripwire / burst counter (log rules) | `0m` | the count window (`[10m]`) already debounces; catch the first occurrence |
 | Point-in-time event (OOM kill, manual deploy) | `0m` | it either happened in the window or it didn't |
@@ -127,14 +132,31 @@ Live examples (`alertmanager.yml`):
   `LokiRulerNoAlertmanager` — if the published `:9093` is down, the ruler
   obviously cannot deliver, so that is the same incident; but
   `LokiRulerConfigReloadFailed` (a bad rule file) is **not** inhibited, because
-  it is unrelated.
+  it is unrelated. It also inhibits `LokiRulerNotificationsDropped` (the ruler
+  drops alerts it cannot hand to the missing `:9093`). `LokiRulerCannotNotify`
+  and `LokiRulerNoAlertmanager` inhibit `LokiRulerNotificationsDropped` too, so a
+  broken log-01 → `:9093` path pages once.
+- `InstanceDown` for kdk-log-01 (`instance="10.1.20.21:9100"`; node-external has
+  no `host` label) inhibits `LokiDown`: a host down takes Loki with it.
+  `LokiDown` waits `7m` against `InstanceDown`'s `5m` so the source is already
+  firing; if Loki stays down after the host is back, the inhibit lifts and
+  `LokiDown` pages.
 - `MonitoringBlackout` (service.yml `availability` group; fires when
   `count(up==0) + count(probe_success==0) >= 10`) inhibits `InstanceDown`,
   `EndpointDown`, `SmartHomeEndpointDown`, `CadvisorDown`, `NetExporterDown`,
-  `SmartHomeProbeExporterDown`, `IdracExporterDown` and the Komodo-side
-  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, so a correlated reachability loss pages **once** instead of 15+ times (the
+  `SmartHomeProbeExporterDown`, `IdracExporterDown`, the Komodo-side
+  `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, the probe-job
+  `DnsResolverDown` / `PingTargetDown` / `DeeEncoderDown` and `LokiDown`, so a correlated reachability loss pages **once** instead of 15+ times (the
   2026-10-27 02:10–02:50 blackout, ~18 targets down across 4 hosts/subnets). The
-  per-target detail stays visible in the Alertmanager UI.
+  per-target detail stays visible in the Alertmanager UI. `DnsServiceDown` is
+  left out on purpose: kdk-mon-01 resolves through the AdGuard VIPs, so a full
+  DNS outage can fire the blackout too and the DNS page is the cause. It is
+  delivered only while `.54` (or any resolver) answers: Alertmanager resolves
+  Pushover through the AdGuard VIPs alone, so a full AdGuard outage is
+  undeliverable until it gets a non-AdGuard fallback resolver (follow-up).
+- `DnsServiceDown` inhibits `DnsResolverDown` (household DNS down explains each
+  replica failing), and `PingTargetDown` inhibits `IdracExporterDown` with
+  `equal: [instance]` (a BMC that does not answer ping cannot be scraped).
 
 Future work: a finer, **per-host** cascade — a host's `InstanceDown` inhibiting
 only that host's `EndpointDown` / `CadvisorDown` / `ContainerOOMKilled` — so a
@@ -148,6 +170,7 @@ Set in `alertmanager.yml`; routing keys on labels, never on rule names:
 
 | Match | Receiver | Transport |
 |---|---|---|
+| `severity="heartbeat"` (matched first) | `blackhole` | nothing: the `Watchdog` heartbeat, read back by `stacks/deadman` |
 | `severity="critical"` | `critical-ops` | Pushover (high) **+** email, 1 h repeat |
 | `severity="info", notify="phone"` | `pushover-quiet` (then `continue`) | quiet Pushover (priority -1), 15 s/1 m grouping — then falls through to the info digest |
 | `severity="info"` | `email-info` | email only, grouped into a ~6 h digest, 24 h repeat |

@@ -9,6 +9,8 @@
 #   * A CGNAT regression -- the storage IP has drifted back inside Tailscale's
 #     100.64.0.0/10 (which silently blackholes NFS on any Tailscale host).
 # FAIL -> Pushover priority 1; clean -> silent (no hourly spam).
+# Every run also pushes `storage-health status=ok|fail problems=N mounts=N` to
+# Loki (loki_status below), so a host whose run stops coming pages.
 # See docs/runbooks/storage-network.md.
 set -u
 apk add --no-cache curl iputils netcat-openbsd >/dev/null 2>&1 || true
@@ -55,10 +57,28 @@ push() {
     https://api.pushover.net/1/messages.json >/dev/null
 }
 
+# One status line per run straight to Loki, {job="storage-health", host=<this
+# host>} (rule StorageHealthMissing, stacks/loki/rules/jobs.yml). Pushed directly
+# so it does not depend on container-log shipping (Alloy). Counts
+# only, no problem text. host networking, so `hostname` is the host's name.
+# busybox wget, not the apk curl (a WAN outage must not stop the LAN push).
+# Bounded by timeout; a failed push never changes the run's result.
+loki_status() {   # $1 = ok|fail
+  [ -n "${LOKI_URL:-}" ] || return 0
+  np=$(printf '%b' "$PROB" | grep -c '^- '); nm=$(echo "$NFS_MOUNTS" | wc -w)
+  body="{\"streams\":[{\"stream\":{\"job\":\"storage-health\",\"host\":\"${NODE_NAME:-$(hostname)}\"},\"values\":[[\"$(date +%s)000000000\",\"storage-health status=$1 problems=$np mounts=$nm\"]]}]}"
+  timeout 15 wget -q -O /dev/null -T 10 --header 'Content-Type: application/json' \
+    --post-data "$body" "${LOKI_URL%/}/loki/api/v1/push" >/dev/null 2>&1 \
+    || echo "storage-health: Loki status push failed" >&2
+  return 0
+}
+
 if [ -n "$PROB" ]; then
   printf 'STORAGE HEALTH FAILED:%b\n' "$PROB"
+  loki_status fail
   push 1 "kdk-lab storage FAILED" "Storage/NFS health failed on kdk-dkr-01:$PROB"
 else
   echo "storage-health OK ($NAS_IP, mounts: $NFS_MOUNTS)"
+  loki_status ok
 fi
 exit 0
