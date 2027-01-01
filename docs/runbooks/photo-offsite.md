@@ -303,7 +303,8 @@ sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config -v /tmp/photo-restore
 - **The whole library** (NAS lost): restore `proton-crypt:photos/immich/` into
   `/mnt/appdata/immich/` on dmz-01's NFS (`library/`, `upload/`, `profile/` with their
   `.immich` markers), `chown -R 1000:1000`, restore the DB from the newest
-  `immich-DATE.sql.gz` ([[backups]], [[immich]]), start Immich, then run the thumbnail and
+  `immich-DATE.sql.gz` with the restore block in [[immich#Upgrades and rollback]] (it drops the dump's
+  `SET transaction_timeout` line, which PG14 rejects; [[backups]]), start Immich, then run the thumbnail and
   video-transcode jobs (thumbs/ and encoded-video/ are not backed up; they regenerate).
 - **Insta360:** `proton-crypt:photos/insta360-flat/<trip>/` back into `tankz3/insta360-flat`;
   the next 00:00 Immich scan and 02:10 album job pick them up.

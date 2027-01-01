@@ -135,7 +135,7 @@ Other DMZ data that lives on `/mnt/appdata` instead of `/opt/kdk-lab` (Seerr, Wi
 | `/opt/kdk-lab/backup/rclone/rclone.conf` | `proton` + `proton-crypt` remotes (shared by `backup-offsite` and `backup-photos`, which never run at once) |
 | Procedure `nightly-backups` | schedule `0 20 3 * * *` (03:20 daily, `Cron` format) |
 
-Restore: rsync/untar back from `/mnt/backup`, `psql < dump`.
+Restore: rsync/untar back from `/mnt/backup`, `psql < dump`. Dumps made by pg_dump 19 into an older server (Immich's PG14) carry `SET transaction_timeout = 0;`, which PG14 rejects: drop that line with `sed` first; the full Immich restore is in [[immich#Upgrades and rollback]].
 
 **PBS job for VM 320 (kdk-log-01).** The nightly Proxmox → PBS (`kdk-pbs-01`)
 vzdump job on kdk-hyp-01 must include VM 320: if its selection is "all", it is

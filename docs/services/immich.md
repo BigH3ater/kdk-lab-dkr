@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [immich-postgres, authelia-app-secrets, immich-household, immich-household-api-key, immich-library-scan-api-key]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -24,9 +24,9 @@ Photo and video backup, LAN/tailnet only (router on the DMZ Traefik's `websecure
 | Status | 🟢 Live — web loads; mobile app reaches it off-LAN |
 | Host | [[kdk-dkr-dmz-01]] |
 | Endpoint | `https://immich.kmkdp.com` |
-| Images | `ghcr.io/immich-app/immich-server:v3.4.3`, `ghcr.io/immich-app/immich-machine-learning:v3.4.3`, `docker.io/valkey/valkey:9`, `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` (digest-pinned); album job `salvoxia/immich-folder-album-creator:2.1.0` |
+| Images | `ghcr.io/immich-app/immich-server:v4.0.1`, `ghcr.io/immich-app/immich-machine-learning:v4.0.1`, `docker.io/valkey/valkey:9`, `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` (digest-pinned); album job `salvoxia/immich-folder-album-creator:2.1.0` |
 | Sign-in | Authelia OIDC (client `immich`, LLDAP group `immich-users`, 2FA) + local password login (break-glass) |
-| Settings | repo-managed config file `stacks/immich/immich-config.json.tpl`; Administration → Settings is **read-only** |
+| Settings | repo-managed config file `stacks/immich/immich-config.json.tpl`; the keys it sets are read-only in Administration → Settings, other keys can be saved in the UI (v4 layered config, see [Changing a setting](#changing-a-setting)) |
 | Runtime users | server + ML `1000:1000`, postgres + valkey `999:999` (all non-root, see [Hardening](#hardening)) |
 | Video transcoding | Intel QSV on the Arc A380 (shared with [[jellyfin]]), hardware decode on; ML stays on CPU (see [Video transcoding](#video-transcoding)) |
 | Deploy | Komodo stack `immich` (git-linked; pre_deploy refuses to run unless `/mnt/insta360-flat` is mounted read-only, chowns the library + model cache to 1000:1000, `op inject`s `.env`, then `render-config.sh` renders the config file) |
@@ -46,6 +46,8 @@ curl -s https://immich.kmkdp.com/api/server/features | python3 -m json.tool | gr
 #   "oauth": true, "oauthAutoLaunch": false, "passwordLogin": true, "configFile": true
 ssh kdkadmin@192.168.191.20 'sudo docker exec immich-server ls -ln /config'
 #   -r-------- 1 1000 1000 ... immich-config.json   (dir 0700, gitignored, host clone only)
+ssh kdkadmin@192.168.191.20 'sudo docker exec immich-server immich-admin schema-check 2>/dev/null | tail -2'
+#   Migrations are up to date / No schema drift detected   (run it after "Geodata import completed")
 ```
 
 ## Troubleshooting
@@ -75,7 +77,8 @@ ssh kdkadmin@192.168.191.20 'sudo docker exec immich-server ls -ln /config'
 | Pushover `album tool exit=...` / `level=critical` | the album tool hit an API error (wrong key permissions, API change after an Immich upgrade) | `sudo docker logs immich-albums`; dry run below; check the tool's releases for the Immich version |
 | Album not shared with rach | she had not logged in yet (the tool skips unknown users with a warning), or her Immich **name** is not `rach` | `sudo docker logs immich-albums \| grep 'does not exist'`; fix `SHARE_WITH` (name or e-mail) in `stacks/immich-albums/compose.yaml` |
 | Komodo `ServerCpu` warning/critical on kdk-dkr-dmz-01 during a bulk import (phone backup, new Insta360 trip) | caps missing (`cpus:` not applied, e.g. a rollback) or something outside Immich is busy; with the caps Immich tops out near 5 cores + postgres | `sudo docker inspect immich-server immich-ml --format '{{.Name}} {{.HostConfig.NanoCpus}}'` (3000000000 / 2000000000); `sudo docker stats --no-stream`; if Immich is at its cap and the host still alerts, pause queues in Administration → Jobs |
-| `Read-only file system` in a log | the image started writing a new path outside the tmpfs list | add that path as a `tmpfs` (or a skip label with the reason) in `compose.yaml` |
+| `Read-only file system` in a log | the image started writing a new path outside the tmpfs list | add that path as a `tmpfs` (or a skip label with the reason) in `compose.yaml`; for `/cache` (upstream mounts `./cache:/cache` on the server since v4, unused in v4.0.1) add a host bind chowned 1000:1000 in the pre_deploy |
+| Server exits at start: `Migration "..." was already applied to this database but is not in this version of Immich ... Downgrades are not supported` | an older image (e.g. a reverted PR) on a DB a newer Immich migrated | not fixable by the image: restore the pre-upgrade dump, see [Upgrades and rollback](#upgrades-and-rollback) |
 
 ## Dependencies
 
@@ -105,7 +108,7 @@ No dashboard. `immich.kmkdp.com` probed by [[kdk-mon-01]]; alerts → Pushover.
 | `/opt/kdk-lab/immich/model-cache` | ML model cache (owned 1000:1000) |
 | `/opt/kdk-lab/immich/postgres` | PGDATA (owned 999, the image's postgres user) |
 | `komodo/resources.toml` stack `immich` | pre_deploy: idempotent `find ... -exec chown 1000:1000` on the library + model cache, `op inject` `.env`, then `sh render-config.sh` |
-| `stacks/immich/immich-config.json.tpl` | **all** admin settings (Immich `IMMICH_CONFIG_FILE`); keys not listed take Immich's defaults |
+| `stacks/immich/immich-config.json.tpl` | the admin settings the lab manages (Immich `IMMICH_CONFIG_FILE`); a key not listed takes the value saved in the DB (UI), else Immich's default |
 | `stacks/immich/render-config.sh` | renders the template (OIDC secret from 1P) to `config/immich-config.json` (gitignored, dir 0700 / file 0400, 1000:1000), validates it before swapping it in, appends `IMMICH_CONFIG_SHA` to `.env` |
 | `./config:/config:ro` + `kdk.config-sha` label | directory mount (a single-file bind keeps the old inode); the label recreates the server when the rendered file changes |
 
@@ -117,6 +120,8 @@ No dashboard. `immich.kmkdp.com` probed by [[kdk-mon-01]]; alerts → Pushover.
 | `oauth.storageLabelClaim` | `preferred_username` (= the LLDAP username) |
 | `oauth.roleClaim` / `storageQuotaClaim` | claim names Authelia never issues, so no OIDC login can become admin or get a quota; `defaultStorageQuota` null (unlimited) |
 | `passwordLogin` | on (break-glass for `kdkadmin`, the only admin) |
+| `passkey` | off (v4 turned it on by default; a passkey signs in without Authelia, so removing someone from `immich-users` would not lock them out; owner decision to turn it on) |
+| `machineLearning.clip.modelName` | `ViT-B-32__openai`, the model the existing smart-search embeddings were made with (v4's default for new instances is `ViT-B-16-SigLIP2__webli`; switching means re-running Smart Search for every asset) |
 | `storageTemplate` | on, default pattern (`library/<label>/<year>/<year-month-day>/<file>`) |
 | `map`, `newVersionCheck`, SMTP | off |
 | `trash` | on, 30 days |
@@ -125,10 +130,14 @@ No dashboard. `immich.kmkdp.com` probed by [[kdk-mon-01]]; alerts → Pushover.
 
 ### Changing a setting
 
-The admin UI cannot save settings while the config file is set. To change one: find the key
-in Immich's [config file reference](https://docs.immich.app/install/config-file/), edit
-`stacks/immich/immich-config.json.tpl` in a PR, run `cd stacks/immich && sh render-config.sh --check`
+Since v4 the config file is layered over the DB: the keys it sets are locked in the admin UI,
+every other key can be saved there and is stored in the DB (`system_metadata` key
+`system-config`), outside git. Lab rule: settings that matter go in the file. To change one:
+find the key in Immich's [config file reference](https://docs.immich.app/install/config-file/),
+edit `stacks/immich/immich-config.json.tpl` in a PR, run `cd stacks/immich && sh render-config.sh --check`
 (CI runs it too), merge, and deploy `immich`. The new sha label recreates `immich-server`.
+To see what the DB layer holds (key names only):
+`sudo docker exec immich-postgres psql -U immich -d immich -Atc "select jsonb_object_keys(value) from system_metadata where key='system-config'"`.
 
 ## Sign-in
 
@@ -136,6 +145,8 @@ in Immich's [config file reference](https://docs.immich.app/install/config-file/
   `immich-users`. First login creates the Immich user (storage label = LLDAP username, not admin).
 - Password login stays on for `kdkadmin` (local admin, storage label `admin`).
 - Mobile: server URL `https://immich.kmkdp.com`, then **Sign in with Authelia** (callback `app.immich:///oauth-callback`).
+  A v4 server needs app **v3.0 or newer** (v2 apps are refused); a v4 app talks to v3 and v4 servers.
+- Passkeys (new in v4) are off in the config file; the login page shows no passkey button.
 - Immich links an OIDC login to an existing user with the same e-mail. Keep the local
   `kdkadmin` e-mail different from every `immich-users` member's LLDAP e-mail.
 
@@ -282,6 +293,62 @@ ssh kdkadmin@192.168.191.20 'findmnt /mnt/insta360-flat'                        
 ssh kdkadmin@192.168.191.20 'sudo docker exec immich-server sh -c "touch /mnt/insta360-flat/x"'   # Read-only file system
 ssh kdkadmin@192.168.191.20 'sudo docker logs immich-albums 2>&1 | tail -20'               # ... level=info ... msg="done"
 ```
+
+## Upgrades and rollback
+
+Immich migrates the database forward on the first start of a new version and never back:
+an older image on a migrated DB refuses to start (`Downgrades are not supported`). Reverting
+the PR is therefore not a rollback on its own; the DB must be restored from a dump taken
+before the upgrade. Migrations touch the DB only, never the files under `/mnt/appdata/immich`
+or the read-only Insta360 library (checked for v3.4.3 → v4.0.1 in a rehearsal: original
+hashes unchanged).
+
+v3 → v4 (2026-12, v4.0.1), one-way parts: 13 schema migrations, the `smart_search` /
+`face_search` embeddings converted from `vector` to `halfvec` (16-bit) and both vector indexes
+rebuilt at the first start (log `Reindexed clip_index` / `Reindexed face_index`), and a geodata
+re-import (~20 s, `Geodata import completed`). Postgres stays on the PG14 image (v4 accepts
+PG ≥ 14 and VectorChord ≥ 0.4); the move to upstream's `19-vectorchord1.5.0` is its own PR.
+
+**Before a major** (on kdk-dkr-dmz-01; the name must not start with `immich-`, or the nightly
+15-file retention in `backup-dmz` counts and later deletes it):
+
+```bash
+sudo docker stop immich-server   # no writes during the dump; the deploy recreates it
+sudo docker exec immich-postgres pg_dump --clean --if-exists -U immich immich | gzip | sudo tee /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/pre-v4-immich-$(date +%F).sql.gz >/dev/null
+sudo sh -c 'f=$(ls -t /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/pre-v4-immich-*.sql.gz | head -1); gzip -t "$f" && zcat "$f" | grep -c "^-- PostgreSQL database dump complete"'   # 1
+```
+
+**Window rules.** Between the stop + dump and the upgrade merge, merge nothing else that
+touches `komodo/resources.toml` or `stacks/immich` (gitops-sync would redeploy and restart
+the old server after the dump). Between a restore and the revert merge, the same (a deploy
+would start the new server on the restored DB): open the revert PR **before** restoring.
+Merge just before a :00/:15/:30/:45 gitops-sync tick, or have the owner press **Deploy** on
+stack `immich` in Komodo right after the merge, so the stopped server does not trip
+`EndpointDown` (`for: 5m`).
+
+**Rollback** (restore into a fresh PGDATA; the migrated one is kept aside):
+
+```bash
+sudo docker stop immich-server immich-ml immich-postgres
+sudo mv /opt/kdk-lab/immich/postgres /opt/kdk-lab/immich/postgres.rollback-$(date +%F)
+sudo install -d -m 0700 -o 999 -g 999 /opt/kdk-lab/immich/postgres
+cd /opt/kdk-lab/stacks/immich/stacks/immich && sudo docker compose up -d immich-postgres   # initdb, then healthy
+F=/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/pre-v4-immich-YYYY-MM-DD.sql.gz
+sudo gunzip --stdout "$F" \
+  | sed -e '/^SET transaction_timeout = 0;$/d' \
+        -e "s/SELECT pg_catalog.set_config('search_path', '', false);/SELECT pg_catalog.set_config('search_path', 'public, pg_catalog', true);/g" \
+  | sudo docker exec -i immich-postgres psql -q -U immich -d immich --single-transaction --set ON_ERROR_STOP=on
+```
+
+Then merge the revert PR and deploy `immich` (the older server starts on the restored DB).
+The `sed` lines: the search_path rewrite is Immich's documented restore step; the
+`transaction_timeout` line is only in dumps made by a pg_dump newer than 16 (the nightly
+`pgdump-immich` runs pg_dump 19), and PG14 rejects it (`unrecognized configuration parameter`),
+which aborts an `ON_ERROR_STOP` restore. A second clean source is Immich's own 02:00 backup in `/mnt/appdata/immich/backups/`
+(`immich-db-backup-<time>-v<version>-pg14.19.sql.gz`, made by pg_dump 14, so it has no
+`transaction_timeout` line). Photos uploaded after the dump are on disk but not in
+the restored DB; the phones re-upload them on their next backup. Delete
+`postgres.rollback-*` once the rollback is confirmed.
 
 ## Hardening
 

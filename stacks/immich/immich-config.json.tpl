@@ -7,6 +7,8 @@
   "library": { "scan": { "enabled": true, "cronExpression": "0 0 * * *" }, "watch": { "enabled": false } },
   "notifications": { "smtp": { "enabled": false } },
   "passwordLogin": { "enabled": true },
+  "passkey": { "enabled": false },
+  "machineLearning": { "clip": { "modelName": "ViT-B-32__openai" } },
   "oauth": {
     "enabled": true,
     "issuerUrl": "https://sso.kmkdp.com/.well-known/openid-configuration",
