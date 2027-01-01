@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [immich-postgres, authelia-app-secrets, immich-household, immich-household-api-key, immich-library-scan-api-key]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -24,7 +24,7 @@ Photo and video backup, LAN/tailnet only (router on the DMZ Traefik's `websecure
 | Status | 🟢 Live — web loads; mobile app reaches it off-LAN |
 | Host | [[kdk-dkr-dmz-01]] |
 | Endpoint | `https://immich.kmkdp.com` |
-| Images | `ghcr.io/immich-app/immich-server:v3.4.3`, `ghcr.io/immich-app/immich-machine-learning:v3.4.3`, `docker.io/valkey/valkey:9`, `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` (digest-pinned); album job `salvoxia/immich-folder-album-creator:2.1.0` |
+| Images | `ghcr.io/immich-app/immich-server:v3.4.3`, `ghcr.io/immich-app/immich-machine-learning:v3.4.3`, `docker.io/valkey/valkey:9`, `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` (digest-pinned); album job `salvoxia/immich-folder-album-creator:3.0.0` (3.x needs Immich v4) |
 | Sign-in | Authelia OIDC (client `immich`, LLDAP group `immich-users`, 2FA) + local password login (break-glass) |
 | Settings | repo-managed config file `stacks/immich/immich-config.json.tpl`; Administration → Settings is **read-only** |
 | Runtime users | server + ML `1000:1000`, postgres + valkey `999:999` (all non-root, see [Hardening](#hardening)) |
@@ -72,7 +72,7 @@ ssh kdkadmin@192.168.191.20 'sudo docker exec immich-server ls -ln /config'
 | Deploy of `immich` or `immich-albums` fails with `/mnt/insta360-flat is not mounted read-only` | the NFS unit is down or was remounted rw | `systemctl status 'mnt-insta360\x2dflat.mount'`; `findmnt /mnt/insta360-flat` shows `ro`; start the unit, redeploy |
 | Pushover `immich-albums failed: N Insta360 assets offline vs M files on disk` | immich-server sees an empty directory (it started before the mount, or the host remounted after it started; a bind keeps what was there at container start) | `sudo docker exec immich-server ls /mnt/insta360-flat \| wc -l` (0 = blind); redeploy `immich`; the next scan brings the assets back from the trash |
 | Pushover `no external library with import path /mnt/insta360-flat` | the library was not created yet, or its import path differs | Administration → External Libraries; import path exactly `/mnt/insta360-flat` |
-| Pushover `album tool exit=...` / `level=critical` | the album tool hit an API error (wrong key permissions, API change after an Immich upgrade) | `sudo docker logs immich-albums`; dry run below; check the tool's releases for the Immich version |
+| Pushover `album tool exit=...` / `level=critical` | the album tool hit an API error (wrong key permissions, API change after an Immich upgrade; a pydantic `validation error` = tool major does not match the server major, see [immich-albums](#immich-albums-nightly-job)) | `sudo docker logs immich-albums 2>&1 \| grep -i 'Detected Immich server version\|validation error'`; dry run below (it stops before "Listing existing albums", where a major mismatch fails, so only a real run or the `Detected Immich server version` line shows whether the tool and server majors match); check the tool's releases for the Immich version |
 | Album not shared with rach | she had not logged in yet (the tool skips unknown users with a warning), or her Immich **name** is not `rach` | `sudo docker logs immich-albums \| grep 'does not exist'`; fix `SHARE_WITH` (name or e-mail) in `stacks/immich-albums/compose.yaml` |
 | Komodo `ServerCpu` warning/critical on kdk-dkr-dmz-01 during a bulk import (phone backup, new Insta360 trip) | caps missing (`cpus:` not applied, e.g. a rollback) or something outside Immich is busy; with the caps Immich tops out near 5 cores + postgres | `sudo docker inspect immich-server immich-ml --format '{{.Name}} {{.HostConfig.NanoCpus}}'` (3000000000 / 2000000000); `sudo docker stats --no-stream`; if Immich is at its cap and the host still alerts, pause queues in Administration → Jobs |
 | `Read-only file system` in a log | the image started writing a new path outside the tmpfs list | add that path as a `tmpfs` (or a skip label with the reason) in `compose.yaml` |
@@ -199,7 +199,12 @@ library; it never copies, moves or deletes a source file.
 
 `albums.py` runs inside the pinned community image
 [`salvoxia/immich-folder-album-creator`](https://github.com/Salvoxia/immich-folder-album-creator)
-(`2.1.0`; Renovate tracks it in the `dmz patch` group, majors need the dashboard tick).
+(`3.0.0`; Renovate tracks it in the `dmz patch` group, majors need the dashboard tick).
+**Its major follows the Immich server major** through the pinned `immichpy` client: 2.x talks to
+Immich v3, 3.x (immichpy 11) to Immich v4.0.0 and later only. Against the wrong server major every
+run aborts with a pydantic validation error before any album is touched
+([upstream #388](https://github.com/Salvoxia/immich-folder-album-creator/issues/388)); `albums.py`
+pages. Bump it in the same window as `immich-server`, before the next 02:10 run.
 It talks to `http://immich-server:2283` over `immich_internal`, never through Traefik. Order:
 
 1. its own `:ro` view of `/mnt/insta360-flat` must contain at least one trip folder;

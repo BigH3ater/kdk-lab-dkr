@@ -160,7 +160,9 @@ def scan_and_wait(lib_id):
 
 
 def offline_count():
-    # Legacy flat search fields (still accepted by v3.4; the tool uses them too).
+    # Legacy flat search fields (deprecated, still accepted by v3.4 and v4.0; the
+    # tool uses them too). v4 dropped `albums`/`facets` from the response and
+    # `assets.total`; `assets.count` stays.
     # Offline external assets are also trashed, hence withDeleted.
     r = api("POST", "/search/metadata", ALBUM_KEY,
             {"isOffline": True, "withDeleted": True, "size": 1000}) or {}
