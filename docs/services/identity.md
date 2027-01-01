@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [authelia-app-secrets, authelia-postgres, authelia-redis, lldap-admin, lldap-authelia-bind, lldap-app-secrets, proton-bridge-smtp]
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -101,7 +101,8 @@ LLDAP serves **LDAPS on 6360** with the lab's **Let's Encrypt wildcard** (since 
 - **Password policy:** `standard`, min 14 characters (Authelia allows one policy; zxcvbn only shows a meter). It applies to Authelia's reset/change pages only, not to passwords set in the LLDAP UI or by Wizarr.
 - **Elevated session:** adding/removing TOTP or WebAuthn needs the second factor (`require_second_factor: true`).
 - **WebAuthn:** FIDO MDS3 metadata validation on (`cache_policy: strict` → Authelia needs egress at start). A passkey rejected by MDS falls back to TOTP.
-- **Bypass rules:** `sso.kmkdp.com`; exactly `^/ping$` on sonarr/radarr/prowlarr (blackbox probes, anonymous `{"status":"OK"}`). Bazarr, SABnzbd and Tdarr are still probed on `/` (no confirmed anonymous health path).
+- **Bypass rules:** `sso.kmkdp.com`; for the kdk-mon-01 blackbox probes, exact paths only, each the app's own anonymous health endpoint that returns no data: `^/ping$` on sonarr/radarr/prowlarr (`{"status":"OK"}`), `^/status$` on trailarr (`{"status":"healthy"}`), `^/-/healthy$` on alertmanager (`OK`), `^/health$` on users (LLDAP, empty 200) and nexroll (`{"status":"healthy"}`), `^/healthz$` on docs and search. SABnzbd and Jellystat get no bypass: their anonymous endpoints (`/api?mode=version`, `/auth/isConfigured`) return the app version, so they stay probed on `/` (Authelia's 401). Bazarr gets none either (see the limit below).
+- **Bypass limit:** Authelia matches `resources` against the decoded, normalised path, but Traefik forwards the raw path (encoded slashes allowed), so `/x/..%2F<bypassed path>` is bypassed by Authelia yet reaches the app as an unknown path. A bypass is only safe where the app's unknown-path answer and SPA shell leak nothing and its API enforces its own auth. Bazarr fails that test: its SPA shell carries the API key inline (`window.Bazarr`), so it has no bypass. Turning off encoded slashes on both Traefiks is a separate follow-up.
 - **Named network** `definitions.network.internal` = VLANs 1/3/20/30, DMZ, tailnet `100.64.0.0/10`, WireGuard break-glass `192.168.2.0/24`. No rule uses it yet.
 
 **OIDC clients and who may use them.**
@@ -120,7 +121,7 @@ LLDAP serves **LDAPS on 6360** with the lab's **Let's Encrypt wildcard** (since 
 
 The `netbox` client and the dead `learn-k3s`, `swagger`, `grafana-embed` rules were removed (no stack serves them). Every client secret file under `/secrets/authelia-app-secrets/` now holds a `$pbkdf2-sha512$` digest; the apps keep the plaintext. The `hermes` client is public (`token_endpoint_auth_method: none`), so it has no secret file.
 
-**Wizarr's directory account (blast radius).** Wizarr's LDAP service account `uid=wizarr` is in **`lldap_admin`** (since 2026-10-29: `lldap_password_manager` cannot create users, see [[wizarr]] § Wizarr → LLDAP). Authelia's `uid=authelia-bind` is in `lldap_password_manager` only, which can reset the password of every directory user who is not in `lldap_admin`. The Wizarr bind is an admin bind: a Wizarr compromise or a leak of its data directory can take over **any** directory identity, `lldap_admin` members and `admin` included, and Wizarr can now also delete the entry it created itself when a signup makes no media-server account (`remove_created_user()`, v2026.12.x). The invite flow's existing-account overwrite (wizarr audit F1) is closed: upstream refuses existing entries since v2026.12.0, and the local build checks that code by hash ([[wizarr]] § Local image). The owner keeps Wizarr's LDAP creation on. Mitigations: invite links go to trusted recipients only, with 24 h expiry. The Loki alert `WizarrLdapExistingUserTouched` (`stacks/loki/rules/wizarr.yml`, wizarr audit §7 D3, critical → Pushover) stays as a tripwire, but the lines it matches (`already exists, updating attributes` / `Updated LDAP user password`) are no longer in upstream's code. When it fires, check the named user's password and 2FA devices in `users.kmkdp.com`.
+**Wizarr's directory account (blast radius).** Wizarr's LDAP service account `uid=wizarr` is in **`lldap_admin`** (since 2026-10-29: `lldap_password_manager` cannot create users, see [[wizarr]] § Wizarr → LLDAP). Authelia's `uid=authelia-bind` is in `lldap_password_manager` only, which can reset the password of every directory user who is not in `lldap_admin`. The Wizarr bind is an admin bind: a Wizarr compromise or a leak of its data directory can take over **any** directory identity, `lldap_admin` members and `admin` included, and Wizarr can now also delete the entry it created itself when a signup makes no media-server account (`remove_created_user()`, v2026.12.x). The invite flow's existing-account overwrite (wizarr audit F1) is closed: upstream refuses existing entries since v2026.12.0, and the local build checks that code by hash ([[wizarr]] § Local image). The owner keeps Wizarr's LDAP creation on. Mitigations: invite links go to trusted recipients only, with 24 h expiry. The Loki alert `WizarrLdapExistingUserTouched` (`stacks/loki/rules/wizarr.yml`, wizarr audit §7 D3, critical → Pushover + e-mail) stays as a tripwire: it matches upstream's refusal line `Not creating LDAP user … already exists` (Wizarr changed nothing, but its username pre-check was raced or bypassed) and the old update lines (`already exists, updating attributes` / `Updated LDAP user password`), which are no longer in upstream's code. When it fires, read the line, then check the named user's password and 2FA devices in `users.kmkdp.com`.
 
 ## Configuration
 
@@ -130,7 +131,7 @@ The `netbox` client and the dead `learn-k3s`, `swagger`, `grafana-embed` rules w
 | `stacks/identity/authelia/configuration.webauthn.yml` | WebAuthn settings |
 | `/opt/kdk-lab/identity/authelia-secrets/` | secret files mounted read-only |
 | `LLDAP_LDAP_BASE_DN` | `dc=kmkdp,dc=com` |
-| `LLDAP_VERBOSE=true` | lldap logs every bind attempt incl. failures (Loki `{container="lldap"}`) |
+| `LLDAP_VERBOSE=true` | lldap logs every bind attempt incl. failures and every LDAP request (Loki `{container="lldap"}`); the bind-failure rules in `identity.yml` and `WizarrLdapUserCreated` (LDAP AddRequest of a user) depend on it |
 | `stacks/identity/.env.tpl` | `LLDAP_AUTHELIA_BIND_PASSWORD`, `AUTHELIA_REDIS_PASSWORD` (+ the existing secrets) rendered by `op inject` |
 
 ## Secret Rotation

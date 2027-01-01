@@ -57,10 +57,13 @@ do not set it on warning/critical, which already page. See
 | Log pattern (LogQL) | `stacks/loki/rules/*.yml` | Loki ruler (kdk-log-01) | published `10.1.20.30:9093` |
 
 The alerting pipeline watches itself: `stacks/monitoring/prometheus/rules/alerting-pipeline.yml`
-pages (`AlertmanagerDown`, `LokiRulerCannotNotify`, `LokiRulerNoAlertmanager`,
-`LokiRulerConfigReloadFailed`) if the published :9093 or the Loki ruler's
-delivery path breaks — the gap that hid a 1.5 h outage on 2026-10-30
-(hosts/README.md "Legacy boot units").
+pages (`AlertmanagerDown`, `LokiDown`, `LokiRulerStalled`,
+`AlertmanagerEmailDeliveryFailing`, `AlertmanagerPushoverDeliveryFailing`,
+`LokiRulerNotificationsDropped`, `LokiRulerCannotNotify`,
+`LokiRulerNoAlertmanager`, `LokiRulerConfigReloadFailed`) if the published
+:9093, Loki itself, the Loki ruler's delivery path or one of the two transports
+breaks — the gap that hid a 1.5 h outage on 2026-10-30 (hosts/README.md
+"Legacy boot units").
 
 **How to add a rule:** a metric rule → section **C** below; a log rule →
 [Add a Loki alert rule](add-loki-alert-rule.md). Pick `severity` from the table,
@@ -121,6 +124,10 @@ from: `stacks/backup-verify` and `stacks/tdarr-verify`.
    off those minutes, e.g. `0 40 * * * *`. Use `schedule_format = "Cron"` (the
    default "English" format mis-parses a cron string and fires erratically).
 
+4. Add the job to the `ScheduledJobMissing` rule of its cadence in
+   `stacks/loki/rules/jobs.yml`, so a run that never happens also pages
+   ([Scheduled job missing](#scheduled-job-missing)).
+
 Then push — see [Deploy a new service](deploy-new-service.md) for the GitOps
 mechanics.
 
@@ -148,13 +155,32 @@ service availability from kdk-mon-01's external vantage point.
 | Alert | First checks |
 |---|---|
 | `InstanceDown` (critical) | `node_exporter` on the host is unscrapable 5m. Is the host up (ping / console)? If up, is the exporter running? |
-| `EndpointDown` (critical) | A `*.kmkdp.com` HTTPS probe failed 5m (a ForwardAuth 302 counts as up, so this is a real outage). Confirm it is an outage, not a deploy blip; check the stack on its host |
+| `EndpointDown` (critical) | A `blackbox-service` probe failed 5m: an app health path (strict 2xx, so an Authelia 401 there means a missing bypass), a route-level `/` (Authelia 401 / allowlist 403 count as up, so DOWN = Traefik 404, the container is gone or unhealthy), or a TCP check (LDAPS TLS on `lldap.kmkdp.com:6360`, Proton bridge SMTP banner on `10.1.20.20:25`). Confirm it is an outage, not a deploy blip; check the stack on its host |
 | `CadvisorDown` | cAdvisor on the host is unscrapable 5m; container metrics are blind. Restart the `cadvisor` service |
 | `NetExporterDown` | A network exporter on kdk-dkr-01 (unpoller / adguard / snmp) is down 10m; the Network dashboards are blind, and with unpoller down so are the UniFi metric alerts. An unpoller that answers but cannot poll the controller does **not** trip this (it serves a cached snapshot, `up` stays 1): that is `UnifiExporterStale` ([UniFi network](#unifi-network)). Check the `net-exporters` stack |
-| `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance |
+| `HostDiskSpaceLow` | Root filesystem under 10% free 30m. Clear space or grow the disk on the named instance. ZFS pools, datasets, NFS mounts and inodes: [Storage alerts](#storage-alerts) |
 | `HostMemoryHigh` | Available memory under 10% for 15m (kdk-nas-01 is excluded — its RAM is ZFS ARC). Find the hungry process/container |
 | `HostRebooted` | `node_boot_time_seconds` changed in the last 10m: the host rebooted, even if it was back before `InstanceDown`'s 5m (kdk-dkr-01, 2026-11-08: down ~90 s, nothing paged). Unplanned? `journalctl -b -1 -k \| tail -50` on the host for a lockup/panic (see `KernelOopsOrLockup`, [security-alerts.md#hosts](security-alerts.md#hosts)), then the hypervisor task log. Silence it for a planned reboot |
-| `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com) |
+| `TLSCertExpiringSoon` | An LE cert for a probed name expires in under 14 days. Check the Traefik cf resolver (most names) or the roborock-cert lego one-shot (api-slave.kmkdp.com). `lldap.kmkdp.com:6360` (LDAPS): LLDAP does not get its cert from Traefik ACME directly; `lldap-certs-dumper` on kdk-dkr-dmz-01 dumps the DMZ Traefik's renewed cert to disk, and LLDAP reads it only at start, so the fix is to restart `lldap` (check `docker logs lldap-certs-dumper` first if the dumped file is old too) |
+
+## Storage alerts
+
+`stacks/monitoring/prometheus/rules/service.yml`, `hosts` group (`scope: hosts`),
+added 2026-12-29 (alert audit M6). They cover the ZFS pools on kdk-hyp-01
+(`rpool`) and kdk-nas-01 (`boot-pool`, `tankz3`, `vmpool`), quota datasets, the
+ext4/xfs inode tables, and the NFS client mounts as each host's node_exporter
+sees them. Tests: `stacks/monitoring/prometheus/tests/storage_test.yml`.
+
+| Alert | First checks |
+|---|---|
+| `ZfsPoolDegraded` | A pool has been DEGRADED for 5m (`node_zfs_zpool_state`): a disk failed or dropped out, data is still served without full redundancy. `sudo zpool status -x <pool>` on the host (NAS: `ssh kdkadmin@10.1.3.5`), identify the disk, replace or reseat it. A warning, not critical, because it can last days: the pool stays DEGRADED while the disk is on order **and through the replacement resilver, until the resilver finishes** |
+| `ZfsPoolNotOnline` (critical) | A pool has been FAULTED / SUSPENDED / UNAVAIL / REMOVED / OFFLINE for 5m: its data is unavailable or I/O is suspended. `sudo zpool status -v <pool>`, then the disks, HBA and cabling it names |
+| `ZfsPoolMissing` (critical) | The host's node_exporter is up but has reported no state for an expected pool (`tankz3`, `vmpool`, `boot-pool` on the NAS, `rpool` on hyp-01) for 10m: the pool is not imported (e.g. after a boot), so its datasets and shares are gone. `sudo zpool list`; `sudo zpool import` lists importable pools without importing. A new or retired pool needs its line in the rule |
+| `ZfsPoolSpaceLow` | The pool's free space (its root dataset's `avail`) is under a fixed amount per pool, about 10% of its size: `tankz3` 8 TiB, `vmpool` 160 GiB, `rpool` 150 GiB, `boot-pool` 40 GiB. A percentage does not work here: a dataset's df size is its own data plus the pool's free space, and node_exporter has no pool-size metric. `sudo zfs list -o name,used,usedbysnapshots -s used -r <pool>` for the growth. A new pool needs a line in the rule. The PBS datastore is `tankz3/PBS` (no quota), so `tankz3`'s line covers it |
+| `ZfsDatasetSpaceLow` | A dataset under 10% free **and** under 100 GiB free 30m. In practice a quota (e.g. `tankz3/laptop-backup`, 300 GiB) or a pool that is truly full. `sudo zfs get quota,refquota,used <dataset>`. The k3s leftovers `vmpool/nfs/vols/pvc-*` are excluded (two are at 0 free; owner clean-up item), and `/` belongs to `HostDiskSpaceLow` |
+| `HostInodesLow` | Under 10% free inodes on an ext4/xfs filesystem 30m: writes fail with "No space left on device" while `df -h` shows space. `sudo df -i` and look for a tree of millions of small files |
+| `NfsMountUnresponsive` | `statfs()` on an NFS mount failed for 5m. The mounts are `hard`, so a dead path hangs; node_exporter then marks the mount stuck (`device_error="mountpoint timeout"`) until it answers. Same checks as [Troubleshoot a hung mount](storage-network.md#troubleshoot-a-hung-mount). Fires on every NFS client (dkr-01, dkr-04, dmz-01); on dkr-01 and dkr-04 the hourly `storage-health` job pages the same fault straight to Pushover. Silence it for a planned NAS reboot |
+| `NfsMountMissing` | One of kdk-dkr-dmz-01's four unit mounts (`/mnt/media`, `/mnt/backup`, `/mnt/appdata`, `/mnt/insta360-flat`) is not mounted 10m (not while the exporter or its filesystem collector is down). `systemctl status 'mnt-*.mount'`, then restart the unit; containers that started on the empty directory need a restart afterwards. `/mnt/appdata/silo-scratch` is not checked: it is an on-demand NFSv4 submount that comes and goes. A mount retired on purpose: delete its line from the rule. dkr-01 and dkr-04 have the same check in `storage-health` (`NFS_MOUNTS`) |
 
 ## Monitoring blackout
 
@@ -165,9 +191,9 @@ count(probe_success==0) >= 10`, `for: 2m`) — a correlated reachability loss, n
 one service. It **inhibits** the per-target reachability alerts
 (`InstanceDown` / `EndpointDown` / `SmartHomeEndpointDown` / `CadvisorDown` /
 `NetExporterDown` / `SmartHomeProbeExporterDown` / `IdracExporterDown`, the
-Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, and the
+Komodo `KomodoServerUnreachable` / `KomodoServerDockerUnavailable`, the
 [probe-job](#probe-jobs) `DnsResolverDown` / `PingTargetDown` /
-`DeeEncoderDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
+`DeeEncoderDown`, and `LokiDown`) so a blackout pages **once** (the 2026-10-27 02:10–02:50 event
 was ~18 targets down → 15+ pages without this). `DnsServiceDown` is not
 inhibited: kdk-mon-01 resolves through the AdGuard VIPs, so a full DNS outage
 can fire the blackout too, and the DNS page is the cause. It is delivered only
@@ -261,9 +287,131 @@ the page still gets out when the published host-port is what broke.
 | Alert | First checks |
 |---|---|
 | `AlertmanagerDown` (critical) | Prometheus cannot scrape Alertmanager on 10.1.20.30:9093 for 5m; kdk-log-01's ruler delivers here, so log alerts are dropped. Check the `alertmanager-ext` port publish and `docker ps` on kdk-mon-01 |
+| `LokiDown` (critical) | Prometheus cannot scrape Loki on 10.1.20.21:3100 for 7m (or the `loki` scrape job is gone). Every rule in `stacks/loki/rules/` is evaluated by Loki, so all log alerts are blind. `sudo docker ps` and `sudo docker logs --tail 50 loki` on kdk-log-01. Inhibited while `InstanceDown` for 10.1.20.21:9100 fires (the host page covers it) and during `MonitoringBlackout` |
+| `LokiRulerStalled` (critical) | Loki answers but its ruler is stuck: a rule group has not evaluated for 10 min and twice its interval, no groups are loaded, or over half the evaluations fail, for 10m. `sudo docker logs --tail 100 loki` on kdk-log-01; `ssh kdkadmin@10.1.20.30 'curl -s http://10.1.20.21:3100/prometheus/api/v1/rules'` for groups with a `lastError` or an old `lastEvaluation` |
+| `AlertmanagerEmailDeliveryFailing` (warning, arrives by Pushover) | E-mail sends through the Proton bridge (10.1.20.20:25) keep failing for 10m (per-attempt counter, so a retrying 6 h digest still shows), or one failed outright. Info alerts are e-mail only and criticals lose their e-mail copy. `sudo docker logs --tail 50 alertmanager-ext` on kdk-mon-01, then the bridge on kdk-dkr-01. It only sees a failure when there is mail to send |
+| `AlertmanagerPushoverDeliveryFailing` (critical, also by e-mail) | A Pushover notification ran out of retries in the last 30m. Alertmanager re-sends on the next flush while the alert still fires, so the page is late, or lost if the alert resolved first; while Pushover is still failing this one reaches you by e-mail only. `sudo docker logs --tail 50 alertmanager-ext` on kdk-mon-01 for the reason (auth, rate limit, network) |
+| `LokiRulerNotificationsDropped` (warning) | The ruler discarded alerts it could not send to :9093 (4 on 2026-12-16 ~23:55Z, while the mon-01 monitoring stack restarted). Still-firing alerts are re-sent, so they may only be late; a one-off log alert may be lost. Look in the Alertmanager UI and `sudo docker logs loki` on kdk-log-01 around the drop. Inhibited by `AlertmanagerDown`, `LokiRulerCannotNotify` and `LokiRulerNoAlertmanager`, but its 30m window outlasts the inhibit, so it can page just after an Alertmanager outage or an `alertmanager-ext` recreate ends: expected |
 | `LokiRulerCannotNotify` (critical) | `loki_prometheus_notifications_errors_total` on kdk-log-01 rising 10m; the ruler's log alerts are not reaching :9093. Check the published :9093 and kdk-log-01 → kdk-mon-01 reachability |
 | `LokiRulerNoAlertmanager` (critical) | The ruler discovered zero Alertmanagers 10m. Check `alertmanager_url` in `stacks/loki/loki-config.yaml` and that 10.1.20.30:9093 is published and reachable |
 | `LokiRulerConfigReloadFailed` | The ruler rejected its `rules/` directory, so recent edits are not active. `docker logs loki` on kdk-log-01 for the parse error |
+| `Watchdog` (`severity: heartbeat`) | **Always firing, never pages.** The dead-man's switch below reads it. Routed to the `blackhole` receiver and hidden on admin.kmkdp.com; it stays listed in the Alertmanager UI. Do not silence, rename or delete it |
+
+## Dead-man's switch
+
+Every rule above is delivered by Alertmanager on kdk-mon-01, so a dead mon-01,
+a hung Prometheus or a dead Alertmanager pages nobody through that path
+(`AlertmanagerDown` goes through the Alertmanager it reports on). The
+`deadman` stack closes that gap from outside (added 2026-12-29):
+
+```text
+Prometheus (mon-01) --Watchdog, always firing--> Alertmanager (mon-01) --> blackhole receiver (no notification)
+                                                        ^
+deadman (kdk-dkr-03, every 60 s) --GET /api/v2/alerts--+   and GET :9090/-/ready
+   |  failing 10 min: a Pushover page, straight to api.pushover.net (priority 1), at least once
+   |  healthy 2 min after that: a "recovered" message (priority 0), at least once
+   +--> heartbeat every 5 min to Loki {job="deadman"} --> stacks/loki/rules/deadman.yml
+```
+
+- **What counts as failing:** Alertmanager does not answer, or answers without
+  `Watchdog` (Prometheus re-sends it every minute with `endsAt` 4 min ahead and
+  Alertmanager drops it from `/api/v2/alerts` once `endsAt` passes, so it is gone
+  within ~4 min of Prometheus stopping; deadman never compares `endsAt` with its
+  own clock), or Prometheus
+  `/-/ready` is not 200. A Prometheus that is ready but no longer evaluating
+  pages after about 14 min (4 min for `Watchdog` to expire, then the 10 min);
+  everything else after 10 min. One check covers mon-01 down, its uplink down,
+  Alertmanager down or hung, Prometheus down or not evaluating, and the
+  Prometheus → Alertmanager hop.
+- **Why kdk-dkr-03 and a container.** A Pi 5 on VLAN 30: not mon-01, not a VM on
+  kdk-hyp-01 (dkr-01 runs Komodo Core, log-01 runs Loki), not on kdk-nas-01
+  (dkr-04). It runs continuously, so it needs no Komodo schedule and keeps
+  working while Core is down. Home Assistant on kdk-dkr-02 was the alternative:
+  it has no Pushover integration (it would need the secret in HA plus an HA
+  restart), and every HA upgrade restarts the watcher; one stdlib Python script
+  in its own container has fewer moving parts.
+- **Timing and repeats.** Every duration uses the monotonic clock, so a
+  wall-clock step (dkr-03 sets its clock after containers start at boot) never
+  shortens or stretches the 10 min. A failing streak ends only after 2 min
+  healthy (the same hold as the recovery message), so a crash loop with a good
+  check now and then still pages. A page counts as sent only on HTTP 200 with
+  `{"status":1}`; anything else is retried after 5, 10, 20, 40 min, then hourly
+  (internet down: the page arrives when it is back, unless the pipeline
+  recovered first, then nothing is sent). Delivery is **at least once**: if
+  Pushover accepted a page but the reply was lost, the retry repeats it, at
+  most once an hour after the first hour. The state file (named volume
+  `deadman_deadman-state`) keeps only `paged` and the down-since time for the
+  message text, so a restart neither repeats an accepted page nor loses the
+  recovery message, and a restart never resumes an old failing streak.
+- **Credentials:** `/etc/kdk/pushover.env` on kdk-dkr-03, the file every
+  docker-event-watch reads (identical to kdk-dkr-01's, sha256 compared
+  2026-12-29; staged from 1Password `pushover-komodo` per the
+  [[kdk-dkr-04]] build notes). No new secret. Checked with
+  Pushover's `users/validate.json` (sends nothing) at start and every 30 min
+  (every 5 min while it fails). The
+  file is read once at process start: after rotating it, restart the container
+  (`RestartStack deadman` in Komodo; a restart also re-binds a replaced file).
+
+When the deadman page arrives (`kdk-lab ALERTING DOWN (kdk-mon-01)`): every
+Alertmanager-routed alert is lost until it recovers. Is kdk-mon-01 up (ping
+10.1.20.30, console)? Then `docker ps` there for `prometheus-ext` and
+`alertmanager-ext`, and `curl -s http://10.1.20.30:9093/api/v2/alerts | grep -c Watchdog` (the publish is bound to
+10.1.20.30 only; `localhost` is refused even when Alertmanager is fine).
+A planned mon-01 outage longer than 10 min pages and sends "recovered"
+afterwards; that is expected. To avoid it, stop the `deadman` stack first and
+start it after the work (`DeadmanCheckerSilent` fires if that takes over 30 min).
+
+**Before blocking anything on kdk-mon-01:** kdk-dkr-03 (10.1.30.22) must reach
+`10.1.20.30:9093` and `:9090`. A firewall rule that cuts it looks exactly like a
+dead mon-01 and pages 10 min later (see the note in `stacks/monitoring/compose.yaml`).
+
+| Alert (about the watcher) | First checks |
+|---|---|
+| `DeadmanCheckerSilent` (Loki) | No heartbeat for 20m + 10m: nothing independent watches mon-01. `sudo docker ps -a --filter name=deadman` and `sudo docker logs --tail 50 deadman` on kdk-dkr-03, then the `deadman` stack in Komodo. A stuck loop also turns the container unhealthy and a crash exits non-zero; dkr-03's docker-event-watch pages both directly |
+| `DeadmanCannotPage` (Loki) | The heartbeat says `pushover=rejected` (Pushover refuses the token/user) or `missing` (the env file lacks them). Compare `sha256sum /etc/kdk/pushover.env` on kdk-dkr-03 with kdk-dkr-01's (compare, do not print), then restart the container |
+| `DeadmanPushoverUnreachable` (Loki) | 6+ heartbeats in 1h say `pushover=unreachable`: kdk-dkr-03 gets no answer from api.pushover.net (its DNS, egress or TLS, or a Pushover outage), while mon-01's own path may still work. On kdk-dkr-03: `sudo docker logs --tail 20 deadman`, `getent hosts api.pushover.net`, `curl -s -o /dev/null -w '%{http_code}' https://api.pushover.net/1/sounds.json` (400 = reachable). During a real internet outage it also fires and arrives once paging works again |
+
+**Removing or rolling it back.** Order matters: with deadman running and
+`Watchdog` gone, it pages "ALERTING DOWN" 10 min later.
+
+1. **Stop** the stack: Komodo → Stacks → `deadman` → **Stop** (without Komodo:
+   `sudo docker stop deadman` on kdk-dkr-03). The container stays, exited, so
+   Komodo shows the stack as `stopped`, and `deploy-changed` skips stopped stacks
+   (`komodo/resources.toml`, the `state === "stopped"` test). Do **not** Destroy
+   or `docker rm` it: a removed container shows as `down`, and the next merge
+   that touches `resources.toml` (the revert itself) would redeploy it. Do
+   **not** Delete the resource yet either: while `[[stack]] deadman` is still in
+   `resources.toml`, the next RunSync re-creates and deploys it.
+2. Merge the removal (or `git revert`) of the repo change.
+3. Only after that merge, delete the `deadman` stack resource in Komodo (if the
+   sync did not already remove it) and `sudo docker rm deadman` on kdk-dkr-03.
+4. If step 2 lands more than ~30 min after step 1, `DeadmanCheckerSilent` fires
+   in between: silence it in Alertmanager for the gap.
+
+**What it cannot cover (stated plainly).** It runs in the same house. A whole-site
+power cut that outlasts the UPS, or an internet outage, takes down the checker or its
+path to Pushover along with everything else, and nothing pages until power and
+internet are back; the page then arrives late, or not at all if mon-01 came back
+first. Whether kdk-dkr-03 and kdk-mon-01 share a switch or the UPS is not
+documented; assume they do, so a dead switch or UPS takes both. Covering that needs a watcher outside the lab (a cloud cron or a
+heartbeat service), which the owner has not chosen. It also does not see an
+Alertmanager that answers its API but fails to send notifications; that case is
+`AlertmanagerPushoverDeliveryFailing` (critical, so also by e-mail) in the table above. If kdk-dkr-03
+and mon-01 fail together, the dkr-03 failure pages through mon-01 and is lost
+with it. A SIGKILL or OOM restart loop of the deadman container itself
+(exit 137, back within event-watch's 90 s grace) pages nothing and can keep the
+heartbeat fresh; it used about 16 MiB of its 64 MiB limit, so this is unlikely.
+
+Follow-up (not done): the retry backoff caps at 1 h, so after connectivity
+returns a still-undelivered page can take up to ~60 min more to go out.
+
+Check it is working:
+
+```bash
+ssh kdkadmin@10.1.30.22 'sudo docker ps --filter name=deadman --format "{{.Names}} {{.Status}}"'        # Up ... (healthy)
+ssh kdkadmin@10.1.20.30 'curl -s "http://10.1.20.30:9093/api/v2/alerts?filter=alertname=%22Watchdog%22"' | grep -c '"Watchdog"'   # 1
+ssh kdkadmin@10.1.20.30 'curl -sG http://10.1.20.21:3100/loki/api/v1/query_range --data-urlencode "query={job=\"deadman\"}" --data-urlencode since=30m --data-urlencode limit=3'   # status ok, pushover ok
+```
 
 ## Containers
 
@@ -393,7 +541,7 @@ the image-update types (Renovate owns versions).
 | Alert | Severity | Fires when | Clears |
 |---|---|---|---|
 | `KomodoRunFailed` | warning | 15-min jobs (`gitops-sync` and its two actions, `wizarr-sync`, `deploy-failures`): 2 failures in 40m. Hourly jobs (`tdarr-*`, `storage-health`, `koreader-highlights`, `cloudflare-watch`): 2 in 2h10m. Any other name, including a new job: the first failure | window expiry after the last failure (40m / 2h10m / 90m) |
-| `KomodoDeployFailed` | warning | a stack's newest DeployStack failed and no Procedure or sync run reported it (deploy-changed, a hand deploy, a git webhook, Auto Redeploy); the first failure pages | about 2h after the failure (90m after the last of up to 3 reports); sooner after a good deploy (reports stop) |
+| `KomodoDeployFailed` | warning | a stack's newest DeployStack failed and no Procedure or sync run reported it (deploy-changed, a hand deploy, a git webhook, Auto Redeploy, or a RunSync deploy that the next sync did not retry); the first failure pages | about 2h after the failure (90m after the last of up to 3 reports); sooner after a good deploy (reports stop) |
 | `KomodoServerUnreachable` | warning | Core has had no periphery connection to a server for 5m | Komodo reconnects |
 | `KomodoServerDockerUnavailable` | warning | periphery answers but Docker lists no containers, 5m | Docker lists them again |
 | `KomodoStackUnhealthy` | warning | a running service has failed its healthcheck for 15m+ | Komodo sees it healthy |
@@ -424,9 +572,10 @@ Loki limit), and a real recovery clears them. Two ways this goes wrong:
 
 - Komodo alerts depend on two lab hosts: kdk-log-01 (receiver, Loki, ruler)
   and kdk-mon-01 (Alertmanager). If Alertmanager is down, they are lost along
-  with every other lab alert (`AlertmanagerDown` is the only cover, and it pages
-  through the same Alertmanager). The lab has no dead-man's switch
-  (an always-firing watchdog checked from outside) yet. That is a separate item.
+  with every other lab alert. Since 2026-12-29 the [dead-man's switch](#dead-mans-switch)
+  on kdk-dkr-03 pages Pushover directly when Alertmanager is down for 10 min,
+  so the outage itself is no longer silent; the Komodo alerts sent during it
+  are still lost.
 - If the receiver on kdk-log-01 is unreachable, Core does not retry a refused
   or timed-out connection; the alert is dropped and Core logs the failure.
   `KomodoAlertDeliveryFailing` reads that log line on the other path (Core's
@@ -488,6 +637,63 @@ Loki limit), and a real recovery clears them. Two ways this goes wrong:
 3. A DeployStack stage failing inside a job's Procedure (grocery-weekly,
    immich-albums, …) is the job's own stack: its pre_deploy or image pull.
 
+`KomodoRunFailed` only sees runs that happen and fail. A disabled procedure, a
+schedule that never fires, or Komodo Core being down sends nothing, and a
+one-shot's DeployStack succeeds once its container starts, so its exit code is
+not Komodo's. Those cases page as
+[Scheduled job missing](#scheduled-job-missing).
+
+## Scheduled job missing
+
+`ScheduledJobMissing` (labels `procedure`, `host`, `cadence`),
+`StorageHealthMissing` (`host`) and `BackupVerifyMissing` (`backups.yml`):
+a scheduled job left no trace of a run for longer than its window
+(`stacks/loki/rules/jobs.yml` header: the windows and the 30-day backtest).
+
+- The run trace is docker-event-watch's exit line for the job's container,
+  `event name=… action=die code=N project=<stack>`, in
+  `{host="<host>", container="docker-event-watch"}`. That does not depend on
+  Komodo. backup-verify and storage-health also push their own status line
+  (`{job="backup-verify"}` / `{job="storage-health", host=…}`,
+  `status=ok|warn|fail` plus counts), and cloudflare-watch-weekly pushes
+  `{job="cloudflare-watch", container="cloudflare-watch-weekly"}`.
+- Either signal keeps backup-verify and storage-health quiet.
+  `BackupVerifyMissing` wants an **ok or warn** run, so it also fires when
+  verify ran and failed (its own Pushover page has the reasons). It clears at
+  the next good night.
+
+1. **Many jobs on one host at once.** Alertmanager groups by alertname + host
+   but re-notifies when a new alert joins the group, so a blind event-watch on
+   kdk-dkr-01 gives about 2-4 pages in the first hour (the hourly jobs cross
+   their windows at different minutes), then more as slower jobs join:
+   - Komodo Core is down, so nothing is scheduled. Check `komodo-core-1` on
+     kdk-dkr-01.
+   - Or that host's docker-event-watch, obs-socket-proxy or Alloy is blind:
+     the runs happen, but no exit reaches Loki. Run
+     `sudo docker logs --since 1h docker-event-watch` on the host. An empty
+     log while jobs run means it is blind.
+2. **One job:** Komodo UI → Procedures → `<procedure>`:
+   - Is the procedure (or its stage) disabled?
+   - Did it run at the expected time? A schedule that parses wrong fires
+     erratically or never; `schedule_format` must be `Cron`.
+   - Did its DeployStack fail? That pages `KomodoRunFailed` too.
+3. `roborock-cert-apply` and `identity-ldaps-refresh` only restart a service.
+   Their trace is that container's `action=start`, so a deploy restart also
+   counts. After 18 days with neither, check the certificate the service
+   serves before it expires. `insta360-flat` is also keyed on its start,
+   because a night with a new trip can run for hours.
+
+Not covered by these rules, and why:
+- `prune-images`: PruneImages runs in periphery, so there is no container.
+  The effect (disk) is `HostDiskSpaceLow` on `/`.
+- `gitops-sync` and `publish-docs`: covered by `KomodoRunFailed`
+  and the docs probe.
+- The `deploy-failures` Action: it runs inside Komodo with no container, so
+  only a failed run pages (`KomodoRunFailed`); a run that never happens does
+  not.
+- Jobs with their own rule: grocery-weekly (`GroceryWeeklySilent`),
+  vault-lint, advisory-watch, trivy-scan and cloudflare-watch.
+
 ## Komodo deploy failed
 
 `KomodoDeployFailed`: a stack's newest deploy failed, and no Procedure or
@@ -498,11 +704,30 @@ deploy-changed queues its deploys without waiting for them. The
 successful, that started in the last 45 min, and keeps the newest per stack. A
 failure that a later deploy fixed is not reported. A deploy that runs longer
 than about 30 min before it fails can be missed. It skips deploys run by a
-Procedure or by RunSync, which page as `KomodoRunFailed`, and sends one Komodo
+Procedure, which fail it and page as `KomodoRunFailed`, and sends one Komodo
 `Custom` alert per stack (`DeployStack failed: <stack>`). Every other failed
 deploy is reported: deploy-changed's, a hand deploy, a git webhook, Auto
 Redeploy. None of them raise a Komodo alert of their own, and a stack left on
 a failed deploy matters whoever started it.
+
+A deploy run by RunSync fails RunSync (Core 2.4.0 and later; 2.3.x left
+RunSync green). A stack that RunSync retries and that fails on every tick
+therefore pages once, as `KomodoRunFailed`. But RunSync only retries a
+Running stack whose config or files differ. A failed deploy after a repo FILE
+change keeps the old deployed contents, so the next sync sees "File contents
+have changed" and retries it every tick (`KomodoRunFailed`). A failed deploy
+after a `resources.toml` CONFIG diff is not retried: the same sync applied the
+config, so the next sync sees no diff. Neither is one cut off before its
+contents were recorded. gitops-sync then fails just once (below the 2-in-40m
+threshold) and the next sync is green. So once a RunSync that started after
+the failed deploy has finished, green or red (red can be another stack), and
+no later deploy of that stack exists, the action reports it: about 23 min
+after the failure, from the second slot. A failure that the next tick's retry
+fixes is never reported (the dns-reconcile midnight `Compose Pull` "lease does
+not exist" errors, 14 in 2026-12). Known extra pages: a next RunSync that fails
+before its deploy stage (git fetch error, "Found file errors", the busy-sync
+guard) still counts as a later finished sync, and a deploy killed by a Komodo
+upgrade ("Komodo shutdown") is reported too.
 
 1. Komodo UI → Stacks → `<stack>` → Updates → the failed Deploy: the stage
    (`Pre Deploy`, `Compose Pull`, `Compose Up`) and its error.

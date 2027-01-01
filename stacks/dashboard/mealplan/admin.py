@@ -198,6 +198,10 @@ def parse_alerts(raw: list) -> list[dict]:
         lab = a.get("labels") or {}
         if (a.get("status") or {}).get("state", "active") != "active":
             continue
+        # The always-firing Watchdog (severity=heartbeat) is the dead-man's
+        # switch, not a problem (docs/runbooks/pushover-alerts.md#dead-mans-switch).
+        if (lab.get("severity") or "").lower() == "heartbeat":
+            continue
         out.append({"name": lab.get("alertname") or "?",
                     "severity": (lab.get("severity") or "none").lower(),
                     "instance": lab.get("instance") or lab.get("host") or lab.get("job") or "",
@@ -511,15 +515,15 @@ TILES = [
         ("Prowlarr", "https://prowlarr.kmkdp.com/", "dkr-01", "https://prowlarr.kmkdp.com/ping"),
         ("SABnzbd", "https://sabnzbd.kmkdp.com/", "dkr-01", "https://sabnzbd.kmkdp.com"),
         ("Bazarr", "https://bazarr.kmkdp.com/", "dkr-01", "https://bazarr.kmkdp.com"),
-        ("Tdarr", "https://tdarr.kmkdp.com/", "dkr-01", "https://tdarr.kmkdp.com"),
-        ("Trailarr", "https://trailarr.kmkdp.com/", "dkr-01", "https://trailarr.kmkdp.com"),
+        ("Tdarr", "https://tdarr.kmkdp.com/", "dkr-01", "http://10.1.20.20:8266/api/v2/status"),
+        ("Trailarr", "https://trailarr.kmkdp.com/", "dkr-01", "https://trailarr.kmkdp.com/status"),
         ("Jellystat", "https://jellystat.kmkdp.com/", "dmz-01", "https://jellystat.kmkdp.com"),
     ]),
     ("Books", [
-        ("LazyLibrarian", "https://lazylibrarian.kmkdp.com/", "dkr-01", "https://lazylibrarian.kmkdp.com"),
+        ("LazyLibrarian", "https://lazylibrarian.kmkdp.com/", "dkr-01", "https://lazylibrarian.kmkdp.com/api"),
         ("Audiobookshelf admin", "https://audiobookshelf.kmkdp.com/", "dmz-01",
          "https://audiobookshelf.kmkdp.com/healthcheck"),
-        ("Wizarr invites", "https://wizarr.kmkdp.com/admin", "dmz-01", "https://wizarr.kmkdp.com"),
+        ("Wizarr invites", "https://wizarr.kmkdp.com/admin", "dmz-01", "https://wizarr.kmkdp.com/favicon.ico"),
         # both hosts answer 404 at /, so the tiles link the working paths
         ("Reading catalogue", "https://opds.kmkdp.com/opds", "dmz-01", "https://opds.kmkdp.com/opds"),
         ("Reading sync", "https://kosync.kmkdp.com/healthcheck", "dmz-01",
@@ -533,10 +537,10 @@ TILES = [
     ]),
     ("Identity", [
         ("Authelia", "https://sso.kmkdp.com/", "dmz-01", "https://sso.kmkdp.com"),
-        ("LLDAP users", "https://users.kmkdp.com/", "dmz-01", "https://users.kmkdp.com"),
+        ("LLDAP users", "https://users.kmkdp.com/", "dmz-01", "https://users.kmkdp.com/health"),
     ]),
     ("Deploy", [
-        ("Komodo", "https://komodo.kmkdp.com/", "dkr-01", "https://komodo.kmkdp.com"),
+        ("Komodo", "https://komodo.kmkdp.com/", "dkr-01", "https://komodo.kmkdp.com/listener/"),
         ("GitHub repo", f"https://github.com/{GITHUB_REPO}", "github", None),
         ("Docs", "https://docs.kmkdp.com/", "dkr-01", "https://docs.kmkdp.com/healthz"),
     ]),
@@ -550,13 +554,13 @@ TILES = [
     ("Monitoring", [
         ("Grafana", "https://grafana.kmkdp.com/", "mon-01", "https://grafana.kmkdp.com/api/health"),
         ("Prometheus", "http://10.1.20.30:9090/", "mon-01", "http://10.1.20.30:9090/-/healthy"),
-        ("Alertmanager", "https://alertmanager.kmkdp.com/", "mon-01", "https://alertmanager.kmkdp.com"),
+        ("Alertmanager", "https://alertmanager.kmkdp.com/", "mon-01", "https://alertmanager.kmkdp.com/-/healthy"),
         ("Loki (Grafana Explore)", "https://grafana.kmkdp.com/explore", "log-01", "loki@10.1.20.21:3100"),
     ]),
     ("Household data", [
         ("Tandoor admin", "https://recipes.kmkdp.com/", "dmz-01", "https://recipes.kmkdp.com"),
         ("Vikunja admin", "https://tasks.kmkdp.com/", "dkr-01", "https://tasks.kmkdp.com"),
-        ("wger admin", "https://wger.kmkdp.com/", "dkr-01", "https://wger.kmkdp.com"),
+        ("wger admin", "https://wger.kmkdp.com/", "dkr-01", "https://wger.kmkdp.com/api/v2/version/"),
         ("Actual Budget", "https://budget.kmkdp.com/", "dkr-01", "https://budget.kmkdp.com"),
     ]),
 ]

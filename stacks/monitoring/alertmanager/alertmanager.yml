@@ -41,6 +41,15 @@ route:
   group_interval: 5m
   repeat_interval: 4h
   routes:
+    # HEARTBEAT: the always-firing Watchdog (prometheus/rules/alerting-pipeline.yml).
+    # It must reach Alertmanager (stacks/deadman on kdk-dkr-03 reads it back from
+    # /api/v2/alerts and pages Pushover directly when it goes missing) but must
+    # never notify, so it lands on a receiver with no integrations. Matched
+    # FIRST and without `continue`, so no route below can page it.
+    - matchers: ['severity="heartbeat"']
+      receiver: blackhole
+      group_by: ["alertname"]
+      repeat_interval: 24h
     # CRITICAL (any source, Loki or Prometheus): high-priority Pushover AND an
     # e-mail to the owner. The `critical-ops` receiver carries BOTH notifiers, so a
     # critical is never e-mail-only and never Pushover-only -- it is the single
@@ -92,6 +101,9 @@ route:
       repeat_interval: 12h
 
 receivers:
+  # No integrations: the Watchdog heartbeat route ends here (see routes above).
+  - name: blackhole
+
   - name: pushover
     pushover_configs:
       - user_key_file: /etc/alertmanager/pushover-user-key
@@ -193,7 +205,23 @@ receivers:
 # unrelated bad-rule fault that must still surface during an AM outage.
 inhibit_rules:
   - source_matchers: ['alertname="AlertmanagerDown"']
-    target_matchers: ['alertname=~"LokiRulerCannotNotify|LokiRulerNoAlertmanager"']
+    target_matchers: ['alertname=~"LokiRulerCannotNotify|LokiRulerNoAlertmanager|LokiRulerNotificationsDropped"']
+  # The ruler's own path to Alertmanager is broken (LokiRulerCannotNotify /
+  # LokiRulerNoAlertmanager, both critical): the drops are its guaranteed
+  # consequence, so a broken log-01 -> :9093 path pages once. No `equal`:
+  # there is one Loki ruler.
+  - source_matchers: ['alertname=~"LokiRulerCannotNotify|LokiRulerNoAlertmanager"']
+    target_matchers: ['alertname="LokiRulerNotificationsDropped"']
+  # kdk-log-01 itself is down (12-28: an ~11 min reboot): Loki is down with it,
+  # so the host page is the one incident. node-external carries no host label,
+  # hence the instance matcher. LokiDown waits 7m against InstanceDown's 5m so
+  # the source is already firing; if Loki stays down after the host is back,
+  # the inhibit lifts and LokiDown pages. Nothing inhibits LokiDown otherwise:
+  # AlertmanagerDown does not (a dead Loki is a separate fault), and LokiDown
+  # inhibits nothing (the LokiRuler* rules read loki_* series that vanish
+  # with it, so they cannot fire at the same time).
+  - source_matchers: ['alertname="InstanceDown"', 'instance="10.1.20.21:9100"']
+    target_matchers: ['alertname="LokiDown"']
   # A correlated monitoring blackout (MonitoringBlackout, service.yml) explains
   # every individual reachability alert firing at once -- the 2026-10-27 shape
   # (~18 targets down across 4 hosts/subnets = 15+ pages). While it fires,
@@ -213,8 +241,9 @@ inhibit_rules:
   # container resolves Pushover only via 10.1.1.53/.54, so that page goes out
   # while .54 (or any resolver) answers; a full AdGuard outage is undeliverable
   # until a non-AdGuard fallback resolver is added (follow-up).
+  # LokiDown (an up==0 target the blackout counts) added 2026-12-29.
   - source_matchers: ['alertname="MonitoringBlackout"']
-    target_matchers: ['alertname=~"InstanceDown|EndpointDown|SmartHomeEndpointDown|CadvisorDown|NetExporterDown|SmartHomeProbeExporterDown|IdracExporterDown|KomodoServerUnreachable|KomodoServerDockerUnavailable|DnsResolverDown|PingTargetDown|DeeEncoderDown"']
+    target_matchers: ['alertname=~"InstanceDown|EndpointDown|SmartHomeEndpointDown|CadvisorDown|NetExporterDown|SmartHomeProbeExporterDown|IdracExporterDown|KomodoServerUnreachable|KomodoServerDockerUnavailable|DnsResolverDown|PingTargetDown|DeeEncoderDown|LokiDown"']
   # Household DNS down (the VIP, or all three replicas) explains each replica's
   # own DnsResolverDown: one page, not four.
   - source_matchers: ['alertname="DnsServiceDown"']

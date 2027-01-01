@@ -44,9 +44,9 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 | `EdgeAuthFailureBurst` | `sum by (ClientHost, RequestHost)` of the 401/403 lines; one IP = add it to a WAF block or rate-limit rule; many IPs on one host = credential stuffing, check that app's own lockout |
 | `EdgeJellyfinAdminPathHit` (critical) | An admin path reached the origin through the tunnel at all (any status — Jellyfin answering 401/405 still means the edge block was missing). The WAF rule that blocks Jellyfin admin paths failed. Check the path in the line, the WAF rule expression, and Jellyfin's activity log for what the request did. Remove `jellyfin.kmkdp.com` from the tunnel until fixed. (The lab's own `kdk-edge-probe` is excluded here — it has its own rule below) |
 | `EdgeJellyfinAdminPathProbe` (warning) | The lab's edge probe reached a Jellyfin admin path over the tunnel (any status): the Cloudflare block rule is missing that path. Same fix as above — correct the WAF rule expression. Warning, not critical, because it is the lab canarying itself, but it must stay visible even when nobody is reading the probe's PASS/FAIL table |
-| `EdgeAbsAdminPathHit` (critical), `EdgeAbsAdminPathProbe` (warning) | An Audiobookshelf admin API path (`/api/users`, `/api/backups`, `/api/settings`, `/api/share` …, bare or under `/audiobookshelf`) reached Traefik through the tunnel: the ABS branch of the "Block admin APIs" rule is missing that path. Fix the expression ([[audiobookshelf]] → Publishing has the current form); for the critical, check the audiobookshelf container log for what the request did and remove `audiobookshelf.kmkdp.com` from the tunnel until fixed. The Probe variant is the lab's own `kdk-edge-probe` row |
+| `EdgeAbsAdminPathHit` (critical), `EdgeAbsAdminPathProbe` (warning) | An Audiobookshelf admin API path (`/api/users`, `/api/backups`, `/api/settings`, `/api/share` …, bare or under `/audiobookshelf`; since v3 also the web client's `/internal-api/backups/…` and `/internal-api/items/upload`) reached Traefik through the tunnel: the ABS branch of the "Block admin APIs" rule is missing that path. Fix the expression ([[audiobookshelf]] → Publishing has the current form); for the critical, check the audiobookshelf container log for what the request did and remove `audiobookshelf.kmkdp.com` from the tunnel until fixed. The Probe variant is the lab's own `kdk-edge-probe` row |
 | `EdgeSpoofedCfHeaders` | A LAN client sent `Cf-*` headers and `strip-cf` was not applied on `websecure` (dmz-proxy compose: `--entrypoints.websecure.http.middlewares=strip-cf@file`). Fix the flag; find the client by `ClientHost` |
-| `CloudflaredOutdated` (info) | Merge the Renovate PR for `cloudflare/cloudflared` in `stacks/dmz-proxy` |
+| `CloudflaredOutdated` (info) | The running cloudflared (`version`) has reported itself outdated for 14+ days; the newest release is named in the cloudflared line (`{container="cloudflared"} \|= "is outdated"`). Merge the open Renovate PR for `cloudflare/cloudflared` (a month bump such as 2026.11 → 2026.12 is its own PR, only a same-month patch rides the dmz patch group; `stacks/dmz-proxy` is a quiet-evening deploy). No PR = Renovate Dependency Dashboard: is it rate-limited, awaiting approval or erroring? Do not bump the tag by hand. A version less than 14 days behind is deliberately quiet: Renovate's PR is the notice. Security fixes come from advisory-watch, which watches cloudflared's GitHub advisories (`AdvisoryPinnedImageVulnerable`, or `AdvisoryNeedsReview` when the range cannot be compared) |
 | `CloudflaredEdgeFlapping` | WAN: UniFi internet health; Cloudflare status page; `docker logs cloudflared` on dmz-01 |
 
 ## Identity
@@ -86,8 +86,8 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 |---|---|
 | `WizarrInviteGuessBurst` | One client walking `/j/<code>`: block the IP at the WAF; check that no unknown invitation got used (Wizarr → Invitations) |
 | `WizarrAdminRouterNon302` (critical) | A tunnel request for wizarr.kmkdp.com was answered (non-404) by a router other than `wizarr-public` (the `RouterName` label says which): `wizarr-admin` gained `tunnel` or a new router claims the host. Check `stacks/wizarr/compose.yaml` labels; remove the public hostname until fixed |
-| `WizarrLdapExistingUserTouched` (critical) | An invite changed an existing lldap account (posture finding F1). In lldap, check that account's groups and reset its password; find the invite code in Wizarr and delete it |
-| `WizarrLdapUserCreated` (info) | Expected right after you sent an invite |
+| `WizarrLdapExistingUserTouched` (critical) | An invite or the admin "create in LDAP" action reached an existing lldap account (posture finding F1). Read the line: `{container="wizarr"} \|= "LDAP user"`. **`Not creating LDAP user <name>: entry <dn> already exists`** (WARNING) = Wizarr refused and changed nothing, but its username pre-check was raced or bypassed. Benign when `Cannot look up LDAP user` is logged just before it (the pre-check failed open during an LDAP error, a plain name clash) or when the same invite was submitted twice within seconds (two `POST /invitation/process` from one client, the first created the account); otherwise find the invite code used at that time (Wizarr → Invitations) and delete it, and check that the account named in the line is unchanged in lldap. **`already exists, updating attributes` / `Updated LDAP user password`** = a build without the v2026.12.0 fix modified the account: check its groups in lldap, reset its password, delete the invite code and roll back the Wizarr image |
+| `WizarrLdapUserCreated` (info) | lldap logged an LDAP add of a user entry (`ou=people`); Wizarr is the only LDAP writer, so expected right after an invite is accepted (`WizarrInviteAccepted` fires with it). Read from lldap's own log because Wizarr logs its "Created LDAP user" line at INFO, below its `LOG_LEVEL=WARNING`; needs `LLDAP_VERBOSE=true` (stacks/identity). Unexpected = Wizarr → Invitations and lldap users |
 | `WizarrAdminLogin` (info) | Wizarr answered `/`, `/login` or `/admin` on the admin router (`OriginStatus` not 0, so Authelia let the client through). Expected when you open Wizarr. Unexpected = check who reached the admin UI |
 | `WizarrInviteAccepted` (info) | An invite was accepted; expected right after you sent one. Unexpected = check Wizarr → Invitations for a code you did not issue |
 | `EdgeWizarrAdminPathHit` | An admin path was requested over the tunnel: confirm it was you; the admin router should force the SSO redirect, so a tunnel client reaching it is worth a look. (The lab's own `kdk-edge-probe` is excluded here; it has its own rule below) |
@@ -102,7 +102,8 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 |---|---|
 | `SeerrFailedLoginBurst`, `SeerrLoginFailuresPerClient`, `LibreseerrLoginFailures` | Which client? One public IP = WAF block |
 | `SeerrAdminWriteFromInternet` | A settings/user write succeeded through the tunnel: who (Seerr → Users → activity)? Only admins should manage settings |
-| `SeerrUserCreated`, `LibreseerrUserProvisioned` (info) | Expected after a Wizarr invite (wizarr-sync imports into Seerr) |
+| `SeerrUserCreated` (info) | Expected after a Wizarr invite (wizarr-sync imports into Seerr) |
+| `LibreseerrUserProvisioned` (info) | Silent while Libreseerr's OIDC `auto_create_users` is off (as on 2026-12-29); it then logs "OIDC login rejected for ..." instead. Firing means someone turned auto-create on (that POST to `/api/oidc` also shows as `LibreseerrAdminWrite`) and a new Authelia user signed in: check Libreseerr users, and the OIDC setting if you did not change it |
 | `LibreseerrAdminWrite` (info) | Expected while you administer it |
 | `RequestAppsNonUSTraffic` | Same as `EdgeNonUSTraffic` for these two hosts |
 | `SeerrErrorRate` | `docker logs seerr \| grep "\[error\]"`: usually Jellyfin/Radarr connectivity, not security |
@@ -116,8 +117,8 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 |---|---|
 | `AbsLoginFailures`, `ImmichLoginFailures`, `TandoorLoginFailures` | Which client? ABS and Tandoor have no lockout (Tandoor's 429s are allauth's per-IP limiter, counted too); block at the WAF |
 | `AbsNewUserOrApiKey` | ABS → Settings → Users / API keys: expected? A new API key gets an expiry |
-| `AbsLoginFromInternet` (info, phone) | Expected for remote family use. Unknown IP: the audiobookshelf log line `[LocalAuth] User "…" logged in from ip …` names the user; regenerate that user's token and change the password |
-| `AbsMassDownload` | Which user/device? ABS → Settings → Sessions; if not a household device, regenerate the token / delete the API key |
+| `AbsLoginFromInternet` (info, phone) | Expected for remote family use. Unknown IP: the audiobookshelf log line `[LocalAuth] User "…" logged in from ip …` names the user (a v3 web login shows `::1`; match it by time to the Traefik line); change that user's password in ABS → Settings → Users (a password change ends all of the user's sessions) |
+| `AbsMassDownload` | Which user/device? ABS → Settings → Sessions; if not a household device, change the user's password (ends their sessions) or delete the API key |
 | `ImmichAdminApiFromInternet`, `TandoorAdminFromInternet` (critical) | Admin API reached through the tunnel: the WAF path block failed. Remove the public hostname until fixed |
 | `ImmichMassDownload` | Which user session? Immich → Administration → Users → sessions: revoke unknown sessions |
 | `TandoorSpaceOrUserCreated` (info, phone) | Who invited whom? Tandoor (kdkadmin, LAN) → space settings → members / invite links. Unexpected → delete the invite or member |
@@ -146,8 +147,33 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 |---|---|
 | `HostSshLoginFromUnexpectedSource` (critical) | `journalctl -u ssh --since -1h` on that host. Admin sources: 10.1.30.0/24, 10.1.20.20, 100.64.0.0/10, 192.168.2.0/24. 192.168.2.3 (posture L-05) is not in the set until identified. Unknown = rotate `op://kdk-ops/kdkadmin-ssh-key` and check `~/.ssh/authorized_keys` on every host |
 | `HostSudoFailure`, `HostSudoByUnexpectedUser` | Who ran it (`journalctl _COMM=sudo`)? Only `kdkadmin` has keys; any other account = lock it |
-| `HostUnknownImageOnDmz` | An image no DMZ stack uses was pulled or run on kdk-dkr-dmz-01: `docker ps -a`, `docker images`; a legit new stack = add its repository to the allowlist in `hosts.yml` in the same PR (a local build = its `kdk/<name>` repository; image `create` events with a bare `sha256:` id are ignored, the container create carries the tag) |
+| `HostUnknownImageOnDmz` | An image no DMZ stack uses was pulled or run on kdk-dkr-dmz-01: `docker ps -a`, `docker images`; a legit new stack = add its repository to the allowlist in `hosts.yml` in the same PR (a local build = its `kdk/<name>` repository; image `create` events with a bare `sha256:` id are ignored, the container create carries the tag). Coverage check below |
 | `KernelOopsOrLockup` | The kernel (`job="syslog", app="kernel"`) logged an oops (NULL dereference, `kernel BUG at`, general protection fault, panic), a soft/hard lockup, an RCU stall or a hung task. Not a security signal, it lives here because `hosts.yml` does. `journalctl -k -b -1` (or `-b 0` if it did not reboot) for the stack; a reboot usually follows (`HostRebooted`, [pushover-alerts.md](pushover-alerts.md#service-and-host-alerts)). Start from the first oops/BUG line and its `RIP:`. kdk-dkr-01 2026-10-31 and 2026-11-08: kswapd0 NULL dereference in `list_lru_add` on 6.12.113, then lockups, then a TCO watchdog reset |
+
+**Keeping the `HostUnknownImageOnDmz` allowlist current.** The allowlist must
+name the repository of every image any kdk-dkr-dmz-01 stack runs. Until
+2026-12-29 nexroll, silo, satisfactory and the Jellyfin stream gate
+(`nginxinc/nginx-unprivileged`) were missing, so the rule fired on every deploy
+of them and was ignored. Run this from the repo root in the PR that adds or
+re-images a DMZ stack; every line must say `ok`:
+
+```bash
+python3 - <<'PY'
+import glob, re, tomllib
+st = tomllib.load(open("komodo/resources.toml", "rb"))["stack"]
+dirs = {s["config"]["run_directory"] for s in st if s["config"].get("server") == "kdk-dkr-dmz-01"}
+allow = re.search(r'image!~"(.+?)" \[15m\]', open("stacks/loki/rules/hosts.yml").read()).group(1).replace("\\\\", "\\")
+for d in sorted(dirs):
+    for f in glob.glob(d + "/*compose*.y*ml"):
+        for ref in re.findall(r'^\s*image:\s*"?([^\s"#]+)', open(f).read(), re.M):
+            print("ok     " if re.fullmatch(allow, ref) else "MISSING", ref.split("@")[0], f)
+PY
+```
+
+It reads only the repo. One-shot images a job pulls at run time without a
+compose `image:` line (for example `curlimages/curl` for the net probe) are not
+listed; compare with `sudo docker images --format '{{.Repository}}' | sort -u`
+on the host when in doubt.
 
 ## Advisories
 
@@ -157,17 +183,31 @@ alerts are e-mailed as a digest (the `email-info` receiver), not paged.
 |---|---|
 | `AdvisoryPinnedImageVulnerable` | Open the `url`. Bump the image (merge the Renovate PR or change the pin to `fixed_in` or later); if not exposed (feature unused), note the decision in the weekly log |
 | `AdvisoryNeedsReview` (info) | The tag is not comparable (`latest`, floating, wrapper, NVD/RSS item): read the advisory and decide by hand; pinning an exact tag makes the next run decide itself |
-| `TrivyFixableCritical` | Grafana → Security Advisories → Trivy table: which package (`top_pkg`, `top_fixed`)? A newer image tag usually carries the fix; for local `kdk/*` images rebuild on a current base |
-| `AdvisoryWatchSilent`, `TrivyScanSilent` | The weekly job did not report: Komodo → Procedures → run history; `docker logs advisory-watch` / `trivy-scan-report`. Fires once after the first deploy until the first run |
+| `TrivyFixableCritical` | A **new** fixable CRITICAL on the weekly run, two legs (the standing backlog only shows in Grafana → Security Advisories → Trivy table). (1) A (host, image repository, `top_cve`) not in the previous 15 days of scans: the summary names `top_cve`, `top_pkg` and `top_fixed`. (2) `fixable_critical` for a (host, repository) rose above its 15-day high while `top_cve` stayed put (report.py ranks the oldest CVE id first, so a new critical often hides behind it): the summary says "fixable_critical rose to N"; read that image's `job="trivy"` line and the Grafana table for which CVEs. One (host, repository) never pages through both legs. Then: is there a newer tag with the fix (Renovate PR / Dependency Dashboard)? For local `kdk/*` images bump the apk/apt refresh and rebuild. A tag or digest bump that keeps the same CVEs and count does not fire again; a count that falls and later climbs back to an earlier 15-day high does not fire |
+| `AdvisoryWatchSilent`, `TrivyScanSilent` | The weekly job did not report: Komodo → Procedures → run history; `docker logs advisory-watch` / `trivy-scan-report`. `TrivyScanSilent` is per host (`host` label; one `or` leg per `trivy-scan-<host>` stack, 7 hosts): a new compose host needs its leg added in `advisories.yml`. Fires once after the first deploy until the first run |
 
 ## Shipping
 
-`shipping.yml`: one `LokiShippingStalled` rule per host (`scope: shipping`; the
-extra `host` label names the silent host).
+`shipping.yml` (`scope: shipping`): one `LokiShippingStalled` rule per log
+source, so one source cannot hide another (before 2026-12-29 a host's syslog
+kept the rule quiet while its Docker logs were gone). The extra `host` label
+names the silent host. Compose hosts are keyed on `{host, job="docker"}`
+(Alloy through `obs-socket-proxy`); kdk-gw-01, kdk-dns-01 and kdk-hyp-01, which
+run no Alloy, on `{host, job="syslog"}`. `DockerEventWatchBlind` watches the
+crash pager's heartbeat.
+
+kdk-dns-02, kdk-dns-03, kdk-nas-01 and kdk-pbs-01 ship no logs at all, so they
+have no rule (it would fire forever). kdk-nas-01 (`10.1.3.5`) is already in
+kdk-log-01's `log_clients_v4` set ("NAS syslog (when configured)" in
+[network](../network.md)) but has sent nothing in 30 days; dns-02
+(`10.1.1.121`), dns-03 (`10.1.1.122`) and pbs-01 (`10.1.1.102`) are not in that
+set. Add a `{host, job="syslog"}` rule here once one of them ships.
 
 | Alert | First checks |
 |---|---|
-| `LokiShippingStalled` | No line at all from that host for 30 min. On the host: `docker ps --filter name=alloy`, `docker logs alloy --tail 20`; `LOKI_HOST` must be `10.1.20.21`. Path: the host's IP must be in kdk-log-01's `log_clients_v4` set (`sudo nft list set inet kdk-input log_clients_v4`) and, for the DMZ, the UniFi rule `192.168.191.20 → 10.1.20.21:3100`. All hosts at once = kdk-log-01 or Loki down: `curl -s http://10.1.20.21:3100/ready` from mon-01 |
+| `LokiShippingStalled` (compose host) | No Docker container log line from that host for 30 min (syslog does not count), so crash paging there is probably blind too. On the host, the proxy first: `sudo docker inspect obs-socket-proxy --format '{{.State.Health.Status}}'` (`unhealthy` = the `obs-socket-proxy` row in [observability troubleshooting](../services/observability.md#troubleshooting); `sudo docker restart obs-socket-proxy` recovers it). Then `docker ps --filter name=alloy`, `docker logs alloy --tail 20`; `LOKI_HOST` must be `10.1.20.21`. Path: the host's IP must be in kdk-log-01's `log_clients_v4` set (`sudo nft list set inet kdk-input log_clients_v4`) and, for the DMZ, the UniFi rule `192.168.191.20 → 10.1.20.21:3100`. All hosts at once = kdk-log-01 or Loki down: `curl -s http://10.1.20.21:3100/ready` from mon-01 |
+| `LokiShippingStalled` (kdk-gw-01, kdk-dns-01, kdk-hyp-01) | No syslog line from that device for 30 min. All three at once = the syslog receiver (the `loki` stack Alloy on kdk-log-01, `:514`). One device: its forwarder (kdk-hyp-01: `systemctl status rsyslog`, `/etc/rsyslog.d/60-syslog-kmkdp.conf`; kdk-gw-01: the UniFi remote-syslog setting) and its sender IP in `log_clients_v4` (gw-01 sends from `10.1.20.1`) |
+| `DockerEventWatchBlind` | The host ships Docker logs but docker-event-watch logged no `event-watch heartbeat: events stream up` line for 15 min, so container crashes there page nobody. On the host: `sudo docker ps --filter name=docker-event-watch` (running?), then `sudo docker logs --since 1h docker-event-watch 2>&1 \| grep -E 'EVENTS STREAM FAILED\|heartbeat\|restored'` (the failure line carries the Docker CLI error) and `sudo docker exec docker-event-watch docker version --format '{{.Server.Version}}'`. Running but no heartbeat or failure lines at all = the script is stuck: `RestartStack observability-agent-<host>` in Komodo. All 7 hosts right after a merge = the new script did not deploy (compare the `kdk.config-sha` label on each host's `docker-event-watch`) |
 
 ## Cloudflare watch
 
@@ -185,3 +225,4 @@ the host Alloy ships a `{job="docker"}` copy of the same lines). Each alert name
 | `CloudflareZoneSettingDrift` | A zone setting left the expected policy. Open the latest `check="zone_settings"` line, read `drift` (e.g. `min_tls_version='1.1' want '1.2'`); fix in the Cloudflare dashboard or update `EXPECTED_SETTINGS` in `watch.py` if the change was intended |
 | `CloudflareRuleDrift` | The weekly `rule_drift` sha changed: a custom-firewall / rate-limit rule or a DNS record was edited. Review the change in the Cloudflare dashboard (Security → WAF, DNS). Intended? Nothing to do: the run already made it the new baseline. The alert is a one-time notice (2h window) and resolves ~2h after the Monday run; the `diff` stays in Loki (`{job="cloudflare-watch", container="cloudflare-watch-weekly"} \| json \| check="rule_drift"`) / Grafana |
 | `CloudflareWatchMissing` | No hourly output for 3h: Komodo → Procedures → `cloudflare-watch` run history; `docker logs cloudflare-watch`; confirm `/etc/kdk/cloudflare-watch.env` exists (token). Fires once after the first deploy until the first run |
+| `CloudflareWatchWeeklyMissing` | No Monday `rule_drift` line for 8 days, so `CloudflareRuleDrift` cannot fire either: Komodo → Procedures → `cloudflare-watch-weekly` run history; `docker logs cloudflare-watch-weekly` on kdk-log-01; same env file |

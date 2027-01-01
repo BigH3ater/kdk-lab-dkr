@@ -12,7 +12,7 @@ vmid: none
 console: physical (Raspberry Pi 5); keyboard + HDMI
 standards: drifted
 secrets: []
-updated: 2026-11-30
+updated: 2026-12-29
 tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
@@ -26,15 +26,15 @@ A Raspberry Pi 5 running Scrypted (cameras + its own HomeKit bridge). Renamed fr
 
 | Field | Value |
 |---|---|
-| Purpose | Scrypted (cameras, HomeKit bridge) |
+| Purpose | Scrypted (cameras, HomeKit bridge); `deadman`, the dead-man's switch for [[kdk-mon-01]] (since 2026-12-29) |
 | Status | 🟢 Live — periphery active; scrypted up |
 | Host | Raspberry Pi 5 (bare metal) |
 | Address | `10.1.30.22` (VLAN 30) |
 | OS | Debian 13, kernel `6.18.34+rpt-rpi-2712 aarch64` |
 | Hardware | 4 cores / 7.9 GiB / 470 GB |
 | Endpoints | `scrypted.kmkdp.com` (resolves to the Pi Traefik on [[kdk-dkr-02]], see [[network]]) |
-| Managed by | GitOps Komodo stack `scrypted-homebridge` (`stacks/scrypted-homebridge/`; name kept — a rename destroys and recreates the stack) |
-| Blast radius | HomeKit + camera integration offline; lab infra unaffected |
+| Managed by | GitOps Komodo stacks `scrypted-homebridge` (`stacks/scrypted-homebridge/`; name kept — a rename destroys and recreates the stack), `nut`, `deadman` (`stacks/deadman/`) |
+| Blast radius | HomeKit + camera integration offline; nothing outside mon-01 watches the alerting pipeline (`DeadmanCheckerSilent` pages through mon-01) |
 
 ## Access
 
@@ -49,7 +49,7 @@ Admin: `kdkadmin`, key-only, `NOPASSWD:ALL`.
 
 ```bash
 ssh kdkadmin@10.1.30.22 'systemctl is-active periphery'                       # active
-ssh kdkadmin@10.1.30.22 'sudo docker ps --format "{{.Names}} {{.Status}}"'    # scrypted Up
+ssh kdkadmin@10.1.30.22 'sudo docker ps --format "{{.Names}} {{.Status}}"'    # scrypted Up, deadman Up (healthy)
 ```
 
 ## Troubleshooting

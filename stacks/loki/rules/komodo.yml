@@ -209,7 +209,10 @@ groups:
       # (komodo/resources.toml) sends one Custom alert per failed stack every
       # 15 min with a 45 min lookback, so a failure is sent up to 3 times: the
       # count is per stack, so that is one page. Deploys run by a Procedure
-      # stage or by RunSync fail their parent and page as KomodoRunFailed.
+      # stage fail it and page as KomodoRunFailed; so do RunSync's while
+      # gitops-sync keeps failing. A failed RunSync deploy that the next sync
+      # did not retry (one from a toml config diff, old containers still up,
+      # or one cut off mid-deploy) is reported here.
       - alert: KomodoDeployFailed
         expr: |
           sum by (stack) (count_over_time({job="komodo-alerts"}
@@ -226,9 +229,10 @@ groups:
           description: >-
             The newest deploy of {{ $labels.stack }} failed and no Procedure or
             sync run reported it: one queued by deploy-changed or another
-            Action, a hand deploy, a git webhook or Auto Redeploy (all are
-            reported, as none of them raise a Komodo alert of their own). The
-            stack may not be running the repo's HEAD. Open the stack's latest
+            Action, a hand deploy, a git webhook, Auto Redeploy (none of them
+            raise a Komodo alert of their own), or a RunSync deploy that the
+            next sync run did not retry. The stack may not be running the
+            repo's HEAD. Open the stack's latest
             Update in Komodo for the stage that failed (often pre_deploy or an
             image pull). Reports stop once a later deploy succeeds, and the
             alert clears about 90m after the last report.

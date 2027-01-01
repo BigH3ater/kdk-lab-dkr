@@ -193,8 +193,10 @@ expect "$ABS" "abs    GET /status" GET /status 200
 expect "$ABS" "abs    POST /api/authorize (no token)" POST /api/authorize 401
 # Admin API blocked at the edge: the ABS branch of rule "Block admin APIs".
 # A row that reaches the origin also fires EdgeAbsAdminPathProbe (edge.yml).
+# The last two are the v3 web client's backup/item upload proxies.
 for p in /api/users /api/backups /api/settings /api/tools /api/emails \
-         /api/notifications /api/share /api/upload /api/custom-metadata-providers; do
+         /api/notifications /api/share /api/upload /api/custom-metadata-providers \
+         /audiobookshelf/internal-api/backups/upload /audiobookshelf/internal-api/items/upload; do
   expect "$ABS" "abs    admin GET $p" GET "$p" 403
 done
 
@@ -265,7 +267,7 @@ if [ "$RATELIMIT" = 1 ]; then
   sleep 11
   burst "$SSO" /api/firstfactor "ratelimit burst+tail POST $SSO/api/firstfactor"
   sleep 11
-  # ABS's own limiter (40 / 10 min per IP) stays under its threshold on one run
+  # ABS's own limiter (40 / 10 min, one shared bucket) stays under its threshold on one run
   # (36 requests), so a 429 in the tail is the edge rule's. A second full run
   # within 10 minutes can pass on ABS's own 429: wait 10 min between runs.
   burst "$ABS" /login "ratelimit burst+tail POST $ABS/login"
