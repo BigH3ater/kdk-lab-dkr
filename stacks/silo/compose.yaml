@@ -12,7 +12,7 @@
 # their state under /config/<service>. Ports, data paths and the init behaviour
 # below were read from upstream docker-compose.yml, Dockerfile, omnibus/Dockerfile
 # and omnibus/rootfs/etc/s6-overlay/scripts/ (build-3485, commit 0462d07; re-checked
-# for 0.24.0, commit 582e671: same ports, PG 18, init and env names).
+# for 0.24.3, commit 1324d2a: same ports, PG 18, init and env names).
 #
 # Storage:
 #   /opt/kdk-lab/silo/config -> /config  LOCAL disk: postgres/ (live cluster, never on
@@ -72,7 +72,7 @@ services:
     # Release tags X.Y.Z (since 0.24.0; build-N is now the dev channel). Renovate
     # tracks only X.Y.Z, and every release waits for a Dependency Dashboard tick:
     # migrations are one-way (docs/services/silo.md, "Upgrades").
-    image: ghcr.io/silo-server/silo-server:0.24.0@sha256:e71b812e97f5cea227841afe4398e812b8e3a330486ce44e4ce0efcd67fc82d8
+    image: ghcr.io/silo-server/silo-server:0.24.3@sha256:965b4e0486d0abc92c54b269ea08b80ab8e76482b7c05e3fb0ff0b4478774fc5
     container_name: silo
     # s6 root init (init-adduser, init-config, init-postgres) maps the silo account
     # onto PUID/PGID, lays out /config, chowns each service dir to its account and

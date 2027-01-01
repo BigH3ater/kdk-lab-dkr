@@ -6,7 +6,7 @@ tier: dmz
 status: new
 storage: yes
 secrets: [silo-secret-key, proton-bridge-smtp]
-updated: 2026-12-29
+updated: 2027-01-01
 tags: [homelab/service, tier/dmz, status/new, media]
 ---
 
@@ -27,7 +27,7 @@ OIDC sign-in is a separate follow-up change.
 | URLs (LAN + tailnet) | `https://silo.kmkdp.com` (web + Silo apps), `https://silo-jf.kmkdp.com` (Jellyfin apps) |
 | Host | [[kdk-dkr-dmz-01]], DMZ Traefik `websecure` entrypoint only (no `tunnel`) |
 | Stack | `stacks/silo` |
-| Image | `ghcr.io/silo-server/silo-server:0.24.0` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay; release tags since 0.24.0, see [Upgrades](#upgrades)) |
+| Image | `ghcr.io/silo-server/silo-server:0.24.3` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay; release tags since 0.24.0, see [Upgrades](#upgrades)) |
 | Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published; on by default since 0.24.0 unless a row is saved, kept off by a saved row, see [Upgrades](#upgrades)) |
 | Auth | Silo's own accounts; public sign-up and invite codes off (users by admin create or personal invitation). No Authelia ForwardAuth (it would break the native and Jellyfin apps) |
 | GPU | `/dev/dri` (Arc A380, shared with Jellyfin and Immich); the image adds the `silo` user to the render group (gid 991) itself |
@@ -329,7 +329,13 @@ ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgres
 
 The running Silo reads the rows on its next settings reread (about a minute) or at
 the restart of the cold copy below. Run the SELECT again after the deploy; the
-admin shows both switches off.
+admin shows both switches off, and the log has one line
+`feature=direct ... state=off reason=disabled` and no `nat_mapping` or
+`port_mapping` probe line (rehearsed on 3485 -> 0.24.3):
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -E "feature=(direct|engine|nat_mapping|port_mapping) "'
+```
 
 **Optional GPU pre-check** (owner, before merging): pull the new image on dmz-01
 (about 4.3 GB on the root disk; it also shortens the deploy) and run the new FFmpeg
