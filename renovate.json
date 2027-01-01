@@ -239,14 +239,31 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Silo (stacks/silo, trial): tags are build-N (immutable, several a day; latest/nightly float). Docker versioning cannot parse build-N, so N is the major: every new build is one PR behind a Dependency Dashboard tick (the majors rule), because a build can run one-way database migrations on the bundled PostgreSQL (Silo takes a before-upgrade backup first). Read the commits between builds before ticking.",
+      "description": "Silo (stacks/silo, trial) versioning: track only the X.Y.Z release tags (first release 0.24.0, 2026-12-29). Upstream also pushes build-N and <sha> tags for every main commit (the dev channel, several a day) and floating 0.Y / latest / dev tags; the strict three-part regex ignores all of them. Until 1.0 upstream bumps the minor every Sunday and ships patch releases in between.",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
         "ghcr.io/silo-server/silo-server"
       ],
-      "versioning": "regex:^build-(?<major>\\d+)$"
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "Silo releases: any release (patch, minor, major) can run one-way database migrations on the bundled PostgreSQL (Silo dumps the DB before migrating, but cannot downgrade in place). So every version PR waits for a Dependency Dashboard tick and a read of the release notes, in its own silo group so the approval never holds back the dmz patch group. Digest refreshes of a pinned release tag stay in the dmz patch group.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/silo-server/silo-server"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "groupName": "silo",
+      "groupSlug": "silo",
+      "dependencyDashboardApproval": true
     },
     {
       "description": "kosync-helper Python deps (stacks/reading-sync/kosync-helper uv.lock): one grouped PR; the helper's pytest suite gates it in the reading-sync workflow.",

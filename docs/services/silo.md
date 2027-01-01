@@ -6,7 +6,7 @@ tier: dmz
 status: new
 storage: yes
 secrets: [silo-secret-key, proton-bridge-smtp]
-updated: 2026-12-13
+updated: 2027-01-01
 tags: [homelab/service, tier/dmz, status/new, media]
 ---
 
@@ -27,8 +27,8 @@ OIDC sign-in is a separate follow-up change.
 | URLs (LAN + tailnet) | `https://silo.kmkdp.com` (web + Silo apps), `https://silo-jf.kmkdp.com` (Jellyfin apps) |
 | Host | [[kdk-dkr-dmz-01]], DMZ Traefik `websecure` entrypoint only (no `tunnel`) |
 | Stack | `stacks/silo` |
-| Image | `ghcr.io/silo-server/silo-server:build-3485` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay) |
-| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published) |
+| Image | `ghcr.io/silo-server/silo-server:0.24.3` (omnibus: Silo + bundled PostgreSQL 18 + Redis, s6-overlay; release tags since 0.24.0, see [Upgrades](#upgrades)) |
+| Ports (container) | `8080` web/native apps, `8096` Jellyfin API. Not used: `13378` (Audiobookshelf API, turned off), `8094/udp` (direct connections, not published; on by default since 0.24.0 unless a row is saved, kept off by a saved row, see [Upgrades](#upgrades)) |
 | Auth | Silo's own accounts; public sign-up and invite codes off (users by admin create or personal invitation). No Authelia ForwardAuth (it would break the native and Jellyfin apps) |
 | GPU | `/dev/dri` (Arc A380, shared with Jellyfin and Immich); the image adds the `silo` user to the render group (gid 991) itself |
 | Limits | `mem_limit: 4g`, `cpus: 2`, `cpu_shares: 512` (half weight), `pids_limit: 1024`, 2 scanner + 2 matcher workers (reasoning in the compose file) |
@@ -292,6 +292,155 @@ docker-event-watch. The blackbox probes of `silo.kmkdp.com/api/v1/health` and
 if Silo never comes up. After any dmz-01 reboot, also check
 `sudo docker ps -a --filter name=silo` by hand (lists `silo` and `silo-smtp-relay`).
 
+## Upgrades
+
+Since 0.24.0 (2026-12-29) Silo has release tags: `X.Y.Z` (pinned here), `0.Y` and
+`latest` (newest release), `dev` and `build-N` / `<sha>` (every main commit, the
+pre-0.24 behaviour). Until 1.0 the minor goes up every Sunday, with patch releases
+in between. Renovate opens a PR only for `X.Y.Z`, and only after the box on the
+Dependency Dashboard is ticked. Read the release notes first
+(`gh release view vX.Y.Z -R Silo-Server/silo-server`).
+
+**Data.** A release can run one-way migrations on the bundled PostgreSQL. Before
+migrating, Silo writes a DB-only `<time>-before-upgrade` dump next to its nightly
+backups (`/mnt/appdata/silo/artwork/backups/<server-id>/`) and refuses to start if
+that dump fails; it skips the dump if nightly backups are turned off (they are on).
+Migrations run before the listener starts, so the container shows `health: starting`
+until they finish (`start_period` 20m).
+
+**Direct connections (from 0.24.0).** 0.24.0 changed the default of
+`direct_connections.enabled` from off to on (`port_mapping` was already on) for
+servers with **no saved row**. A saved value stands over the default. With the
+engine on, Silo sends STUN probes to public STUN servers (the DMZ DOCKER-USER policy
+only drops RFC 1918 destinations), which reveals the WAN address and NAT mapping. It
+also opens a UDP socket whose mapping it announces to enrolled devices, so an
+authenticated, enrolled device could hole-punch a direct path that bypasses Traefik,
+even though `8094/udp` is not published. Port mapping does nothing here (no UPnP or
+NAT-PMP on the path). Until the "Go public" decision both stay off: save the rows
+**before** the first start of a version with the new default (on the old version,
+before the merge):
+
+```bash
+ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgresql -d silo -v ON_ERROR_STOP=1 -c \"insert into server_settings (key, value) values ('direct_connections.enabled','false'), ('direct_connections.port_mapping','false') on conflict (key) do update set value = excluded.value\""
+ssh kdkadmin@192.168.191.20 "sudo docker exec -u silo silo psql -h /run/postgresql -d silo -Atc \"select key, value from server_settings where key in ('direct_connections.enabled','direct_connections.port_mapping')\""
+# direct_connections.enabled|false
+# direct_connections.port_mapping|false
+```
+
+The running Silo reads the rows on its next settings reread (about a minute) or at
+the restart of the cold copy below. Run the SELECT again after the deploy; the
+admin shows both switches off, and the log has one line
+`feature=direct ... state=off reason=disabled` and no `nat_mapping` or
+`port_mapping` probe line (rehearsed on 3485 -> 0.24.3):
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -E "feature=(direct|engine|nat_mapping|port_mapping) "'
+```
+
+**GPU pre-check** (owner, **required** before merging). 0.24.x replaced the whole
+Intel stack: intel-media-driver 25.2.3 to 26.3.5, libva 2.22.0 to 2.24.1, compute
+runtime (NEO) 26.18 to 26.44, libmfx-gen 25.1.4 to 26.3.3, and Silo FFmpeg silo6 to
+silo9. After the merge, the only remedy for a broken A380 path is the full DB
+rollback below. Pull the new image on dmz-01 (about 4.2 GB on the root disk; it also
+shortens the deploy) and run the new FFmpeg on the A380 in a throw-away container
+with `/dev/dri` and no `/config` (it never starts Silo or the bundled DB):
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker pull ghcr.io/silo-server/silo-server:<version>@<digest>'
+ssh kdkadmin@192.168.191.20 'sudo docker run --rm --network none --device /dev/dri --entrypoint sh ghcr.io/silo-server/silo-server:<version>@<digest> -c "
+  F=/opt/silo-ffmpeg/bin/ffmpeg; cd /tmp
+  C=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv
+  \$F -hide_banner -loglevel error -f lavfi -i testsrc2=s=3840x1604:r=24 -frames:v 24 -vf format=yuv420p10le,setparams=\$C -c:v libx265 -preset ultrafast -x265-params log-level=error hdr.mkv &&
+  \$F -hide_banner -loglevel error -init_hw_device vaapi=va:/dev/dri/renderD128 -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi -i hdr.mkv -vf scale_vaapi=w=1920:h=-2:format=nv12 -c:v h264_vaapi -f null - && echo VAAPI-OK
+  \$F -hide_banner -loglevel error -init_hw_device qsv=hw:/dev/dri/renderD128 -f lavfi -i testsrc2=s=1920x1080:r=24 -frames:v 48 -vf format=nv12,hwupload=extra_hw_frames=16 -c:v h264_qsv -f null - && echo QSV-OK
+  \$F -hide_banner -loglevel error -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi -i hdr.mkv -vf setparams=\$C,scale_vaapi=format=p010,hwmap=derive_device=opencl:mode=read,silo_tonemap_opencl=tonemap=bt2390:p=bt709:t=bt709:m=bt709:r=tv:apply_dovi=0:format=nv12:w=-2:h=1080,hwdownload,format=nv12 -f null - && echo OPENCL-TONEMAP-OK"'
+# expected: VAAPI-OK, QSV-OK, OPENCL-TONEMAP-OK; any ffmpeg error = the new Intel stack does not work on the A380: do not merge
+```
+
+**Komodo restarts a stopped Silo.** `silo` is `deploy = true`, and every
+gitops-sync run (`:00/:15/:30/:45`) deploys a `deploy = true` stack that is not
+Running. A container stopped by hand therefore comes back (with the image `main`
+pins) at the next quarter hour. Every step below that stops Silo must start just
+after a gitops-sync run has **finished** (Komodo, Procedures, `gitops-sync`: the
+run of this quarter is done; usually about :03 to :10 past) and be over before the
+next `:00/:15/:30/:45`. For a longer job, turn the `gitops-sync` schedule off in
+Komodo first and back on afterwards.
+
+**Cold copy** (owner, required before merging, after the Direct rows are saved;
+about a minute of downtime; inside one quarter-hour window as above). A Pushover
+page for the stop is possible if the relay is not back within docker-event-watch's
+grace window. silo may come back with new IPs, so the last command re-applies the
+DOCKER-USER rule for its mail (otherwise the 5-minute `kdk-docker-user.timer` closes
+that gap).
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo \
+  && sudo cp -a /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.pre-<version> \
+  && sudo docker start silo && sudo docker start silo-smtp-relay \
+  && sudo systemctl start kdk-docker-user.service'
+# The copy must hold a cleanly stopped cluster: this must print "shut down".
+ssh kdkadmin@192.168.191.20 'sudo docker run --rm --network none -v /opt/kdk-lab/silo/config.pre-<version>/postgres/data:/d:ro --entrypoint sh ghcr.io/silo-server/silo-server:build-3485@sha256:543633d138f4fb67f21aca176b507ab9cc62ac1548b2bd6abf402dc10968a6a9 -c "pg_controldata /d | grep \"cluster state\""'
+# Database cluster state:               shut down
+```
+
+Anything other than `shut down` (for example `in production`: a gitops-sync run
+started Silo during the copy) means the copy is torn: delete it and take it again
+in the next window.
+
+The copy (about 0.7 GB) sits under `/opt/kdk-lab`, so the nightly `backup-dmz` rsync
+carries it to the NAS too (only `silo/config/postgres` and `silo/config/redis` are
+excluded) until it is deleted. Delete it once the new version has run for a week:
+`ssh kdkadmin@192.168.191.20 'sudo rm -r /opt/kdk-lab/silo/config.pre-<version>'`.
+
+**Just before merging**, record the newest appdata snapshot (the artwork fallback
+of rollback step 5):
+
+```bash
+ssh kdkadmin@10.1.3.5 'sudo zfs list -H -t snapshot -o name -s creation tankz3/appdata | tail -1'
+# tankz3/appdata@auto-YYYY-MM-DD_HH-00
+```
+
+**After the deploy:** the [Verify](#verify) checks, the Direct SELECT above, and the
+new before-upgrade folder:
+
+```bash
+ssh kdkadmin@192.168.191.20 'sudo docker logs silo 2>&1 | grep -E "backed up the database before migrations|applying database migrations"'
+ssh kdkadmin@192.168.191.20 'sudo find /mnt/appdata/silo/artwork/backups -maxdepth 2 -name "*-before-upgrade"'
+```
+
+**Rollback of an upgrade.** Silo cannot downgrade its DB in place: do not just pin
+the old tag on the migrated data. The new version must never start on the restored
+`config` (it would migrate it again), and the old one must never start on the
+migrated `config`. Because gitops-sync restarts a stopped stack (above), the
+revert is merged **first** and the swap is done inside one quarter-hour window:
+
+1. Open the revert PR of the upgrade and wait until its CI is green.
+2. Just after a gitops-sync run has finished, merge the revert. (Safer: turn the
+   `gitops-sync` schedule off in Komodo before the merge, and back on after step 3.)
+3. Immediately, before the next `:00/:15/:30/:45`:
+   `ssh kdkadmin@192.168.191.20 'sudo docker stop silo-smtp-relay && sudo docker stop -t 120 silo && sudo mv /opt/kdk-lab/silo/config /opt/kdk-lab/silo/config.failed-<version> && sudo cp -a /opt/kdk-lab/silo/config.pre-<version> /opt/kdk-lab/silo/config'`.
+4. The next gitops-sync run (or Komodo, `silo`, **Deploy**) deploys the old tag on
+   the restored data; its `post_deploy` re-applies the DOCKER-USER rule.
+5. Artwork written by the new version stays on the NFS share. Only if the old
+   version complains about it, restore `silo/artwork` from the snapshot recorded
+   before the merge. It cannot be done from dmz-01: over NFS the
+   `/mnt/appdata/.zfs/snapshot/auto-*` directories are empty. Copy out of the
+   snapshot **on the NAS**, with Silo stopped (same quarter-hour rule, or the
+   schedule off). **Never `zfs rollback tankz3/appdata`**: it rolls back every DMZ
+   service on that dataset and destroys the newer snapshots. First copy the
+   `*-before-upgrade` dump aside (it is newer than the snapshot), then restore
+   without touching `backups/`:
+
+   ```bash
+   ssh kdkadmin@192.168.191.20 'sudo mkdir -p /opt/kdk-lab/silo/before-upgrade-keep && sudo cp -a /mnt/appdata/silo/artwork/backups/*/*-before-upgrade /opt/kdk-lab/silo/before-upgrade-keep/'
+   ssh kdkadmin@10.1.3.5 'sudo rsync -a --numeric-ids --delete --exclude /backups/ /mnt/tankz3/appdata/.zfs/snapshot/<snapshot>/silo/artwork/ /mnt/tankz3/appdata/silo/artwork/'
+   ```
+
+Without a cold copy, the only path is restoring the `<time>-before-upgrade` dump (or the
+last nightly) with `silo backup restore` on the old version (upstream
+`docs/architecture/backups.md`). That path has never been rehearsed here, so the cold
+copy is required.
+
 ## Rollback
 
 Jellyfin is untouched, so a rollback only removes Silo.
@@ -340,7 +489,7 @@ Only after a `homelab-security-review` of Silo, and after the OIDC step:
 | Mail relay sidecar, bridge cert pin + install | `silo-smtp-relay` in the compose file; `stacks/silo/smtp-ca.sha256`, `stacks/silo/smtp-ca-refresh.sh` |
 | DOCKER-USER rule (silo → bridge :25) | `hosts/kdk-dkr-dmz-01/kdk-docker-user.conf` |
 | Komodo stack + `pre_deploy` | `komodo/resources.toml` (`name = "silo"`) |
-| Image updates | Renovate: each `build-N` is a "major", one PR behind a Dependency Dashboard tick (builds can migrate the DB one way; Silo takes a before-upgrade backup first) |
+| Image updates | Renovate tracks only `X.Y.Z` release tags (not `build-N`, `<sha>`, `0.Y`, `latest`, `dev`); every release is one `silo`-group PR behind a Dependency Dashboard tick (releases can migrate the DB one way). Procedure: [Upgrades](#upgrades) |
 
 ## Secret Rotation
 

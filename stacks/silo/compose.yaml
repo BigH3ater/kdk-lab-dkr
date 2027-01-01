@@ -11,7 +11,8 @@
 # + Redis, each as its own account (silo = PUID, postgres 999, redis 998), with
 # their state under /config/<service>. Ports, data paths and the init behaviour
 # below were read from upstream docker-compose.yml, Dockerfile, omnibus/Dockerfile
-# and omnibus/rootfs/etc/s6-overlay/scripts/ (build-3485, commit 0462d07).
+# and omnibus/rootfs/etc/s6-overlay/scripts/ (build-3485, commit 0462d07; re-checked
+# for 0.24.3, commit 1324d2a: same ports, PG 18, init and env names).
 #
 # Storage:
 #   /opt/kdk-lab/silo/config -> /config  LOCAL disk: postgres/ (live cluster, never on
@@ -68,9 +69,10 @@ x-hardened: &hardened
 services:
   silo:
     <<: *hardened
-    # build-N tags are immutable; Renovate tracks them (regex versioning, each new
-    # build waits for a Dependency Dashboard tick: migrations are one-way).
-    image: ghcr.io/silo-server/silo-server:build-3485@sha256:543633d138f4fb67f21aca176b507ab9cc62ac1548b2bd6abf402dc10968a6a9
+    # Release tags X.Y.Z (since 0.24.0; build-N is now the dev channel). Renovate
+    # tracks only X.Y.Z, and every release waits for a Dependency Dashboard tick:
+    # migrations are one-way (docs/services/silo.md, "Upgrades").
+    image: ghcr.io/silo-server/silo-server:0.24.3@sha256:965b4e0486d0abc92c54b269ea08b80ab8e76482b7c05e3fb0ff0b4478774fc5
     container_name: silo
     # s6 root init (init-adduser, init-config, init-postgres) maps the silo account
     # onto PUID/PGID, lays out /config, chowns each service dir to its account and
@@ -89,9 +91,11 @@ services:
     cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID, KILL]
     # Sizing (dmz-01: 32 GiB VM since 2026-12-12, ~31 GiB visible, no swap; caps already
     # overcommitted: Jellyfin 10g, Satisfactory 10g, Immich 6g+4g+2g, tandoor 2g).
-    # Working set estimate: Silo ~0.5-1 GiB, Postgres ~0.5 GiB (auto-tune gives
-    # shared_buffers 1/4 of a 25 % budget of THIS limit = 256 MiB), Redis small,
-    # one VAAPI/QSV ffmpeg ~0.5 GiB. No tmpfs is charged here (transcode is on NFS).
+    # Working set estimate: Silo ~0.5-1 GiB, Postgres ~0.5 GiB (POSTGRES_TUNE=auto
+    # sizes from THIS limit: since 0.24.3 a <=4 GB container gets shared_buffers
+    # 64 MiB (256 MiB before), effective_cache_size 768 MiB. Upstream's value is
+    # accepted: the page cache, inside this limit and reclaimable, holds the rest),
+    # Redis small, one VAAPI/QSV ffmpeg ~0.5 GiB. No tmpfs is charged here (transcode is on NFS).
     # 4g leaves headroom for the first library scan. Do NOT run the in-app
     # "Jellyfin Web" installer: upstream says it needs ~4.5 GB free and would OOM
     # this cgroup (taking the bundled Postgres with it); native/Neptune clients do
