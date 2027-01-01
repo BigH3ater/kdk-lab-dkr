@@ -1,8 +1,10 @@
 """The BookBridge web UI calls the helper makes to create an EPUB ebook-only link.
 
-BookBridge (7.12.0, 7.13.0) has no API token for mappings (ADMIN_API_TOKEN only manages
+BookBridge (7.12.0 to v7.19.0) has no API token for mappings (ADMIN_API_TOKEN only manages
 reader accounts), so the helper signs in like a browser. Checked in the 7.12.0 and v7.13.0
-source (src/web_server.py):
+source (src/web_server.py) and the v7.19.0 source (src/web/routes/, same routes and
+answers; the session cookie is `bookbridge_session` and the session is kept server-side
+from v7.17.0):
 
   POST /login              form username, password. 302 on success, 401 bad login,
                            429 after 5 failures per (username, address) in 60 s.
@@ -38,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from urllib.parse import urlsplit
 
 import httpx
@@ -87,6 +90,13 @@ class BookBridgeWeb:
             timeout=httpx.Timeout(timeout),
             follow_redirects=False,
             transport=transport,
+            # httpx's own jar off (it accepts no cookie): only the hand-kept jar is sent.
+            # Left on, it resent the old session with every fresh login. From v7.14.0
+            # (password marker) and v7.17.0 (server-side sessions) BookBridge turns down
+            # a session whose cookie is still validly signed (signed out, password
+            # changed, revoked, idle 31 days); that cookie still names a user, so its
+            # login POST is CSRF-checked and refused (403). Auto-link then stopped.
+            cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])),
         )
 
     def __repr__(self) -> str:  # never show the password or the session

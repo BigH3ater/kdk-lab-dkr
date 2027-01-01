@@ -85,7 +85,7 @@ services:
     build:
       context: ./kosync-helper
       provenance: false
-    image: kdk/kosync-helper:0.2.0
+    image: kdk/kosync-helper:0.2.1
     container_name: kosync-helper
     user: "65532:65532"
     init: true
@@ -130,7 +130,7 @@ services:
 
   bookbridge:
     <<: *hardened
-    image: ghcr.io/cporcellijr/bookbridge:v7.13.0@sha256:302018ffdecc16cd90c4fe42e31927a0456f487e122db46972412892e22a4c66
+    image: ghcr.io/cporcellijr/bookbridge:v7.19.0@sha256:350187efcefe3d0a738a63af675547400532eef078b40b675d5452b8df5c0407
     container_name: bookbridge
     # The image has no USER (runs as root) but needs none of root's rights: it
     # writes only DATA_DIR. /opt/kdk-lab/reading-sync/bookbridge is chowned 1000:1000

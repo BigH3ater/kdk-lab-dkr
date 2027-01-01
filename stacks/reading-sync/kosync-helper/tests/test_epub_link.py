@@ -433,6 +433,21 @@ def test_concurrent_attempts_sign_in_once(web):
     assert [p for p in web_paths(web) if p == ("GET", "/suggestions")] == [("GET", "/suggestions")]
 
 
+def test_a_fresh_login_sends_no_old_session_cookie(link_client, web):
+    """BookBridge v7.14.0+ refuses (403 CSRF) a login POST that carries a session cookie
+    it signed but no longer accepts. httpx's own jar used to resend the old session with
+    the fresh login (rehearsal 2026-12-29, v7.13.0 -> v7.19.0): only the hand-kept jar
+    may be sent."""
+    w = link_client.app.state.helper.linker.web
+    link_client.portal.call(w.login)
+    assert len(w._client.cookies.jar) == 0
+    w.forget_session()
+    link_client.portal.call(w.login)
+    logins = [c for c in web.calls if c.url.path == "/login"]
+    assert len(logins) == 2 and "cookie" not in logins[1].headers
+    assert w.signed_in and w.last_login == "ok"
+
+
 def test_failed_login_keeps_the_working_session(link_client, web):
     """A login builds its cookies and token aside and only replaces the session on success."""
     from kosync_helper.bookbridge_web import BookBridgeWebError
