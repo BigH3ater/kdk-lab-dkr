@@ -12,7 +12,7 @@ vmid: kdkdkr04
 console: TrueNAS UI → Virtualization → kdkdkr04 → Console
 standards: baseline-at-build
 secrets: []
-updated: 2026-12-29
+updated: 2027-01-01
 tags: [homelab/host, role/docker-host, status/live, tier/internal]
 ---
 
@@ -114,7 +114,7 @@ on kdk-dkr-01 connects). No PCI passthrough.
 | `/mnt/insta360-upload` | `172.16.30.2:/mnt/tankz3/insta360-upload` | NFSv4.1 | `nfsvers=4.1,ro,noatime,_netdev` | `insta360-flat` (raw captures, [[imaging]]) | tankz3 daily snapshots (2 weeks) |
 | `/mnt/insta360-flat` | `172.16.30.2:/mnt/tankz3/insta360-flat` | NFSv4.1 | `nfsvers=4.1,noatime,_netdev` | `insta360-flat` (finished stills, [[insta360-flat]]) | tankz3 daily snapshots (2 weeks) |
 | `/mnt/immich` | `172.16.30.2:/mnt/tankz3/appdata/immich` | NFSv4.1 | `nfsvers=4.1,ro,noatime,_netdev` | `backup-photos` (Immich originals, [[photo-offsite]]) | tankz3 snapshots + nightly file-by-file sync to Proton and B2 |
-| `/opt/kdk-lab` | root zvol | zfs | — | all stack config | SSH-pulled nightly by `backup-collect` on dkr-01 |
+| `/opt/kdk-lab` | root zvol | zfs | — | all stack config | SSH-pulled nightly by `backup-collect` on dkr-01, except `backup/` (the Proton `rclone.conf`: never copied to the NAS; restore it from 1Password, `stacks/backup-offsite/README.md`). The VM disk `vmpool/vm-kdk-dkr-04-os` has daily ZFS snapshots kept 2 weeks on the same NAS pool; no PBS |
 
 All seven NFS mounts are in `storage-health-dkr04` `NFS_MOUNTS` (hourly; a missing or hung
 mount pages `kdk-lab storage FAILED`).
@@ -124,8 +124,10 @@ The NAS exports `tankz3/media` and `tankz3/backup` to `172.16.30.52` (RW,
 tracked in `hosts/kdk-dkr-04/systemd/` and the cloud-init rebuild copy (same
 style and options as kdk-dkr-01); a single `/mnt/media` mount keeps the media
 hardlink rule. `/mnt/media` is unused until a media workload moves in a later
-phase. App state on `/opt/kdk-lab` is still SSH-pulled by `backup-collect` on
-dkr-01 (dkr-04 is not yet packed into the offsite set — see `docs/backups.md`).
+phase. App state on `/opt/kdk-lab` is SSH-pulled by `backup-collect` on dkr-01
+and packed as `offsite/kdk-dkr-04-<date>.tar.zst`; with `backup/` never copied and
+`stacks/` dropped, that archive holds only the marker (about 120 bytes): see
+`docs/backups.md`.
 
 ## Secret Rotation
 
