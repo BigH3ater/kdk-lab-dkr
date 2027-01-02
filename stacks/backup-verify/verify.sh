@@ -221,7 +221,7 @@ fi
 off_fresh=0
 if [ ! -f "$DEST/.offsite-status" ]; then add_prob "offsite: no status file (/dest/.offsite-status; stacks/backup-offsite/offsite.sh)"
 else
-  rc=""; ts=0; guard=ok; passes=""; max_delete=""; last_ok=0; stop=""; max_delete_hit=""
+  rc=""; ts=0; guard=ok; passes=""; max_delete=""; last_ok=0; stop=""; max_delete_hit=""; landed=""
   # shellcheck disable=SC1091  # offsite.sh status file
   . "$DEST/.offsite-status" 2>/dev/null || true
   oage=$(( now - ${ts:-0} ))
@@ -235,8 +235,12 @@ else
     esac
     last_ok=${last_ok:-0}
     ex="rclone exit=${rc:-?} after ${passes:-?} passes${stop:+, stop=$stop}"
+    [ "$landed" = list-failed ] && ex="$ex; per-host Proton age not checked tonight: the listing after the last pass failed"
     case "${rc:-1}" in
-      0|90) ;;   # 90: no rclone run, the guard line above says why
+      0) ;;
+      90) # no rclone run: the guard line above says why; with guard=ok only a
+          # budget too small for one pass gets here
+          [ "${guard:-ok}" = ok ] && add_prob "offsite: no rclone pass ran (rc=90, stop=${stop:-?}): OFFSITE_BUDGET_SECS leaves less than 120 s after the 570 s reserve (stacks/backup-offsite/offsite.sh, the stack's Komodo environment)" ;;
       7)
         case "${max_delete_hit:-}" in
           1) add_prob "offsite: delete limit hit (rclone exit 7, more than ${max_delete:-?} deletes pending; tonight's uploads are done, the remaining deletes run on the next clean night; docs/services/backups.md#offsite-delete-limit)" ;;
@@ -245,7 +249,7 @@ else
         esac ;;
       *)
         if [ "${stop:-}" = fast ]; then
-          add_prob "offsite: 3 fast rclone failures in a row that moved nothing (last exit ${rc}): the Proton session is dead or the command is wrong (ERROR lines in the backup-offsite offsite log on kdk-dkr-04; stacks/backup-offsite/README.md, Reseed)"
+          add_prob "offsite: 3 fast rclone failures in a row that moved nothing (last exit ${rc}): the Proton session is dead, Proton's API is down, or the command is wrong (ERROR lines in the backup-offsite offsite log on kdk-dkr-04; stacks/backup-offsite/README.md, Reseed)"
         elif [ "$last_ok" -gt 0 ] && [ $(( now - last_ok )) -lt 259200 ]; then
           add_warn "offsite: not fully in sync tonight ($ex), last clean night $(( (now - last_ok) / 3600 ))h ago; the next night resumes"
         elif [ "$last_ok" -gt 0 ]; then
@@ -278,9 +282,14 @@ if [ "$off_fresh" = 1 ]; then
       if [ "$n" -ge 3 ]; then lp="$lp, $s (newest $newest, $n nights)"
       elif [ "$n" -ge 1 ]; then lw="$lw, $s (newest $newest)"; fi
     done
-    [ -n "$lp" ] && add_prob "offsite: no new archive set on Proton for 3+ nights: ${lp#, } (uploads are not landing: the pass lines in the backup-offsite offsite log on kdk-dkr-04; docs/services/backups.md#offsite-landing)"
+    # carry / list-failed: offsite.sh had no evidence tonight (no run, a
+    # fast-failure stop, a fatal exit 7, or the listing failed), so the dates are
+    # an earlier night's. The offsite line above already covers tonight; only the
+    # 3+ nights FAIL stays, marked as carried.
+    cn=""; case "$landed" in carry|list-failed) cn=" (dates carried from an earlier night: landed=$landed)" ;; esac
+    [ -n "$lp" ] && add_prob "offsite: no new archive set on Proton for 3+ nights: ${lp#, }$cn (uploads are not landing: the pass lines in the backup-offsite offsite log on kdk-dkr-04; docs/services/backups.md#offsite-landing)"
     # Without a good pack tonight there is no new set to land: the pack line says so.
-    [ -n "$lw" ] && [ "$pack_ok" = 1 ] && add_warn "offsite: tonight's set not on Proton yet: ${lw#, } (retried the next night; FAIL after 3 nights)"
+    [ -n "$lw" ] && [ "$pack_ok" = 1 ] && [ -z "$cn" ] && add_warn "offsite: tonight's set not on Proton yet: ${lw#, } (retried the next night; FAIL after 3 nights)"
   fi
 fi
 

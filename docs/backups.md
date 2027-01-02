@@ -48,7 +48,7 @@ offsite stage runs in two steps (`stacks/backup-offsite/`):
    `logs`. An empty source (mount down) is skipped so it never rotates good archives
    out. See [CAD library](runbooks/cad-library.md).
 2. **offsite** (`offsite.sh`) — `rclone sync` ships **only** the archive parts in
-   `offsite/`, `pve-templates/**` and each host's `*/pgdump/**` to the crypt
+   `offsite/`, `pve-templates/**` and the `kdk-dkr-01` + `kdk-dkr-dmz-01` `pgdump/**` to the crypt
    remote, in passes of at most 10 min within a 9000 s budget, one part in flight.
    A guard leaves out whatever does not look real (no run at all when `/data` is not
    NFS; `offsite/` without a fresh pack; an empty `pgdump/`), and `--max-delete`
@@ -65,7 +65,7 @@ the whole library every night while a sync sends each photo once. A deletion gua
 files) plus `--max-delete 100` keeps a dead mount from wiping the offsite copy. The
 host offsite sync never touches `photos/` (outside its `--filter` set, and rclone
 does not delete excluded files). The B2 copy also carries the Immich DB dumps
-(`b2photoscrypt:immich-db/`; Proton has them through the host `*/pgdump/` sync). See
+(`b2photoscrypt:immich-db/`; Proton has them through the host `pgdump/` sync). See
 [Photo originals offsite](runbooks/photo-offsite.md).
 
 **Why pack first:** the old offsite pushed the raw tree — thousands of churny
@@ -290,7 +290,7 @@ the one NAS.
 | kdk-dkr-04 disk | `vmpool/vm-kdk-dkr-04-os` | daily snapshot 02:00, kept 2 weeks | the VM, yes: rebuild with `scripts/create-vm-kdk-dkr-04.sh` + `cloud-init/kdk-dkr-04-user-data.yaml`; `rclone.conf` from 1Password |
 | kdk-dns-02 disk | `vmpool/vm-kdk-dns-02-os` | one snapshot (`@migrate`), no task | yes: no create script or cloud-init in the repo; rebuild by hand (its zones come from kdk-dns-01) |
 | `/mnt/appdata` | `tankz3/appdata` | hourly snapshots kept 2 days + daily 03:00 kept 2 weeks (`silo-scratch` excluded); the small app state above in the nightly mirror and offsite; Immich originals on Proton + B2 | Immich thumbnails/encoded video, Jellyfin metadata, ABS podcasts, Silo artwork, the Satisfactory game files: yes, all regenerable |
-| the backup tree | `tankz3/backup` | daily snapshot 02:00 kept 2 weeks; `offsite/`, `pve-templates/`, `*/pgdump/` on Proton | the mirror yes, the offsite set no |
+| the backup tree | `tankz3/backup` | daily snapshot 02:00 kept 2 weeks; `offsite/`, `pve-templates/`, the two `<host>/pgdump/` on Proton | the mirror yes, the offsite set no |
 | kdk-mon-01, kdk-dkr-02, kdk-dkr-03 | their own disks | app state in the nightly mirror and offsite; no image backup | no. After a disk loss: reinstall the OS by hand (only `hosts/<host>/` config files are in the repo, no create script), then restore `/opt/kdk-lab` |
 
 Not faults, clean-up candidates for the owner: the dataset `tankz3/PBS` (4.77 TB,
@@ -308,7 +308,7 @@ current PBS, verify before deleting), and groups of guests that no longer exist 
 | stage-dkr-01 | `backup-dkr-01` | dkr-01 | `pg_dump` jellystat + wger, rsync `/opt/kdk-lab` + two named volumes → `tankz3/backup/dkr/kdk-dkr-01/` |
 | stage-dmz | `backup-dmz` | dmz-01 | `pg_dump` authelia + immich + tandoor, rsync app state to `state/` and the appdata app state to `appdata/` |
 | stage-collect | `backup-collect` | dkr-01 | SSH-pull `/opt/kdk-lab` from dkr-02, dkr-03, mon-01 (not on the storage net) and dkr-04 (pulled the same way since 2026-10-30), plus mon-01's Grafana + Alertmanager volumes; host keys pinned in `known_hosts` |
-| offsite | `backup-offsite` | **dkr-04** | `pack` one `tar.zst` per host in 512 MiB parts, then `rclone sync` `offsite/` + `pve-templates/` + `*/pgdump/` → Proton (encrypted), ≤ 15 × 10-min passes within 9000 s, guard + `--max-delete`. Reads/writes the shared `/mnt/backup`, so it runs on the NAS VM (migration B1, 2026-10-30) where that storage is local |
+| offsite | `backup-offsite` | **dkr-04** | `pack` one `tar.zst` per host in 512 MiB parts, then `rclone sync` `offsite/` + `pve-templates/` + `kdk-dkr-01`/`kdk-dkr-dmz-01` `pgdump/` → Proton (encrypted), ≤ 15 × 10-min passes within 9000 s wall clock, guard + `--max-delete`. Reads/writes the shared `/mnt/backup`, so it runs on the NAS VM (migration B1, 2026-10-30) where that storage is local |
 | photos | `backup-photos` | **dkr-04** | guard, then `rclone sync` the photo originals (Immich + Insta360) file by file → `proton-crypt:photos/`, ≤ 4 × 25-min passes, writes `.photos-status-proton`; then the same sources + the Immich DB dumps → B2 (`b2photoscrypt:`, ≤ 2 × 60-min passes, `.photos-status-b2`). After offsite, never with it: both use the one Proton session |
 | verify | `backup-verify` | dkr-01 | validate everything, alert Pushover on failure |
 

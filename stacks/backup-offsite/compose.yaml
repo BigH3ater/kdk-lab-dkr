@@ -7,7 +7,7 @@
 #              thousands of small files (the Proton API choked on small-file
 #              volume), and a frozen upload (rclone #10224) costs one part.
 #              Refuses (packs nothing) when /data is not the NFS tree. Runs first.
-#   offsite -- rclone syncs ONLY /data/offsite/ + pve-templates/ + */pgdump/ to
+#   offsite -- rclone syncs ONLY /data/offsite/ + pve-templates/ + the dkr-01/dmz pgdump/ to
 #              the crypt remote (offsite.sh). The rclone command + filters live
 #              in offsite.sh (mounted) so Compose interpolation never touches its
 #              shell $variables; same for the pack logic in pack.sh.

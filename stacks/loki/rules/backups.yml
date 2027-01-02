@@ -45,7 +45,7 @@ groups:
       # Komodo Core was down) or verify ran and reported fail (it pages that
       # itself; this is the reminder when it stays failed). Two independent
       # signals, either one keeps it quiet:
-      #   - verify.sh pushes `backup-verify status=ok|warn|fail problems=N warnings=N`
+      #   - verify.sh pushes `backup-verify status=ok|warn|fail problems=N warnings=N pushover=ok|failed`
       #     straight to Loki ({job="backup-verify"}, not via Alloy);
       #   - docker-event-watch logs the container's exit, `action=die code=0
       #     project=backup-verify` (verify exits 1 on fail, 0 on ok/warn).
@@ -78,7 +78,9 @@ groups:
       # (Proton bridge on kdk-dkr-01), the channel that does not depend on
       # Pushover. If the WAN is down nothing leaves the lab: the admin page's
       # Backups tile (verify exit 1) and BackupVerifyMissing 32h later remain.
-      # Fires for 2h after the run, like BackupFileShrank.
+      # Fires for 2h after the run, like BackupFileShrank. critical per
+      # docs/reference/alerting-standards.md: the alerting pipeline lost a page
+      # (at most once a night, and only on a night that failed).
       - alert: BackupVerifyPageLost
         expr: |
           sum by (host) (count_over_time({job="backup-verify", host="kdk-dkr-01"} |= "status=fail " |= "pushover=failed" [2h])) > 0

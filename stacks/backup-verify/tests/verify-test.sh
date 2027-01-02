@@ -72,6 +72,7 @@ ost() {   # offsite status; args override key=value pairs
 landed() {   # landed SERIES DATE|none FIRST: rewrite one line
   grep -v "^$1 " "$V/.offsite-landed" > "$T/l"; echo "$1 $2 $3" >> "$T/l"; cat "$T/l" > "$V/.offsite-landed"
 }
+all_landed() { for s in $HOSTS 3d-prints; do landed "$s" "$1" "$D3"; done; }   # every series at DATE
 
 # --- a normal night, as the stages leave it
 fixture() {
@@ -202,12 +203,19 @@ fixture; ost rc=10 stop=budget passes=14 last_ok=$((now - 90000)); vrun
 one warn "offsite: not fully in sync tonight (rclone exit=10 after 14 passes, stop=budget), last clean night 25h ago"
 fixture; ost rc=10 stop=budget passes=14 last_ok=$((now - 300000)); vrun
 one fail "offsite: rclone exit=10 after 14 passes, stop=budget, no clean night for 3d"
-fixture; ost rc=1 stop=fast passes=3; vrun
-one fail "offsite: 3 fast rclone failures in a row that moved nothing (last exit 1)"
+# what offsite.sh really writes on these nights: landed=carry, last night's dates
+fixture; ost rc=1 stop=fast passes=3 landed=carry; all_landed "$D1"; vrun
+one fail "offsite: 3 fast rclone failures in a row that moved nothing (last exit 1): the Proton session is dead, Proton's API is down"
 fixture; ost rc=7 stop=fatal max_delete_hit=1; vrun
 one fail "offsite: delete limit hit (rclone exit 7, more than 56 deletes pending"
-fixture; ost rc=7 stop=fatal max_delete_hit=0; vrun
+fixture; ost rc=7 stop=fatal max_delete_hit=0 landed=carry; all_landed "$D1"; vrun
 one fail "offsite: rclone fatal error (exit 7, not the delete limit"
+fixture; ost rc=10 stop=budget passes=14 last_ok=$((now - 90000)) landed=list-failed; all_landed "$D1"; vrun
+one warn "offsite: not fully in sync tonight (rclone exit=10 after 14 passes, stop=budget; per-host Proton age not checked tonight: the listing after the last pass failed)"
+fixture; ost rc=1 stop=fast passes=3 landed=carry; all_landed "$D1"; landed kdk-dkr-02 "$D3" "$D3"; vrun
+[ "$(grep -c '^- ' "$T/out")" = 2 ] && grep -qF "offsite: no new archive set on Proton for 3+ nights: kdk-dkr-02 (newest $D3, 3 nights) (dates carried from an earlier night: landed=carry)" "$T/out" || fail "carried 3+ nights"
+fixture; ost rc=90 passes=0 stop=budget landed=carry; vrun
+one fail "offsite: no rclone pass ran (rc=90, stop=budget)"
 fixture; echo "rc=7 ts=$((now - 600)) date=x passes=1 guard=ok last_ok=0 max_delete=56" > "$V/.offsite-status"; vrun
 one fail "offsite: rclone exit 7 (fatal: the delete limit or another fatal error"
 fixture; echo "rc=10 ts=$((now - 600)) date=x" > "$V/.offsite-status"; vrun
@@ -226,7 +234,7 @@ fixture; landed kdk-dkr-dmz-01 "$D3" "$D3"; landed kdk-dkr-02 none "$D2"; vrun
 one fail "offsite: no new archive set on Proton for 3+ nights: kdk-dkr-dmz-01 (newest $D3, 3 nights), kdk-dkr-02 (newest none yet, 3 nights)"
 fixture; grep -v '^kdk-dkr-04 ' "$V/.offsite-landed" > "$T/l"; cat "$T/l" > "$V/.offsite-landed"; vrun
 one warn "offsite: tonight's set not on Proton yet: kdk-dkr-04 (not recorded yet)"
-ok "offsite: exit 10 = WARN while the last clean night is < 3 d, else FAIL; fast stop / exit 7 (limit, other, old status) / refused / stale = FAIL; landing 1-2 nights behind = WARN, 3+ = FAIL, one line each"
+ok "offsite: exit 10 = WARN while the last clean night is < 3 d, else FAIL; fast stop / exit 7 (limit, other, old status) / refused / stale / no pass = FAIL; landing 1-2 nights behind = WARN, 3+ = FAIL, one line each; carried dates (carry / list-failed) add no WARN, a carried 3+ FAIL says so"
 
 # 7. Pushover: retries, a lost page is visible, long messages fit
 fixture; ost rc=1 stop=fast; vrun CURL_PLAN=500,500,500

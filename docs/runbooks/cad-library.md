@@ -243,8 +243,9 @@ ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/.3d-prints-last-sync'         
 ssh kdkadmin@10.1.20.22 'cat /mnt/backup/dkr/.offsite-status'                          # rc=0
 ```
 
-Pushover shows `kdk-lab backup OK` mentioning the 3d-prints archive (or the usual
-warnings, none about 3d-prints).
+Pushover shows `kdk-lab backup OK` mentioning tonight's archives (or the usual
+warnings, none about 3d-prints: a CAD problem reads `archive 3d-prints-<date> ...` or
+`pack: FAILED 3d-prints:missing`).
 
 ## Verify
 
