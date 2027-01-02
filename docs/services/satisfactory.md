@@ -122,11 +122,12 @@ file. A **modded** save needs the same mods on the server (see [Mods](#mods)).
   kept) and sends it to Proton. `saved/` is in the archive. A separate change drops
   `satisfactory/backups/` from it; until that is merged, the archive also carries
   the startup copies below.
-- The tankz3 snapshots of the backup share go further back ([[backups]]).
+- The tankz3 ZFS snapshots also cover the backup share ([[backups]]).
 - In the game: 5 rotating autosaves (`AUTOSAVENUM`), plus the saves players make.
 
 **The image's startup copies** (`/opt/kdk-lab/satisfactory/backups/<UTC date>_<time>/`):
-on each container start (deploy, recreate or `docker restart`), after the steamcmd
+on each container start (deploy, recreate, `docker restart`, a host reboot, and the
+automatic restart after a crash or exit, `restart: unless-stopped`), after the steamcmd
 update and before the game launches, `run.sh` copies `saved/server` into a new
 dated folder if it differs from the newest copy. It then deletes all but the newest
 `BACKUPLIMIT` dated folders. It never touches `saved/`, nor files or folders in
@@ -136,11 +137,15 @@ default is 10; the compose file sets `BACKUPLIMIT: "3"` (owner, 2027-01-01), bec
 root disk. The autosaves change every few minutes, so three copies are in practice
 the worlds as they were at the last three starts. The cap limits the number of
 copies, not their size: old `.sav` files in `saved/server` make every copy bigger.
-`BACKUPLIMIT: "0"` would stop both the copy and the prune.
+`BACKUPLIMIT: "0"` would stop both the copy and the prune. Several crash restarts in a
+row, with autosaves in between, can rotate out all three copies; the nightly copy is
+the safety net then.
 
-To use one, with the server running: copy the wanted `.sav` from the dated folder
-into `saved/server/` (owner `1000:1000`, as in [Restore a save](#restore-a-save)), then
-Server Manager → Manage Saves → **Load**. Avoid a restart while you need the copies:
+To use one, with the server running: copy only the wanted world `.sav` from the dated
+folder into `saved/server/` **under a new, unused file name** (the copies hold the same
+names as the live autosaves, which the game keeps overwriting), owner `1000:1000` as in
+[Restore a save](#restore-a-save). Never copy a `ServerSettings.*.sav`. Then Server
+Manager → Manage Saves → **Load**. Avoid a restart while you need the copies:
 each start adds a copy and drops the oldest, so first put the dated folder you want to
 keep somewhere outside `backups/`.
 
