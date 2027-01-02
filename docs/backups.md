@@ -26,21 +26,33 @@ Two independent layers protect kdk-lab:
 Proton holds **only application state + the Proxmox cloud-init template**. The
 offsite stage runs in two steps (`stacks/backup-offsite/`):
 
-1. **pack** (`pack.sh`) — writes **one `tar.zst` per host per night** to
-   `/mnt/backup/dkr/offsite/<host>-YYYY-MM-DD.tar.zst`, built from
+1. **pack** (`pack.sh`) — writes **one `tar.zst` per host per night**, split
+   into parts of at most **512 MiB**:
+   `/mnt/backup/dkr/offsite/<host>-YYYY-MM-DD.tar.zst.part-NNN-of-MMM`
+   (since 2027-01-02; before that one `<host>-YYYY-MM-DD.tar.zst` file), built from
    `/mnt/backup/dkr/<host>/` with the regenerable + must-never-leave paths
    dropped (see below). GNU tar + zstd (`-T0`, level 3) are `apk`-added at
-   runtime (same pattern as `backup-verify`'s `curl`). The newest **3** archives
-   per host are kept locally; older ones are deleted.
+   runtime (same pattern as `backup-verify`'s `curl`), busybox `split` cuts the
+   parts. Parts are staged in `/mnt/backup/dkr/.pack-tmp/` and renamed into
+   `offsite/` only after tar and split both succeeded. The newest **3 nights**
+   per host are kept locally (by the date in the name, both formats); older ones
+   are deleted. pack refuses to pack or rotate anything when `/data` is not the
+   NFS tree or holds no host's `.last-backup`, and writes `.pack-status` for
+   offsite. Why parts: [stacks/backup-offsite/README.md](../stacks/backup-offsite/README.md#parts-passes-and-the-proton-freeze-2027-01).
+   Restore: [Backups service page § Restore](services/backups.md#restore).
    The same step packs the owner's **CAD library** (laptop `~/cad` → SMB
    `tankz3/3d-prints` → read-only NFS `/mnt/3d-prints` on kdk-dkr-04, bound into
-   `pack` at `/src/3d-prints`) as `offsite/3d-prints-YYYY-MM-DD.tar.zst`, newest 3
+   `pack` at `/src/3d-prints`) as `offsite/3d-prints-YYYY-MM-DD.tar.zst.part-*`, newest 3
    kept, with its **own** exclude list (`*.log`, `__pycache__`, `.~lock*`, `.~*.lock`): the host
    list below would drop CAD folders that happen to be named `backup`, `cache` or
    `logs`. An empty source (mount down) is skipped so it never rotates good archives
    out. See [CAD library](runbooks/cad-library.md).
-2. **offsite** (`offsite.sh`) — `rclone sync` ships **only** `offsite/**`,
-   `pve-templates/**` and each host's `*/pgdump/**` to the crypt remote.
+2. **offsite** (`offsite.sh`) — `rclone sync` ships **only** the archive parts in
+   `offsite/`, `pve-templates/**` and each host's `*/pgdump/**` to the crypt
+   remote, in passes of at most 10 min within a 9000 s budget, one part in flight.
+   A guard leaves out whatever does not look real (no run at all when `/data` is not
+   NFS; `offsite/` without a fresh pack; an empty `pgdump/`), and `--max-delete`
+   bounds the deletes ([Backups service page § Offsite guard](services/backups.md#offsite-guard)).
 
 **Photo originals are the exception to packing.** The Immich originals
 (`library/`, `upload/`, `profile/` of `tankz3/appdata/immich`) and the Insta360
@@ -74,6 +86,9 @@ The `pack` archives drop (one exclude list, applied to every host):
 | `*/pgdump` | ships separately as its own single `.sql.gz` files |
 | `*/cache`, `*/Cache`, `*/.cache`, `*/__pycache__` | dirs literally named cache (kept narrow so homebridge `cachedAccessories`, HA `unifiprotect_cache` and arr `cache.db` survive) |
 | `*/jellyfin/config/data/metadata`, `*/jellyfin/config/data/transcodes` | 6.5 GB of re-fetchable Jellyfin artwork (the real DB `config/data/data` is kept; ABS's own `metadata/` is kept) |
+| `*/immich/model-cache` | 2.1 GB of Immich ML models, re-downloaded on start (2027-01; still in the NAS mirror) |
+| `*/satisfactory/backups` | 3.6 GB: the game image's own rotating copies of `saved/`; `saved/` (the live saves) stays in the archive (2027-01; still in the NAS mirror) |
+| `*/silo/config.pre-*` | the by-hand rollback copy taken before a Silo upgrade (0.7 GB incl. a stopped postgres dir); the live `silo/config` stays (2027-01; still in the NAS mirror) |
 | `*/MediaCover`, `*/Definitions` | radarr/sonarr poster cache; prowlarr indexer defs — refetched on start |
 | `*/logs`, `*.log`, `*/Tdarr/DB2/JobReports`, `*/node_modules`, `*/lost+found` | logs / scratch / regenerable |
 | `*/tandoor/staticfiles`, `*/audiobookshelf/podcasts`, `*/proton-bridge/*/updates` | regenerable |
@@ -85,11 +100,12 @@ the dated `.sql.gz` dumps go offsite as-is (few, single files).
 **Versioning is local, not remote.** The offsite is a plain `rclone sync` mirror
 with **no `--backup-dir`** (a backup-dir prefix would overlap the sync root and
 abort with exit 7). Generational history lives on the NAS instead: `pack` keeps
-the newest 3 archives per host and each `pg_dump` keeps 15. The sync scope is set
+the newest 3 nights per host and each `pg_dump` keeps 15. The sync scope is set
 by `--filter` rules (all `--filter`, never mixed `--include`/`--exclude`, so the
-order is deterministic). Transfer flags are conservative for Proton's flaky API:
-`--transfers 2 --checkers 4 --retries 3 --low-level-retries 10
---protondrive-replace-existing-draft=true`.
+order is deterministic). Transfer flags are conservative for Proton's flaky API
+and for rclone issue #10224 (a process freezes after about three block-upload
+`502`s): `--transfers 1 --checkers 4 --retries 1 --low-level-retries 10
+--protondrive-replace-existing-draft=true`, 10-min passes, each a fresh process.
 
 **Proton session:** rclone runs against the writable host config
 `/opt/kdk-lab/backup/rclone/rclone.conf` **on kdk-dkr-04** so the logged-in
@@ -257,7 +273,7 @@ current PBS, verify before deleting), and groups of guests that no longer exist 
 | stage-dkr-01 | `backup-dkr-01` | dkr-01 | `pg_dump` jellystat + wger, rsync `/opt/kdk-lab` + two named volumes → `tankz3/backup/dkr/kdk-dkr-01/` |
 | stage-dmz | `backup-dmz` | dmz-01 | `pg_dump` authelia + immich + tandoor, rsync app state to `state/` and the appdata app state to `appdata/` |
 | stage-collect | `backup-collect` | dkr-01 | SSH-pull `/opt/kdk-lab` from dkr-02, dkr-03, mon-01 (not on the storage net) and dkr-04 (pulled the same way since 2026-10-30), plus mon-01's Grafana + Alertmanager volumes; host keys pinned in `known_hosts` |
-| offsite | `backup-offsite` | **dkr-04** | `pack` one `tar.zst` per host, then `rclone sync` `offsite/` + `pve-templates/` + `*/pgdump/` → Proton (encrypted). Reads/writes the shared `/mnt/backup`, so it runs on the NAS VM (migration B1, 2026-10-30) where that storage is local |
+| offsite | `backup-offsite` | **dkr-04** | `pack` one `tar.zst` per host in 512 MiB parts, then `rclone sync` `offsite/` + `pve-templates/` + `*/pgdump/` → Proton (encrypted), ≤ 15 × 10-min passes within 9000 s, guard + `--max-delete`. Reads/writes the shared `/mnt/backup`, so it runs on the NAS VM (migration B1, 2026-10-30) where that storage is local |
 | photos | `backup-photos` | **dkr-04** | guard, then `rclone sync` the photo originals (Immich + Insta360) file by file → `proton-crypt:photos/`, ≤ 4 × 25-min passes, writes `.photos-status-proton`; then the same sources + the Immich DB dumps → B2 (`b2photoscrypt:`, ≤ 2 × 60-min passes, `.photos-status-b2`). After offsite, never with it: both use the one Proton session |
 | verify | `backup-verify` | dkr-01 | validate everything, alert Pushover on failure |
 
@@ -276,7 +292,8 @@ any failure:
 
 - every host's `.last-backup` marker is < 2 h old (host silently skipped?)
 - DMZ `pg_dump`s for today exist, are non-empty, and pass `gzip -t`
-- `backup-offsite` reported `rclone exit=0` and its status is < 6 h old
+- `backup-offsite` reported `rclone exit=0`, no guard refusal, and its status is < 6 h old
+  (own messages for `REFUSED`, the delete limit and a stale status)
 - the Proxmox template vzdump is present (< 40 d) — **warning only**
 - the photo originals are in sync on Proton and on B2 (`.photos-status-proton`,
   `.photos-status-b2`, same rules each): FAIL on a guard refusal, `--max-delete`, a stale
