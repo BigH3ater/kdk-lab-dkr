@@ -134,6 +134,7 @@ n=\$(( \$(cat "$T/calls" 2>/dev/null || echo 0) + 1 )); echo \$n > "$T/calls"
 echo "\$*" > "$T/args.\$n"
 case \$(echo "\$PLAN" | cut -d, -f\$n) in
   10) exit 10 ;;
+  2) exit 2 ;;
   fail) exit 1 ;;
   hang) sleep 30; exit 0 ;;
   *) exec "$REAL" "\$@" ;;
@@ -179,8 +180,11 @@ fake hang,real OFFSITE_PASS_SECS=1 OFFSITE_KILL_GRACE=1 OFFSITE_BUDGET_SECS=400
 grep -q '^offsite pass 1: rclone exit=143 secs=[0-9]*$' "$T/out" && [ "$(st rc)" = 0 ] && [ "$(st passes)" = 2 ] || fail "backstop: $(grep 'offsite pass' "$T/out")"
 ok "a pass that hangs past its cap is ended by the timeout backstop (exit=143) and the next pass runs"
 
-# 12. a usage error (exit 2) is not retried
-printf '#!/bin/sh\nexit 2\n' > "$T/bin/rclone"; run env PATH="$T/bin:$PATH"
-[ "$(st rc)" = 2 ] && [ "$(st passes)" = 1 ] || fail "usage: $(cat "$D/.offsite-status")"
-ok "exit 2 (usage): no retry"
+# 12. exit 2 (a usage error, or a Go panic, which exits 2 too) is retried by a
+#     fresh process: once -> the next pass syncs; every time -> 3 fast failures stop
+fake 2,real
+[ "$(st rc)" = 0 ] && [ "$(st passes)" = 2 ] || fail "2,real: $(cat "$D/.offsite-status")"
+fake 2,2,2,2,2 OFFSITE_MAX_PASSES=15
+[ "$(st rc)" = 2 ] && [ "$(st passes)" = 3 ] || fail "2 x5: $(cat "$D/.offsite-status")"
+ok "exit 2 (usage error or panic): retried; exit 2 then 0 = rc=0 in 2 passes; constant exit 2 stops after 3"
 echo "all offsite tests passed"

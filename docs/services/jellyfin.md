@@ -199,8 +199,9 @@ sudo docker start jellyfin
 ```
 
 From the off-site archive instead, extract first (on [[kdk-dkr-01]], which has `zstd`):
-`cat /mnt/backup/dkr/offsite/kdk-dkr-dmz-01-<DATE>.tar.zst.part-* | zstd -dc | tar -xf - <member-path>`
-(a night before 2027-01-02 is one file: `zstd -dc .../kdk-dkr-dmz-01-<DATE>.tar.zst | tar -xf - <member-path>`).
+`sudo sh -c 'cat /mnt/backup/dkr/offsite/kdk-dkr-dmz-01-<DATE>.tar.zst.part-*' | zstd -dc | tar -xf - <member-path>`
+(`offsite/` is mode 0700, so the glob needs root; a night before 2027-01-02 is one file:
+`sudo zstd -dc /mnt/backup/dkr/offsite/kdk-dkr-dmz-01-<DATE>.tar.zst | tar -xf - <member-path>`).
 
 To restore plugin or server settings only, copy the relevant `*.xml` back the same way (stop/copy/start).
 

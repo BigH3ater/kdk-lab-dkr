@@ -46,8 +46,9 @@ permits back. From 2026-12-27 the DMZ archive reached 7.2 GB and no night finish
   about 2 GB instead of 7.2 GB, CAD 0.42 GB, kdk-dkr-02 0.34 GB, pg dumps about
   55 MB). At 2.3 GB per process that is about 4 processes on a bad night.
 - **Passes of 10 min** (`OFFSITE_PASS_SECS=600`) with `--transfers 1`: a 512 MiB
-  part takes about 1 min at the ~10 MB/s of a good night and about 2 min at 4 MB/s,
-  so one pass always finishes parts and a freeze costs at most 10 min. The
+  part takes about 25 s at 12-06's ~22 MB/s (the whole ~9 GB set in 400 s), about
+  1 min at 12-04's ~8 MB/s (1160 s) and about 2 min at 4 MB/s, so one pass always
+  finishes parts and a freeze costs at most 10 min. The
   `--retries 1` means a failed pass ends, and the next pass, a fresh process, is
   the retry.
 - **The time budget stays 9000 s** (the old 6 × 25 min), shared by at most

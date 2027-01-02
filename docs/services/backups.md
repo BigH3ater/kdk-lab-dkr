@@ -207,10 +207,11 @@ ssh kdkadmin@10.1.20.22 "sudo sh -c 'cat /mnt/backup/dkr/offsite/$H-$D.tar.zst.p
 From Proton (NAS lost), on kdk-dkr-04, **outside the nightly window** (03:20 until the `photos` stage is done): `rclone.conf` holds the one live Proton session, and two rclone runs at once race its single-use refresh token.
 
 ```bash
+H=kdk-dkr-dmz-01; D=2027-01-02      # on kdk-dkr-04 (ssh kdkadmin@10.1.20.22)
 sudo mkdir -p /tmp/restore
 sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config -v /tmp/restore:/out rclone/rclone:1.76.1 \
   --config /config/rclone.conf copy proton-crypt:offsite/ /out/ --include "$H-$D.tar.zst.part-*" --transfers 1
-# then on the laptop:
+# then on the laptop (H and D set there too):
 ssh kdkadmin@10.1.20.22 "sudo sh -c 'cat /tmp/restore/$H-$D.tar.zst.part-*'" | zstd -dc | tar -xf - -C ~/restore
 ssh kdkadmin@10.1.20.22 'sudo rm -r /tmp/restore'
 ```

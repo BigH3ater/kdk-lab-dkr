@@ -33,8 +33,8 @@
 #                          backup-photos (same Proton session, next stage) starts
 #                          no later than before; the last pass is clipped to it
 #   OFFSITE_MAX_PASSES     (15) cap, and 3 fast failures (< 120 s, not exit 10) in
-#                          a row stop the night (a dead session must not turn
-#                          into a login storm)
+#                          a row stop the night (a dead session or a usage error
+#                          must not turn into a login storm); exit 7 stops at once
 #   timeout backstop       --max-duration did not stop a frozen pass on 12-09
 #                          (2565 s of a 1500 s cap), so each pass also runs under
 #                          `timeout` (cap + 300 s, then KILL 60 s later); a pass
@@ -192,10 +192,13 @@ while [ "$pass" -lt "$MAX_PASSES" ]; do
       "$@"
   rc=$?; secs=$(( $(date +%s) - tp ))
   echo "offsite pass $pass: rclone exit=$rc secs=$secs"
-  # 0 = in sync; 2 = usage error; 7 = fatal (incl. --max-delete hit): no retry.
-  case $rc in 0|2|7) break ;; esac
-  # Anything else (10 = pass cap, 143/137 = timeout backstop, 1/3/4/5/6 = errors)
-  # is retried by a fresh process. Fast non-cap failures: back off, stop at 3.
+  # 0 = in sync; 7 = fatal (incl. --max-delete hit): no retry. NOT 2: a Go panic
+  # also exits 2 (go-proton-api panicked when --max-duration cancelled a folder
+  # create, 2026-11-19, see backup-photos/photos.sh), and the old loop retried it.
+  case $rc in 0|7) break ;; esac
+  # Anything else (10 = pass cap, 143/137 = timeout backstop, 2 = usage error or
+  # panic, 1/3/4/5/6 = errors) is retried by a fresh process. Fast non-cap
+  # failures: back off, stop at 3 in a row (a real usage error stops there).
   if [ "$rc" != 10 ] && [ "$secs" -lt 120 ]; then
     fast=$((fast + 1)); [ "$fast" -ge 3 ] && { echo "offsite: 3 fast failures in a row, stopping"; break; }
     sleep "$FAIL_SLEEP"
