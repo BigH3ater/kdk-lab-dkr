@@ -15,8 +15,9 @@
 #
 # State:
 #   /opt/kdk-lab/satisfactory -> /config: saved/ (saves, blueprints, server settings),
-#     backups/ (the image copies saved/server on each start), logs/. Copied nightly by
-#     backup-dmz (all of /opt/kdk-lab), so saves go offsite.
+#     backups/ (the image copies saved/server on each start if it changed, newest
+#     BACKUPLIMIT kept), logs/. Copied nightly by backup-dmz (all of /opt/kdk-lab),
+#     so saves go offsite.
 #   /mnt/appdata/satisfactory-gamefiles -> /config/gamefiles: ~2 GB of game files
 #     steamcmd can always re-download. On the appdata NFS, not the 59 GB root disk
 #     (host doc: only small state on vda1), and outside /opt/kdk-lab, so not in backup-dmz.
@@ -66,6 +67,11 @@ services:
       PGID: "1000"
       MAXPLAYERS: "8"            # 2026-12-16 (was 4); changing it needs a container recreate
       STEAMBETA: "false"         # "true" only if the restored save came from Experimental
+      # Startup save copies in /config/backups (image default 10; saved/server is ~1.4 GB,
+      # so 10 would take ~14 GB of the 59 GB root disk). run.sh prunes only at container
+      # start, right after the copy; "0" disables both the copy and the prune. Owner: 3.
+      # The real backups are backup-dmz's copy of saved/ (docs/services/satisfactory.md).
+      BACKUPLIMIT: "3"
     volumes:
       - /opt/kdk-lab/satisfactory:/config
       - /mnt/appdata/satisfactory-gamefiles:/config/gamefiles   # rw NFS, no root squash
