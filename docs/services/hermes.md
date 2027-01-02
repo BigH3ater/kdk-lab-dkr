@@ -37,7 +37,7 @@ then Hermes's own sign-in (Authelia, owner only). No DMZ, no Cloudflare tunnel.
 | Auth | Hermes's sign-in gate, provider `self-hosted` OIDC: Authelia client `hermes` (public, PKCE S256), policy `hermes_access` = user `jmack` only, two_factor |
 | Host | [[kdk-dkr-01]] |
 | Stack | `stacks/hermes`: `hermes` (local build `kdk/hermes`), `gateway` and `hermes-web-proxy` (both Caddy), `filter` (Python stdlib, `filter/filter.py`) |
-| Image | `nousresearch/hermes-agent:v1.1.2`, `caddy:2.11.9-alpine`, `python:3.12.16-alpine` |
+| Image | `nousresearch/hermes-agent:v1.1.3`, `caddy:2.11.9-alpine`, `python:3.12.16-alpine` |
 | Claude Code | npm `@anthropic-ai/claude-code`, pinned in `stacks/hermes/image/Dockerfile`, bumped by Renovate (npm regex manager); advisories via the `kdk/hermes` catalog entry |
 | Plugin | `claude-subscription-directsdk-experimental` 0.5.12, commit `1b6b414` of NousResearch/hermes-official-plugins, baked into the image (`DIRECTSDK_REF`), installed by repo URL so the build does not follow the live catalog; bump it by hand ([Plugin pin](#plugin-pin)) |
 | Data | `/opt/kdk-lab/hermes/data` (= `/opt/data`: config, `.env`, sessions `state.db`, memory, skills, plugins, logs) and the wiki vault `/opt/kdk-lab/obsidian/kodiak-wiki` (= `/vault/kodiak-wiki`, `WIKI_PATH` and `OBSIDIAN_VAULT_PATH`), and its gold layer `/opt/kdk-lab/obsidian/kodiak-wiki-gold` (beside the vault, mounted read-only on the vault's `wiki/` = `/vault/kodiak-wiki/wiki`; [Wiki vault](#wiki-vault)), uid 1000, mode 750 |

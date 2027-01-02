@@ -20,7 +20,7 @@ x-common: &common
 services:
   prowlarr:
     <<: *common
-    image: ghcr.io/linuxserver/prowlarr:3.2.1.5871-ls174@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f
+    image: ghcr.io/linuxserver/prowlarr:3.2.1.5871-ls175@sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae
     environment:
       <<: *env
       PROWLARR__AUTH__METHOD: External
@@ -35,7 +35,7 @@ services:
 
   sabnzbd:
     <<: *common
-    image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls289@sha256:361b58afad0cd626c467b70ee96380e8d06b7770146d5013271245fa3cc9590a
+    image: ghcr.io/linuxserver/sabnzbd:5.2.1-ls291@sha256:dfadf85afbfbc13e93454e6f281cfdfc0ede61f91430274c095d35905862466b
     environment:
       <<: *env
       # Non-secret base URL for the `lazylibrarian` post-processing trigger
