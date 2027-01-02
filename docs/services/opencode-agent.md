@@ -31,7 +31,7 @@ VLAN 30, tailnet and WireGuard only, through the internal Traefik (`admin-source
 | Auth | OpenCode's own: user `opencode` + the web password, or a one-time pair link. **No Authelia** (see below) |
 | Host | [[kdk-dkr-01]] |
 | Stack | `stacks/opencode-agent`: `agent-web` (local build `kdk/opencode-agent`), `gateway` and `opencode-web-proxy` (both Caddy) |
-| Image | `ghcr.io/anomalyco/opencode:2.6.7`, `caddy:2.11.9-alpine` |
+| Image | `ghcr.io/anomalyco/opencode:2.7.0`, `caddy:2.11.9-alpine` |
 | Claude Code | npm `@anthropic-ai/claude-code`, version pinned in `stacks/opencode-agent/agent/Dockerfile` (the `npm install -g` line), bumped by Renovate (npm regex manager); advisories via the `kdk/opencode-agent` catalog entry |
 | Data | `/opt/kdk-lab/opencode-agent/data` (`opencode/opencode.db`: sessions, messages, provider connections) and `.../workspace` (the agent's working copies), uid 1000, mode 750 |
 | Secrets | `kdk-cluster/opencode-agent-claude-oauth` (`credential`, gateway only), `kdk-cluster/opencode-agent-web` (`password`, agent-web only) |
