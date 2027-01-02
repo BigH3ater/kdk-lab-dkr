@@ -5,9 +5,11 @@
 # best-effort and exit 0). Checks:
 #   * each host staged this run   -> .last-backup marker < 12h old
 #   * DMZ pg dumps present, non-empty, gzip-valid for today
-#   * offsite rclone exit==0 and its status is fresh (< 6h)
+#   * offsite rclone exit==0, no guard refusal, and its status is fresh (< 6h)
 #   * Proxmox cloud-init template (VM 9000) vzdump present < 40d  [WARN only]
-#   * CAD library archive offsite/3d-prints-<today>.tar.zst present + zstd -t
+#   * CAD library archive offsite/3d-prints-<today>.tar.zst.part-NNN-of-MMM: all
+#     MMM parts present and the joined stream passes zstd -t (the old single
+#     3d-prints-<today>.tar.zst is still accepted)
 #   * CAD laptop sync marker (.3d-prints-last-sync, copied by pack) < 14d  [WARN only]
 #   * photo originals synced to Proton and to B2, the Immich DB dumps to B2
 #     (.photos-status-proton, .photos-status-b2, see section 6)
@@ -43,13 +45,29 @@ for db in jellystat wger; do
   elif ! gzip -t "$f" 2>/dev/null; then add_prob "pgdump $db corrupt (gzip -t failed)"; fi
 done
 
-# 3. offsite result
+# 3. offsite result (stacks/backup-offsite/offsite.sh):
+#      rc=N ts=EPOCH date=ISO passes=N guard=ok|refused:<why>,... last_ok=EPOCH|0 max_delete=N
+#    rc 90 = no rclone run (guard: /data not NFS or every source refused), 7 =
+#    fatal, in practice the delete limit. A status from before 2027-01 has no guard=.
+#    When /mnt/backup is down on kdk-dkr-04 the stage writes its status into the
+#    bare local directory, so here it shows up as a stale status.
 if [ ! -f /dest/.offsite-status ]; then add_prob "offsite: no status file"
 else
-  rc=""; ts=0; . /dest/.offsite-status 2>/dev/null || true
-  [ "${rc:-1}" = "0" ] || add_prob "offsite: rclone exit=${rc:-?}"
+  rc=""; ts=0; guard=ok; passes=""; max_delete=""; . /dest/.offsite-status 2>/dev/null || true
   oage=$(( now - ${ts:-0} ))
-  [ "$oage" -gt 21600 ] && add_prob "offsite: status stale (${oage}s)"
+  if [ "$oage" -gt 21600 ]; then
+    add_prob "offsite: status stale (${oage}s): backup-offsite did not finish tonight, or wrote its status elsewhere because /mnt/backup was not mounted on kdk-dkr-04 (then it synced nothing)"
+  else
+    case "${guard:-ok}" in
+      ok) ;;
+      *) add_prob "offsite: REFUSED ${guard#refused:} (left out tonight, its Proton copy is kept; docs/services/backups.md#offsite-guard)" ;;
+    esac
+    case "${rc:-1}" in
+      0|90) ;;   # 90: no rclone run, the guard line above says why
+      7) add_prob "offsite: delete limit hit (rclone exit 7, more than ${max_delete:-?} deletes pending; tonight's uploads are done, the remaining deletes run on the next clean night; docs/services/backups.md#offsite-delete-limit)" ;;
+      *) add_prob "offsite: rclone exit=${rc:-?} after ${passes:-?} passes" ;;
+    esac
+  fi
 fi
 
 # 4. Proxmox cloud-init template (monthly) -> warn only
@@ -63,9 +81,20 @@ fi
 #    its mtime) to /dest/.3d-prints-last-sync. Missing/corrupt archive = FAIL
 #    (same class as a pg dump); a stale laptop sync = WARN (the laptop may just
 #    be away from home).
+#    The archive is parts (<name>.part-NNN-of-MMM, pack.sh): every one of the MMM
+#    must be there, then the joined stream must pass zstd -t.
+parts=""; np=0; want=""
+for p in /dest/offsite/3d-prints-"$today".tar.zst.part-[0-9][0-9][0-9]-of-[0-9][0-9][0-9]; do
+  [ -f "$p" ] || continue
+  np=$((np + 1)); want=${p##*-of-}; parts="$parts $p"
+done
 f="/dest/offsite/3d-prints-$today.tar.zst"
-if [ ! -s "$f" ]; then add_prob "3d-prints archive missing/empty ($today)"
+if [ "$np" -gt 0 ] && [ "$(printf %03d "$np")" != "$want" ]; then add_prob "3d-prints archive incomplete ($np of $want parts, $today)"
+elif [ "$np" -eq 0 ] && [ ! -s "$f" ]; then add_prob "3d-prints archive missing/empty ($today)"
 elif ! command -v zstd >/dev/null 2>&1; then add_warn "3d-prints archive not tested (apk add zstd failed)"
+elif [ "$np" -gt 0 ]; then
+  # shellcheck disable=SC2086  # one path per word, names never hold spaces
+  cat $parts | zstd -t -q 2>/dev/null || add_prob "3d-prints archive corrupt (zstd -t of the joined parts failed)"
 elif ! zstd -t -q "$f" 2>/dev/null; then add_prob "3d-prints archive corrupt (zstd -t failed)"; fi
 m=/dest/.3d-prints-last-sync
 if [ ! -f "$m" ]; then add_warn "3d-prints: no laptop .last-sync marker (cad-sync never ran?)"
