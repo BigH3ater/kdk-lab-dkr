@@ -2,10 +2,11 @@
 # encrypted. Runs AFTER the staging stages (backup-dkr-01 / backup-dmz /
 # backup-collect) in the nightly procedure. Two services, in order:
 #   pack    -- writes one tar.zst per host (plus one for the CAD library from
-#              /src/3d-prints) into /data/offsite/ (pack.sh), so the
-#              upload is a handful of large objects, not thousands of small files
-#              (the Proton API choked on small-file volume and no pass ever
-#              finished). Runs first.
+#              /src/3d-prints) into /data/offsite/ (pack.sh), split into parts
+#              of at most 512 MiB, so the upload is a few dozen objects, not
+#              thousands of small files (the Proton API choked on small-file
+#              volume), and a frozen upload (rclone #10224) costs one part.
+#              Refuses (packs nothing) when /data is not the NFS tree. Runs first.
 #   offsite -- rclone syncs ONLY /data/offsite/ + pve-templates/ + */pgdump/ to
 #              the crypt remote (offsite.sh). The rclone command + filters live
 #              in offsite.sh (mounted) so Compose interpolation never touches its
@@ -45,6 +46,11 @@ services:
       - /mnt/backup/dkr:/data
       - /opt/kdk-lab/backup/rclone:/config
       - ./offsite.sh:/offsite.sh:ro
+    # Empty = offsite.sh computes --max-delete from tonight's files and the
+    # missed nights. A number here (Komodo stack environment) overrides it, to
+    # clear a delete backlog at once (docs/services/backups.md#offsite-delete-limit).
+    environment:
+      OFFSITE_MAX_DELETE: "${OFFSITE_MAX_DELETE:-}"
   # CRITICAL: forces DeployStack to block until the Proton sync finishes, so the
   # verify stage runs AFTER .offsite-status is written (offsite.sh always exits
   # 0). Without this, verify runs while rclone is still uploading and false-fails.

@@ -26,7 +26,7 @@ illustrative.
 - [Komodo 2.3.4 → 2.4 upgrade](komodo-2.4-upgrade.md) — persist Core's `/config/keys`, pin Core's key on every periphery, encryption key into 1Password before the first 2.4 start, Core then peripheries, passkey removal; validation, lockout points and rollback per step.
 - [Post-merge validation](post-merge-validation.md) — the reviewer's read-only checks and the table posted on every PR.
 - [linux-tools share](linux-tools-share.md) — `vmpool/linux-tools` NFS share on kdk-dkr-04 for portable build kits (thud): NAS create steps, mount, seed, verify, rollback.
-- [CAD library (laptop → NAS → offsite)](cad-library.md) — laptop `~/cad` → SMB `3d-prints` every 15 min, NAS snapshots, read-only NFS to kdk-dkr-04, nightly `3d-prints-*.tar.zst` offsite: hand steps, verify, restore, rollback.
+- [CAD library (laptop → NAS → offsite)](cad-library.md) — laptop `~/cad` → SMB `3d-prints` every 15 min, NAS snapshots, read-only NFS to kdk-dkr-04, nightly `3d-prints-*.tar.zst.part-*` offsite: hand steps, verify, restore, rollback.
 - [Laptop backup (restic → NAS)](laptop-backup.md) — daily restic backup of `/home/jmack`, `/bench`, `/etc` to SMB `laptop-backup` on kdk-nas-01: NAS objects, hand steps, the `pre-wipe` snapshot and test restore, verify, restore on a fresh machine, rollback.
 - [Laptop rebuild (Debian 13 `mbp-dev`)](laptop-rebuild.md) — the 2026-11-19 reinstall (was `debian-mbp`), done: pre-flight gate, LUKS passphrase, install media, installer choices, `install.sh` first boot, selective restore, wifi settings and measured throughput, trixie gotchas.
 - [Imaging (Insta360 trips → Immich)](imaging.md) — add a trip (SMB upload, optional `places.tsv`), the nightly `insta360-flat` job, the NAS objects behind it, the laptop tools, known limits.

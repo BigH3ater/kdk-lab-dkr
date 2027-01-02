@@ -9,7 +9,8 @@ The owner's CAD work lives in `~/cad` on the laptop **mbp-dev** (SolidCraft `.sc
 sources and `.sc.bak`, STEP/STL/3MF exports, sliced gcode, reference photos, slicer
 presets, small tools). Every 15 minutes a user timer pushes it to the existing SMB share
 `3d-prints` on kdk-nas-01; the NAS snapshots it, kdk-dkr-04 mounts it read-only, and the
-nightly `backup-offsite` stage packs it into `offsite/3d-prints-YYYY-MM-DD.tar.zst`,
+nightly `backup-offsite` stage packs it into `offsite/3d-prints-YYYY-MM-DD.tar.zst.part-NNN-of-MMM`
+(512 MiB parts since 2027-01-02; today one part),
 which goes to Proton with the per-host archives.
 
 **Related:** [[kdk-nas-01]] · [[kdk-dkr-04]] · [[backups]] · [linux-tools share](linux-tools-share.md) (same NAS/dkr-04 pattern) · `hosts/mbp-dev/README.md`
@@ -18,7 +19,7 @@ which goes to Proton with the per-host archives.
 laptop ~/cad --cad-sync (rsync -rt, 15 min, no --delete)--> SMB //10.1.3.5/3d-prints  (user cad-sync)
                                                              | tankz3/3d-prints: snapshots hourly 2 d, daily 2 w
                                        NFS ro, mapall=cad-sync|
-kdk-dkr-04 /mnt/3d-prints --pack (nightly)--> /mnt/backup/dkr/offsite/3d-prints-DATE.tar.zst (keep 3) --rclone--> Proton (crypt)
+kdk-dkr-04 /mnt/3d-prints --pack (nightly)--> /mnt/backup/dkr/offsite/3d-prints-DATE.tar.zst.part-* (keep 3) --rclone--> Proton (crypt)
                          backup-verify (dkr-01): archive present + zstd -t (fail); laptop .last-sync < 14 d (warn)
 ```
 
@@ -33,7 +34,7 @@ kdk-dkr-04 /mnt/3d-prints --pack (nightly)--> /mnt/backup/dkr/offsite/3d-prints-
 | dkr-04 mount | `/mnt/3d-prints`, unit `mnt-3d\x2dprints.mount`, `nfsvers=4.1,ro,noatime,_netdev` (`hosts/kdk-dkr-04/systemd/`) |
 | Laptop mount | `/mnt/3d-prints`, `mnt-3d\x2dprints.automount` + `.mount` (cifs `vers=3.1.1,seal`), creds `/etc/cifs/3d-prints.cred` root 0600 (`hosts/mbp-dev/systemd/`) |
 | Laptop sync | `~/.local/bin/cad-sync.sh` + user `cad-sync.service`/`.timer` (`hosts/mbp-dev/`) |
-| Offsite | `backup-offsite` `pack` → `offsite/3d-prints-YYYY-MM-DD.tar.zst`, newest 3 kept, excludes `*.log`, `__pycache__`, `.~lock*`, `.~*.lock` |
+| Offsite | `backup-offsite` `pack` → `offsite/3d-prints-YYYY-MM-DD.tar.zst.part-NNN-of-MMM`, newest 3 nights kept, excludes `*.log`, `__pycache__`, `.~lock*`, `.~*.lock` |
 | Checks | `storage-health-dkr04` `NFS_MOUNTS` includes `3d-prints` (full list in `komodo/resources.toml`); `backup-verify` (see Verify) |
 
 ### Why mapall to `cad-sync` on the NFS export
@@ -236,8 +237,8 @@ procedure, so nothing else to deploy.
 The morning after the merge:
 
 ```sh
-ssh kdkadmin@10.1.20.22 'sudo ls -la /mnt/backup/dkr/offsite/ | grep 3d-prints'     # 3d-prints-YYYY-MM-DD.tar.zst
-ssh kdkadmin@10.1.20.22 'sudo zstd -t -q /mnt/backup/dkr/offsite/3d-prints-$(date -u +%F).tar.zst && echo ok'
+ssh kdkadmin@10.1.20.22 'sudo ls -la /mnt/backup/dkr/offsite/ | grep 3d-prints'     # 3d-prints-YYYY-MM-DD.tar.zst.part-001-of-001
+ssh kdkadmin@10.1.20.22 "sudo sh -c 'cat /mnt/backup/dkr/offsite/3d-prints-$(date -u +%F).tar.zst.part-*'" | zstd -t -q && echo ok
 ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/.3d-prints-last-sync'               # the laptop marker, copied by pack
 ssh kdkadmin@10.1.20.22 'cat /mnt/backup/dkr/.offsite-status'                          # rc=0
 ```
@@ -258,7 +259,8 @@ warnings, none about 3d-prints).
 | `backup-verify` | Pushover / Komodo log | no `3d-prints` FAIL or WARN |
 
 `backup-verify` (runs on kdk-dkr-01, sees `/mnt/backup/dkr` only) **fails** the night if
-`offsite/3d-prints-<today>.tar.zst` is missing, empty or fails `zstd -t`, and **warns**
+`offsite/3d-prints-<today>.tar.zst.part-*` is missing, lacks one of its MMM parts, or the
+joined parts fail `zstd -t` (the old single `3d-prints-<today>.tar.zst` is still accepted), and **warns**
 if the laptop marker `.3d-prints-last-sync` (copied with its mtime by `pack`) is missing
 or older than 14 days. A stale marker usually just means the laptop was away or asleep.
 
@@ -285,18 +287,18 @@ Grafana **Backups / Nightly backups** dashboard, "On Proton"):
 ```sh
 offsite-mount.sh                                   # 1Password prompt, then: mounted ~/mnt/offsite (read-only, auto-unmount after 2h)
 offsite-mount.sh status                            # mounted: ~/mnt/offsite (since ..., auto-unmount after 2h)
-ls ~/mnt/offsite/offsite/                          # decrypted names: <host>-DATE.tar.zst, 3d-prints-DATE.tar.zst
-D=YYYY-MM-DD
+ls ~/mnt/offsite/offsite/                          # decrypted names: <host>-DATE.tar.zst.part-NNN-of-MMM (before 2027-01-02: <host>-DATE.tar.zst)
+D=YYYY-MM-DD   # a night from 2027-01-02 on (part names)
 
 # 1. bytes match the NAS (Proton side streams through the mount; start with the small files)
-sha256sum ~/mnt/offsite/offsite/3d-prints-$D.tar.zst ~/mnt/offsite/offsite/kdk-mon-01-$D.tar.zst \
+sha256sum ~/mnt/offsite/offsite/3d-prints-$D.tar.zst.part-* ~/mnt/offsite/offsite/kdk-mon-01-$D.tar.zst.part-* \
           ~/mnt/offsite/kdk-dkr-dmz-01/pgdump/authelia-$D.sql.gz
-ssh kdkadmin@10.1.20.22 "sudo sha256sum /mnt/backup/dkr/offsite/3d-prints-$D.tar.zst \
-          /mnt/backup/dkr/offsite/kdk-mon-01-$D.tar.zst /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/authelia-$D.sql.gz"
-                                                   # same three hashes
+ssh kdkadmin@10.1.20.22 "sudo sh -c 'sha256sum /mnt/backup/dkr/offsite/3d-prints-$D.tar.zst.part-* \
+          /mnt/backup/dkr/offsite/kdk-mon-01-$D.tar.zst.part-* /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump/authelia-$D.sql.gz'"
+                                                   # same hashes, part by part
 
-# 2. the archives open
-zstd -t -q ~/mnt/offsite/offsite/3d-prints-$D.tar.zst && echo zstd-ok
+# 2. the archives open (parts joined in name order)
+cat ~/mnt/offsite/offsite/3d-prints-$D.tar.zst.part-* | zstd -t -q && echo zstd-ok
 gzip -t ~/mnt/offsite/kdk-dkr-dmz-01/pgdump/authelia-$D.sql.gz && echo gzip-ok
 
 # 3. done
@@ -342,10 +344,11 @@ copy what you need into `~/cad`, then delete `_restore/` over SMB
 **From the local offsite archive** (newest 3 nights, on the backup share). On the laptop:
 
 ```sh
-ssh kdkadmin@10.1.20.22 'sudo ls -1 /mnt/backup/dkr/offsite/ | grep ^3d-prints-'
+ssh kdkadmin@10.1.20.22 'sudo ls -1 /mnt/backup/dkr/offsite/ | grep ^3d-prints-'   # every part-NNN-of-MMM of the night must be listed
 mkdir -p ~/cad-restore
-ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/offsite/3d-prints-YYYY-MM-DD.tar.zst' | tar --zstd -x -C ~/cad-restore
+ssh kdkadmin@10.1.20.22 "sudo sh -c 'cat /mnt/backup/dkr/offsite/3d-prints-YYYY-MM-DD.tar.zst.part-*'" | tar --zstd -x -C ~/cad-restore
 ls ~/cad-restore/3d-prints/
+# a night before 2027-01-02 is one file: ... 'sudo cat /mnt/backup/dkr/offsite/3d-prints-YYYY-MM-DD.tar.zst' | tar --zstd -x -C ~/cad-restore
 ```
 
 **From Proton** (NAS or backup share lost). On kdk-dkr-04, outside the nightly window
@@ -353,13 +356,13 @@ ls ~/cad-restore/3d-prints/
 and two rclone runs at once race its single-use refresh token:
 
 ```sh
-sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config rclone/rclone:1.76.0 --config /config/rclone.conf lsf proton-crypt:offsite/ --include '3d-prints-*'
+sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config rclone/rclone:1.76.1 --config /config/rclone.conf lsf proton-crypt:offsite/ --include '3d-prints-*'
 sudo mkdir -p /tmp/cad-restore
-sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config -v /tmp/cad-restore:/out rclone/rclone:1.76.0 --config /config/rclone.conf copy proton-crypt:offsite/3d-prints-YYYY-MM-DD.tar.zst /out/
+sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config -v /tmp/cad-restore:/out rclone/rclone:1.76.1 --config /config/rclone.conf copy proton-crypt:offsite/ /out/ --include '3d-prints-YYYY-MM-DD.tar.zst.part-*' --transfers 1
 ```
 
 Then on the laptop:
-`ssh kdkadmin@10.1.20.22 'sudo cat /tmp/cad-restore/3d-prints-YYYY-MM-DD.tar.zst' | tar --zstd -x -C ~/cad-restore`,
+`ssh kdkadmin@10.1.20.22 "sudo sh -c 'cat /tmp/cad-restore/3d-prints-YYYY-MM-DD.tar.zst.part-*'" | tar --zstd -x -C ~/cad-restore`,
 and `ssh kdkadmin@10.1.20.22 'sudo rm -r /tmp/cad-restore'`.
 
 ## Rollback
@@ -377,7 +380,7 @@ and `ssh kdkadmin@10.1.20.22 'sudo rm -r /tmp/cad-restore'`.
    The dataset and SMB share stay (they predate this). The extra ACL entry is harmless;
    to drop it, re-run 1d's `setacl` with `select(.tag != "USER" or .id != 3011)` and no
    added entry.
-5. Old `3d-prints-*.tar.zst` archives no longer rotate after the revert: delete them by
+5. Old `3d-prints-*.tar.zst*` archives no longer rotate after the revert: delete them by
    hand from `/mnt/backup/dkr/offsite/` (the next offsite sync then removes them from
    Proton).
 
