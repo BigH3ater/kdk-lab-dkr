@@ -141,11 +141,12 @@ copies, not their size: old `.sav` files in `saved/server` make every copy bigge
 row, with autosaves in between, can rotate out all three copies; the nightly copy is
 the safety net then.
 
-To use one, with the server running: copy only the wanted world `.sav` from the dated
-folder into `saved/server/` **under a new, unused file name** (the copies hold the same
-names as the live autosaves, which the game keeps overwriting), owner `1000:1000` as in
-[Restore a save](#restore-a-save). Never copy a `ServerSettings.*.sav`. Then Server
-Manager → Manage Saves → **Load**. Avoid a restart while you need the copies:
+The copies hold only `saved/server` (the world `.sav` files): not the blueprints
+(`saved/blueprints/`) and not `saved/ServerSettings.7777.sav`; those two are only in the
+nightly copy. To use one, with the server running: copy the wanted world `.sav` from the
+dated folder into `saved/server/` **under a new, unused file name** (the copies hold the
+same names as the live autosaves, which the game keeps overwriting), owner `1000:1000`
+as in [Restore a save](#restore-a-save). Then Server Manager → Manage Saves → **Load**. Avoid a restart while you need the copies:
 each start adds a copy and drops the oldest, so first put the dated folder you want to
 keep somewhere outside `backups/`.
 
@@ -190,13 +191,20 @@ by-hand version used here, so nothing on the host needs an SFTP server.
    `List of loaded mods:` with each mod and its version.
 4. Update this table in the same PR as anything else you change.
 
-**Before a game-patch restart.** Check on ficsit.app that SML supports the new game
-build. A restart pulls the patch whether or not the mods support it. SML's version
-check only enforces a minimum game build, so an SML that is too old still passes it
-and may crash after it. If SML is not ready, wait, or disable
-the mods for a while.
+**Before a game-patch restart.** Check on ficsit.app that all five mods (SML,
+InfiniteNudge, SkyUI, InfiniteZoop, Quick Blueprint) have a version that supports the
+new game build. A restart pulls the patch whether or not the mods support it. The
+version checks only enforce a minimum game build (SML's own check, and each mod's
+`GameVersion`: SkyUI `>=491125`, InfiniteZoop and Quick Blueprint `>=520140`), so a mod
+that is too old still passes and may crash after it. If SML itself moves to a new minor
+version, the other four need releases that accept it (today they ask for `^3.12.0` or
+`^3.12.1`). Players need the same versions of the four required-on-remote mods. If a
+mod is not ready, wait, or disable the mods for a while. None of this has been tried
+on a game patch yet (untested).
 
-**Disable or remove.** Rename the folder and restart:
+**Disable or remove.** Renaming the `Mods` folder disables all five at once; to drop
+one, move only its folder (for example `Mods/SkyUI`) out of `Mods/` instead. Then
+restart:
 
 ```bash
 ssh kdkadmin@192.168.191.20 'sudo mv /mnt/appdata/satisfactory-gamefiles/FactoryGame/Mods \
@@ -205,7 +213,12 @@ ssh kdkadmin@192.168.191.20 'sudo mv /mnt/appdata/satisfactory-gamefiles/Factory
 
 A world saved with a mod that adds buildings will not load without that mod.
 InfiniteNudge adds none: it changes how pieces are placed, rotated and scaled.
-Whether scaled pieces keep their size with the mod removed is not tested.
+Whether scaled pieces keep their size with the mod removed is not tested. Whether
+SkyUI, InfiniteZoop or Quick Blueprint add anything a save depends on is not checked:
+loading the save without them, and players joining a server that has them removed,
+are **untested**.
+Make a save first and keep the renamed folder, so putting it back is a rename and a
+restart.
 
 ## Verify
 
