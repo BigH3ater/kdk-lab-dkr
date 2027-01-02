@@ -12,7 +12,7 @@ vmid: 23
 console: TrueNAS UI → Virtualization → kdkdkrdmz01 → Console
 standards: drifted
 secrets: []
-updated: 2026-12-12
+updated: 2027-01-01
 tags: [homelab/host, role/docker-host, status/live, tier/dmz]
 ---
 
@@ -101,10 +101,10 @@ VLAN 191 (DMZ). Traefik `80/443`, periphery `8120`. Outbound: cloudflared to Clo
 | Mount | Source | FS | Consumed by | Backup |
 |---|---|---|---|---|
 | `/mnt/media` (RO) | `172.16.30.2:/mnt/tankz3/media` | NFS | Jellyfin, Silo | tankz3 snapshots |
-| `/mnt/appdata` | `…/appdata` | NFS | Seerr, Wizarr, Libreseerr, Immich library, Jellyfin metadata (`jellyfin/metadata`), ABS podcasts (`audiobookshelf/podcasts`), Satisfactory game files (`satisfactory-gamefiles`, ~2 GB), Silo artwork + own nightly backups (`silo/`) and transcode/download scratch (`silo-scratch`, its own dataset + NFS share, no snapshots; [[silo]]) | snapshots |
+| `/mnt/appdata` | `…/appdata` | NFS | Seerr, Wizarr, Libreseerr, Immich library, Jellyfin metadata (`jellyfin/metadata`), ABS podcasts (`audiobookshelf/podcasts`), Satisfactory game files (`satisfactory-gamefiles`, ~2 GB), Silo artwork + own nightly backups (`silo/`) and transcode/download scratch (`silo-scratch`, its own dataset + NFS share, no snapshots; [[silo]]) | tankz3/appdata snapshots (hourly kept 2 days, daily kept 2 weeks, same pool). The nightly `backup-dmz` also copies the small app state to the NAS mirror and offsite: Seerr, Wizarr, Libreseerr, Satisfactory `FactoryGame/Mods/` and the newest Silo nightly backup set ([[backups]]). Immich originals: the photos stage. Jellyfin metadata, ABS podcasts, Silo artwork, game files: snapshots only (regenerable) |
 | `/mnt/backup` | `…/backup` | NFS | backup-dmz | snapshots |
 | `/mnt/insta360-flat` (RO) | `…/insta360-flat` | NFS (systemd unit `mnt-insta360\x2dflat.mount`, in `hosts/kdk-dkr-dmz-01/systemd/`, not fstab) | Immich external library (`immich-server` + `immich-albums`, both `:ro`; [[immich]]) | the NAS dataset is the only copy; Immich indexes it in place |
-| `/opt/kdk-lab` | vmpool zvol | zfs | identity, immich, jellyfin config + DB, audiobookshelf config + metadata, Silo bundled PostgreSQL/Redis (`silo/config`) | nightly rsync + pg dumps → NAS; zvol replication |
+| `/opt/kdk-lab` | vmpool zvol | zfs | identity, immich, jellyfin config + DB, audiobookshelf config + metadata, Silo bundled PostgreSQL/Redis (`silo/config`) | nightly rsync + pg dumps → NAS → offsite; the VM disk `vmpool/vm-kdk-dkr-dmz-01-os` has daily ZFS snapshots kept 2 weeks on the same NAS pool. No replication and no PBS (the VM runs on the NAS, not on kdk-hyp-01) |
 
 **Root disk.** `/dev/vda1` is only 59 GB and holds the OS, Docker images and `/opt/kdk-lab`. It hit 75 % (alert) on 2026-10-28; the fixes were moving the two growing write paths to `/mnt/appdata` (Jellyfin metadata 8.3 GB, ABS podcasts 7.5 GB) and the weekly `prune-images` Procedure (old image tags; see [Komodo GitOps](../komodo-gitops.md)). Keep only small state and SQLite DBs here; anything that grows with the library goes on the appdata NFS. Check: `ssh kdkadmin@192.168.191.20 'df -h /; sudo du -xsh /opt/kdk-lab/* | sort -h | tail'`.
 

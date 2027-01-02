@@ -34,7 +34,7 @@ file, not in git; see [[dashboard]]).
 | Ports | `7777/udp` game, `7777/tcp` HTTPS API, `8888/tcp` messaging, on `192.168.191.20` only |
 | WAN forward | UniFi: "Allow 7777 tcp udp satisfactory" (tcp+udp `7777`) and "Satisfactory 8888 tcp" (tcp `8888`) → `192.168.191.20`, any source; live 2026-12-16, verified from outside (network checklist row 7) |
 | Saves | `/opt/kdk-lab/satisfactory/saved/server/`: in the nightly `backup-dmz` copy, so saves go offsite. The image's own startup copies in `backups/` are capped at 3 (see [Backups](#backups)) |
-| Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~2 GB, re-downloadable, not in backup-dmz; kept off the 59 GB root disk). The appdata snapshots keep the blocks each game patch replaces; if that grows, give it a child dataset with no snapshots |
+| Game files | `/mnt/appdata/satisfactory-gamefiles` (appdata NFS, ~3 GB, re-downloadable, not in backup-dmz except `FactoryGame/Mods/`, below; kept off the 59 GB root disk). The appdata snapshots keep the blocks each game patch replaces; if that grows, give it a child dataset with no snapshots |
 | Players and limits | up to 8 players (`MAXPLAYERS`, since 2026-12-16); container capped at 12 GiB and 4 CPUs. Measured 2026-12-16 with one player: 2.6 GiB steady (3.6 GiB peak while loading), ~1.3 cores average, 2.1 peak, tick rate 29.9 of 30 |
 | Passwords | `kdk-cluster/satisfactory-admin` (admin), `kdk-cluster/satisfactory-join` (players); rendered into `.env` so the image claims the server itself on first start |
 | Updates | every container start runs steamcmd, so a restart updates the game. With mods installed, check SML first (see [Mods](#mods)) |
@@ -154,8 +154,12 @@ keep somewhere outside `backups/`.
 
 Installed by hand (SML and InfiniteNudge 2026-12-16, SkyUI 2026-12-28, InfiniteZoop and
 Quick Blueprint 2026-12-30), not by the deploy. They live with the game files on
-the appdata share, which is not in backup-dmz: if that folder is ever wiped, steamcmd
-re-downloads the game but not the mods, so reinstall them from this table.
+the appdata share. Since 2027-01 the nightly `backup-dmz` copies `FactoryGame/Mods/`
+(about 21 MB) to the NAS mirror (`kdk-dkr-dmz-01/appdata/satisfactory-mods/`) and
+offsite; the rest of the game files is not backed up (steamcmd re-downloads the game
+but not the mods). Restore the folder from there, or reinstall from this table. With
+the mods switched off (`Mods` renamed to `Mods.disabled`) the backup keeps the last
+copy and logs it; that is not a failure.
 
 | Mod | Version | LinuxServer zip sha256 | Folder |
 |---|---|---|---|

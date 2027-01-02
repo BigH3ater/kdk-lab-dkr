@@ -2,7 +2,9 @@
 # stage their own copy (kdk-dkr-02/03 and kdk-mon-01, which are not on the storage
 # NFS net, and kdk-dkr-04) by pulling their /opt/kdk-lab over SSH into the shared backup tree. backup-offsite then ships
 # the whole tree to Proton. The pull logic lives in collect.sh (mounted) so
-# Docker Compose interpolation never touches its shell $variables.
+# Docker Compose interpolation never touches its shell $variables. It also pulls
+# kdk-mon-01's Grafana + Alertmanager named volumes, and never copies a host's
+# /opt/kdk-lab/backup/ (kdk-dkr-04's Proton rclone.conf).
 #
 # The SSH key is rendered from 1Password by the pre_deploy command (op read ->
 # ./id_kdk, 0600) and mounted read-only.
@@ -16,6 +18,9 @@ services:
       - /mnt/backup/dkr:/dest
       - ./id_kdk:/key:ro
       - ./collect.sh:/collect.sh:ro
+      # Pinned ed25519 host keys of the four pulled hosts (public keys, in git);
+      # collect.sh runs ssh with StrictHostKeyChecking=yes against this file.
+      - ./known_hosts:/known_hosts:ro
   # Forces DeployStack to block until the pulls finish (up -d doesn't wait for a
   # terminal one-shot); collect.sh always exits 0, so this always runs.
   gate:

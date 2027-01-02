@@ -1,0 +1,64 @@
+# backup staging stacks (backup-dkr-01, backup-dmz, backup-collect): run their
+# shell tests inside the images the stacks pin (read from the compose files at
+# run time, so a Renovate bump tests the new image), with no network: pgdump.sh against a throw-away PostgreSQL in the
+# pg_dump client image, stage.sh / collect.sh with the real rsync on temp dirs
+# (collect.sh through tests/fake-ssh.sh, which enforces the known_hosts check).
+name: backup-staging
+
+on:
+  pull_request:
+    paths:
+      - "stacks/backup-dkr-01/**"
+      - "stacks/backup-dmz/**"
+      - "stacks/backup-collect/**"
+      - ".github/workflows/backup-staging.yml"
+  push:
+    branches: [main]
+    paths:
+      - "stacks/backup-dkr-01/**"
+      - "stacks/backup-dmz/**"
+      - "stacks/backup-collect/**"
+      - ".github/workflows/backup-staging.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-staging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image refs from the compose files
+        run: |
+          img() { grep -m1 -E "^[[:space:]]+image: $2" "stacks/$1/compose.yaml" | sed -E 's/^[[:space:]]+image:[[:space:]]*//'; }
+          pg=$(img backup-dmz 'postgres:'); rs=$(img backup-dmz 'instrumentisto/rsync-ssh:')
+          [ -n "$pg" ] && [ -n "$rs" ] || { echo "::error::image refs not found in stacks/backup-dmz/compose.yaml"; exit 1; }
+          for s in backup-dkr-01 backup-collect; do
+            [ "$(img "$s" 'instrumentisto/rsync-ssh:')" = "$rs" ] || { echo "::error::$s pins a different rsync image than backup-dmz"; exit 1; }
+          done
+          [ "$(img backup-dkr-01 'postgres:')" = "$pg" ] || { echo "::error::backup-dkr-01 pins a different postgres image than backup-dmz"; exit 1; }
+          echo "PG_IMAGE=$pg" >> "$GITHUB_ENV"; echo "RSYNC_IMAGE=$rs" >> "$GITHUB_ENV"
+          echo "pg_dump image: $pg"; echo "rsync image: $rs"
+      - name: pgdump.sh in the pg_dump client image
+        run: >-
+          docker run --rm --network none --user postgres -v "$PWD/stacks/backup-dmz:/w:ro"
+          --entrypoint /bin/sh "$PG_IMAGE" /w/tests/pgdump-test.sh
+      - name: backup-dmz stage.sh in the rsync image
+        run: >-
+          docker run --rm --network none -v "$PWD/stacks/backup-dmz:/w:ro" --entrypoint /bin/sh
+          "$RSYNC_IMAGE" /w/tests/stage-test.sh
+      - name: backup-dkr-01 stage.sh in the rsync image
+        run: >-
+          docker run --rm --network none -v "$PWD/stacks/backup-dkr-01:/w:ro" --entrypoint /bin/sh
+          "$RSYNC_IMAGE" /w/tests/stage-test.sh
+      - name: backup-collect collect.sh in the rsync image
+        run: >-
+          docker run --rm --network none -v "$PWD/stacks/backup-collect:/w:ro" --entrypoint /bin/sh
+          "$RSYNC_IMAGE" /w/tests/collect-test.sh

@@ -12,7 +12,7 @@ vmid: none
 console: physical (Raspberry Pi 5); keyboard + HDMI
 standards: drifted
 secrets: [pushover-kdk-lab, proton-bridge-smtp-incluster]
-updated: 2026-12-29
+updated: 2027-01-01
 tags: [homelab/host, role/monitor, status/live, tier/internal]
 ---
 
@@ -96,7 +96,7 @@ Containers: `prometheus-ext v3.16.0`, `grafana-ext 13.3.2`, `alertmanager-ext v0
 
 ### Storage map
 
-`N/A — OS disk only; Prometheus/Grafana data on local volumes, no external storage.`
+`N/A — OS disk only; Prometheus/Grafana data on local volumes, no external storage.` Backup: `backup-collect` pulls the Grafana volume (`grafana.db`, without `plugins/` and `unified-search/`) and the Alertmanager volume (silences, notification log) nightly into the NAS mirror (`kdk-mon-01/_docker-volumes/`); the Prometheus TSDB (7.8 GB, 30-day retention) is not backed up on purpose ([[backups]]).
 
 ## Configuration
 

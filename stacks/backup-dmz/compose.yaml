@@ -1,10 +1,17 @@
 # Nightly one-shots on kdk-dkr-dmz-01: pg dumps + app state -> tankz3/backup.
-# Offsite is centralized in the backup-offsite stack on kdk-dkr-01 (this host's
+# Offsite is centralized in the backup-offsite stack on kdk-dkr-04 (this host's
 # tree lands on the shared NFS mount, so offsite ships it from there).
 # The `gate` service forces Komodo's DeployStack to block until the rsync (and
 # its pg_dump deps) finish -- up -d does not wait for terminal one-shots. All
 # workers exit 0 (best-effort); backup-verify checks the dumps + marker and is
 # the single Pushover alert source.
+#
+# pgdump-*: pgdump.sh (this dir; backup-dkr-01 binds the same file) writes a
+# .partial, checks pg_dump's exit code, gzip -t and the dump trailer, and only then
+# renames + rotates, so a failed or truncated dump never replaces or rotates out a
+# good one. Per-DB status: /mnt/backup/dkr/.pgdump-status/<db>.
+# rsync: stage.sh (this dir) copies /opt/kdk-lab -> state/ and the small appdata
+# app state -> appdata/ (docs/backups.md, "What the nightly covers").
 name: backup-dmz
 services:
   pgdump-authelia:
@@ -12,25 +19,30 @@ services:
     restart: "no"
     environment:
       PGPASSWORD: "${AUTHELIA_POSTGRES_PASSWORD}"
-    command: >
-      sh -c 'pg_dump -h authelia-postgres -U authelia authelia
-      | gzip > /dest/authelia-$$(date +%F).sql.gz
-      && ls -t /dest/authelia-*.sql.gz | tail -n +16 | xargs -r rm; exit 0'
+    entrypoint: ["/bin/sh", "/pgdump.sh"]
+    command: ["authelia", "-h", "authelia-postgres", "-U", "authelia", "authelia"]
     volumes:
       - /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump:/dest
+      - /mnt/backup/dkr/.pgdump-status:/status
+      - ./pgdump.sh:/pgdump.sh:ro
     networks: [identity_default]
 
+  # Immich's server is PostgreSQL 14 (ghcr.io/immich-app/postgres:14-vectorchord);
+  # this pg_dump 19 client writes `SET transaction_timeout = 0;` (a PG 17+ setting)
+  # into the preamble. A restore into a 14 server with ON_ERROR_STOP=1 stops on
+  # that one line: strip it first (docs/backups.md, "Restore a pg dump"). The
+  # other four servers run 19, same as the client.
   pgdump-immich:
     image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: "no"
     environment:
       PGPASSWORD: "${IMMICH_DB_PASSWORD}"
-    command: >
-      sh -c 'pg_dump -h immich-postgres -U immich immich
-      | gzip > /dest/immich-$$(date +%F).sql.gz
-      && ls -t /dest/immich-*.sql.gz | tail -n +16 | xargs -r rm; exit 0'
+    entrypoint: ["/bin/sh", "/pgdump.sh"]
+    command: ["immich", "-h", "immich-postgres", "-U", "immich", "immich"]
     volumes:
       - /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump:/dest
+      - /mnt/backup/dkr/.pgdump-status:/status
+      - ./pgdump.sh:/pgdump.sh:ro
     networks: [immich_internal]
 
   # Tandoor's PostgreSQL. Its /opt/kdk-lab/tandoor/postgres cluster dir is torn/
@@ -43,45 +55,40 @@ services:
     restart: "no"
     environment:
       PGPASSWORD: "${TANDOOR_POSTGRES_PASSWORD}"
-    command: >
-      sh -c 'pg_dump -h tandoor-db -U tandoor tandoor
-      | gzip > /dest/tandoor-$$(date +%F).sql.gz
-      && ls -t /dest/tandoor-*.sql.gz | tail -n +16 | xargs -r rm; exit 0'
+    entrypoint: ["/bin/sh", "/pgdump.sh"]
+    command: ["tandoor", "-h", "tandoor-db", "-U", "tandoor", "tandoor"]
     volumes:
       - /mnt/backup/dkr/kdk-dkr-dmz-01/pgdump:/dest
+      - /mnt/backup/dkr/.pgdump-status:/status
+      - ./pgdump.sh:/pgdump.sh:ro
     networks: [tandoor_default]
 
-  # Silo (trial): its live PostgreSQL/Redis dirs are excluded below (torn if copied
-  # live) and there is no pgdump service here: Silo's own nightly backup (04:00, 7
-  # kept, pg_dump + restore set) writes to its blob store on the appdata NFS
-  # (/mnt/appdata/silo/artwork/backups/). Trial data; add a pgdump here if Silo stays.
+  # Silo (trial): its live PostgreSQL/Redis dirs are excluded from the state rsync
+  # (torn if copied live), and there is no pgdump sidecar: the DB runs inside the
+  # silo container (socket only). Silo's own nightly backup (04:00 local, 7 kept,
+  # pg_dump + restore set) writes to /mnt/appdata/silo/artwork/backups/; stage.sh
+  # copies the newest complete set to appdata/silo-backup/ so it goes offsite.
   rsync:
     image: instrumentisto/rsync-ssh:alpine3.23-r3@sha256:6cbad37c2fbdca4ac7ad9d1c1bb8990af9efd4dc76321b349935876cbb1e9e4a
     restart: "no"
+    # Local copies only (bind mounts): no network at all.
+    network_mode: none
     depends_on:
       pgdump-authelia: { condition: service_completed_successfully }
       pgdump-immich: { condition: service_completed_successfully }
       pgdump-tandoor: { condition: service_completed_successfully }
-    entrypoint: /bin/sh
-    command:
-      - -c
-      - |
-        rsync -a --delete \
-          --exclude 'immich/postgres' --exclude 'identity/postgres' \
-          --exclude 'tandoor/postgres' \
-          --exclude 'dmz-proxy/letsencrypt' --exclude 'stacks/' \
-          --exclude 'jellyfin/config/data/metadata' \
-          --exclude 'jellyfin/config/cache' \
-          --exclude 'audiobookshelf/podcasts' \
-          --exclude 'jellyfin/config/data/transcodes' \
-          --exclude 'silo/config/postgres' --exclude 'silo/config/redis' \
-          /src/ /dest/kdk-dkr-dmz-01/state/
-        rc=$$?
-        if [ $$rc -eq 0 ] || [ $$rc -eq 24 ]; then touch /dest/kdk-dkr-dmz-01/.last-backup; else echo "rsync failed rc=$$rc"; fi
-        exit 0
+    # stage.sh: /opt/kdk-lab -> state/ (--delete-excluded: excluded paths leave the
+    # mirror too), then the appdata app state -> appdata/; marker only if both parts
+    # succeeded. Always exits 0.
+    entrypoint: ["/bin/sh", "/stage.sh"]
     volumes:
       - /opt/kdk-lab:/src:ro
       - /mnt/backup/dkr:/dest
+      # Read only. stage.sh copies Seerr, Wizarr, Libreseerr, the Satisfactory
+      # Mods/ folder and the newest Silo backup set from it, and only while /appdata
+      # is NFS in /proc/self/mountinfo (a down share binds the bare local dir).
+      - /mnt/appdata:/appdata:ro
+      - ./stage.sh:/stage.sh:ro
 
   gate:
     image: busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
