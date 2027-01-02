@@ -13,7 +13,7 @@
 #   2. pg_dump | gzip into /dest/.NAME-DATE.sql.gz.partial, keeping pg_dump's
 #      own exit code (a pipeline only reports gzip's; `set -o pipefail` is not
 #      in dash, so the rc goes through a file)
-#   3. accept it only if pg_dump exited 0, gzip exited 0, `gzip -t` passes and
+#   3. accept it only if gzip exited 0, pg_dump exited 0, `gzip -t` passes and
 #      the last lines hold pg_dump's trailer `-- PostgreSQL database dump
 #      complete` (pg_dump 17.6+/18+ print `\unrestrict <key>` after it, so the
 #      trailer is looked for in the last 20 lines, not the last one)
@@ -30,11 +30,18 @@
 # never shipped, never touched by an rsync --delete):
 #   result=ok rc=0 reason=ok ts=EPOCH date=YYYY-MM-DD bytes=N file=NAME-DATE.sql.gz
 #
+# gzip's status is checked first: when gzip cannot write (disk full, NFS error)
+# it exits 1 and pg_dump then dies of SIGPIPE (rc 141), so checking pg_dump
+# first would label a full disk as a pg_dump failure. A pg_dump failure leaves
+# gzip at 0 (it just sees EOF), so that still reads reason=pg_dump_exit.
+#
 # ALWAYS exits 0: the stage's rsync waits on every dump with
 # `service_completed_successfully`, so a non-zero exit would skip the rsync,
 # fail the Komodo stage and stop the rest of the night. backup-verify is the
-# alarm: it fails the night when today's file is missing (and, with builder
-# checks, on result=fail in the status file).
+# alarm: it pages when today's NAME-DATE.sql.gz is missing or fails `gzip -t`,
+# which is what a failed dump leaves (it never writes today's file). The status
+# file is not read by backup-verify yet; it is there for people and a later
+# check.
 set -u
 name=${1:-}
 [ -n "$name" ] || { echo "pgdump name= result=fail reason=usage (pgdump.sh NAME [pg_dump args])"; exit 0; }
@@ -71,8 +78,8 @@ rm -f "$DEST/.$name-"*.partial 2>/dev/null
 grc=$?
 prc=$(cat "$rcf" 2>/dev/null); prc=${prc:-255}
 
-[ "$prc" = 0 ] || finish fail pg_dump_exit "$prc"
 [ "$grc" = 0 ] || finish fail gzip_exit "$grc"
+[ "$prc" = 0 ] || finish fail pg_dump_exit "$prc"
 gzip -t "$part" 2>/dev/null || finish fail gzip_test 0
 gzip -dc "$part" 2>/dev/null | tail -n 20 | grep -qxF -- "$TRAILER" || finish fail no_trailer 0
 mv -f "$part" "$final" || finish fail rename 0

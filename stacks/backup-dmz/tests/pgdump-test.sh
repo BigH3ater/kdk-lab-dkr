@@ -99,6 +99,18 @@ run env PGDUMP_BIN="$T/killed" sh "$HERE/pgdump.sh" app -h "$SOCK" -U postgres a
 same "killed"
 ok "pg_dump killed (rc 137) mid-dump: status fail/pg_dump_exit rc=137, nothing replaced"
 
+# 5b. disk full: gzip cannot write (exit 1), pg_dump then dies of SIGPIPE (141):
+#     labelled gzip_exit, not pg_dump_exit. Fake gzip on PATH for the -c pass only.
+REALGZ=$(command -v gzip); mkdir -p "$T/bin"
+printf '#!/bin/sh\nif [ "$1" = -c ]; then head -c 2000 > /dev/null; echo "gzip: write error: No space left on device" >&2; exit 1; fi\nexec %s "$@"\n' "$REALGZ" > "$T/bin/gzip"
+chmod +x "$T/bin/gzip"
+snap
+run env PATH="$T/bin:$PATH" sh "$HERE/pgdump.sh" app -h "$SOCK" -U postgres app; rc=$?
+[ "$rc" = 0 ] || fail "disk full: exit $rc"
+[ "$(st result)" = fail ] && [ "$(st reason)" = gzip_exit ] && [ "$(st rc)" = 1 ] || fail "disk full: status $(cat "$S/app")"
+same "disk full"
+ok "disk full (gzip exit 1, pg_dump SIGPIPE): status fail/gzip_exit rc=1, nothing replaced"
+
 # 6. a stray partial from an earlier run is removed; a good run still works.
 echo junk > "$D/.app-2026-12-31.sql.gz.partial"
 run sh "$HERE/pgdump.sh" app -h "$SOCK" -U postgres app

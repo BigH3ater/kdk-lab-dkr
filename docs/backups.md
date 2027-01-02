@@ -149,7 +149,17 @@ marker for that host. The stage's log (Loki `{stack="backup-<x>"}`) names the pa
 `/proc/self/mountinfo` (a down share would bind the bare local mountpoint and
 `rsync --delete` would empty the mirror copies), and each source must be a
 non-empty directory; otherwise that copy is kept as it was. A dkr-01 named volume
-that is gone (Docker binds an empty dir) keeps its old copy the same way.
+that is gone (Docker binds an empty dir) keeps its old copy the same way, and so
+does a mon-01 volume that is missing or empty on the host (`collect.sh` checks it
+over SSH first). The `/opt/kdk-lab` copies of every host have an empty-source
+guard: if the source has no file outside `stacks/` and `backup/` (unmounted disk,
+wiped dir, a fresh host where Komodo has only cloned the repo) while the mirror
+still holds files, the `--delete` rsync is not run: `stage: /opt/kdk-lab REFUSED`
+(dkr-01), `stage: state REFUSED` (DMZ), `<host> /opt/kdk-lab REFUSED` (collect).
+The mirror stays as it was and the marker goes stale. kdk-dkr-04 is not refused:
+its `/opt/kdk-lab` holds only `stacks/` and `backup/`, and its mirror only the
+marker. The guard does not catch a partial loss (some app dirs still there);
+the 2-week `tankz3/backup` snapshots cover that.
 
 **The mirror drops excluded paths.** Every staging rsync runs with `--delete
 --delete-excluded`, so a path that an exclude drops from the copy also leaves the
@@ -170,20 +180,14 @@ destination, add a `P` rule for it.
 
 ## Secrets in the backup tree
 
-kdk-dkr-04's `/opt/kdk-lab/backup/` (the Proton `rclone.conf`) is host-local and
-never goes to the NAS: `backup-collect` excludes `backup/` for every host and
-`--delete-excluded` removes it from the mirror (the same for kdk-dkr-01's
-`backup/`). Until 2027-01 the collect step did copy it into the mirror; `pack.sh`
-never shipped it offsite (`*/backup`). The daily `tankz3/backup` snapshots taken
-before the change age out after 2 weeks; one older snapshot outside the retention
-needs an owner decision.
+A host's `/opt/kdk-lab/backup/` (on kdk-dkr-04: the Proton `rclone.conf`) is
+host-local and is never copied into the mirror: `backup-collect` and
+`backup-dkr-01` exclude `backup/`, and `--delete-excluded` removes any older copy
+from the mirror. `pack.sh` never ships it offsite (`*/backup`). Older copies age
+out with the `tankz3/backup` snapshot retention.
 
-Restore sources for `rclone.conf`: the live file on kdk-dkr-04; the daily
-snapshots of its VM disk (`vmpool/vm-kdk-dkr-04-os`, 2 weeks); or rebuild it
-from 1Password: the Proton account entry (`username`, `password`,
-`otp_secret_key`) and `kdk-ops/proton-mirror-crypt` (the `[proton-crypt]` remote
-has only `password`, no salt), then `config reconnect` as in
-`stacks/backup-offsite/README.md`.
+Restore sources for `rclone.conf`: the live file on kdk-dkr-04, or rebuild it
+from 1Password and `config reconnect` as in `stacks/backup-offsite/README.md`.
 
 ## Host keys for backup-collect
 
@@ -233,9 +237,40 @@ Tandoor, Jellystat, wger) run 19, the same major as the client.
 
 Each dump's last outcome is in `/mnt/backup/dkr/.pgdump-status/<db>`
 (`result=ok|fail rc= reason= ts= date= bytes= file=`) and in the sidecar's log line
-`pgdump name=<db> result=ok|fail reason=...`. Silo's own backup set
-(`kdk-dkr-dmz-01/appdata/silo-backup/`) is restored with Silo's `silo backup
-restore` ([[silo]]).
+`pgdump name=<db> result=ok|fail reason=...`. Silo's own backup set: see below.
+
+## Restore the appdata copies and named volumes
+
+**SQLite is copied live.** Seerr (`jellyseerr/db/db.sqlite3`), Wizarr
+(`wizarr/database.db`), Grafana (`grafana.db`), the dkr-01 `progress.db` and
+the SQLite apps under `/opt/kdk-lab` are copied while the app runs, the same as
+the rest of the mirror has always been. In WAL mode the newest writes can still
+be in the `-wal` file next to the database. When you restore, copy the db
+together with its `-wal` and `-shm` files from the same night, with the app
+stopped. Never copy the db alone over a live one. A copy taken mid-write can be
+inconsistent: if the app refuses it, use the night before (ZFS snapshots of
+`tankz3/backup`, or an older offsite night).
+
+**The Silo backup set is flattened.** `kdk-dkr-dmz-01/appdata/silo-backup/` holds
+one set's files (`manifest.json`, `db.dump`, `restore-set.tar`, `blobs.tar`), not
+Silo's own path `silo/artwork/backups/<server_id>/<set id>/`. Rebuild that path
+from the manifest before `silo backup restore` (upstream
+`docs/architecture/backups.md`), on kdk-dkr-dmz-01:
+
+```bash
+S=/mnt/backup/dkr/kdk-dkr-dmz-01/appdata/silo-backup
+sid=$(sudo grep -o '"server_id": *"[^"]*"' $S/manifest.json | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+id=$(sudo grep -o '"id": *"[^"]*"' $S/manifest.json | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+echo "$sid / $id"                  # e.g. <uuid> / 20270101T100000.024Z-nightly
+sudo stat -c '%U:%G %a' /mnt/appdata/silo/artwork/backups      # copy this owner and mode
+sudo install -d /mnt/appdata/silo/artwork/backups/$sid/$id
+sudo rsync -a $S/ /mnt/appdata/silo/artwork/backups/$sid/$id/
+```
+
+From an offsite archive the same files are under `kdk-dkr-dmz-01/appdata/silo-backup/`.
+The stage logs each night's set as `stage: appdata silo-backup: set <id>
+completed_at=<time>`. **This restore has never been rehearsed** ([[silo]]: the
+upgrade rollback relies on a cold copy for the same reason).
 
 ## What protects VM disks and the PBS datastore
 

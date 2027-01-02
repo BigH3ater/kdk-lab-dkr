@@ -74,7 +74,7 @@ done
 [ -f "$AD/satisfactory-mods/SML/SML.uplugin" ] && [ ! -e "$AD/satisfactory-mods/big.pak" ] || fail "normal: mods"
 [ "$(cat "$AD/silo-backup/db.dump")" = new-dump ] && grep -q 20270101 "$AD/silo-backup/manifest.json" || fail "normal: silo set: $(ls "$AD/silo-backup" 2>&1)"
 [ "$(ls "$AD/silo-backup" | wc -l | tr -d ' ')" = 2 ] || fail "normal: silo-backup holds more than one set"
-grep -q 'silo-backup: set 20270101T100000.024Z-nightly' "$T/out" || fail "normal: silo set log line"
+grep -q 'silo-backup: set 20270101T100000.024Z-nightly completed_at=2027-01-01T10:00:03Z$' "$T/out" || fail "normal: silo set log line"
 [ ! -e "$AD/tmdb" ] && [ ! -e "$AD/silo" ] || fail "normal: artwork copied"
 ok "normal: 5 stale excluded paths dropped from state/, pgdump/ kept, appdata items copied (seerr w/o logs+cache, Mods only, newest complete Silo nightly set only), marker fresh"
 
@@ -135,7 +135,18 @@ grep -q 'stage: state rsync rc=24' "$T/out" || fail "rc 24: no rc=24 line"
 fresh || fail "rc 24: marker not touched"
 ok "rsync exit 24 on every copy: counted as success, marker fresh"
 
-# 8. clean again -> marker fresh.
+# 8. /opt/kdk-lab empty (zvol not mounted: a bare dir): REFUSED, state/ kept,
+#    appdata still copied, marker stale.
+mv "$S" "$T/src.off"; mkdir "$S"
+touch -d '2026-12-01' "$H/.last-backup"
+run env
+grep -q 'stage: state REFUSED' "$T/out" || fail "empty src: no REFUSED line"
+[ -f "$H/state/identity/config/configuration.yml" ] || fail "empty src: state/ wiped"
+fresh && fail "empty src: marker touched"
+ok "empty /opt/kdk-lab: REFUSED, state/ kept, marker stale"
+rmdir "$S"; mv "$T/src.off" "$S"
+
+# 9. clean again -> marker fresh.
 run env; fresh || fail "recovery: marker not touched"
 ok "all parts ok again: marker fresh"
 echo "all backup-dmz stage tests passed"

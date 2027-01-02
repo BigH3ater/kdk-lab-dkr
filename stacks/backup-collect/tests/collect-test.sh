@@ -91,10 +91,41 @@ echo "AAAAfake10.1.30.22" > "$R/10.1.30.22/hostkey"; mv "$R/10.1.30.21/hostkey.o
 mv "$V/monitoring_alertmanager-data" "$T/am.off"; echo grafana-three-x > "$V/monitoring_grafana-data/_data/grafana.db"
 touch -d '2026-12-01' "$D/kdk-mon-01/.last-backup"
 run env
-grep -q 'kdk-mon-01 volume monitoring_alertmanager-data FAILED' "$T/out" || fail "missing volume: no FAILED line"
+grep -q 'kdk-mon-01 volume monitoring_alertmanager-data missing or empty' "$T/out" || fail "missing volume: no log line"
 fresh kdk-mon-01 && fail "missing volume: marker touched"
 [ -f "$G/monitoring_alertmanager-data/silences" ] || fail "missing volume: old copy deleted"
 [ "$(cat "$G/monitoring_grafana-data/grafana.db")" = grafana-three-x ] || fail "missing volume: grafana not updated"
 fresh kdk-dkr-02 && fresh kdk-dkr-03 && fresh kdk-dkr-04 || fail "missing volume: other hosts"
-ok "missing mon-01 volume: FAILED logged, marker stale, previous copy kept, Grafana still copied"
+ok "missing mon-01 volume: logged, marker stale, previous copy kept, Grafana still copied"
+mv "$T/am.off" "$V/monitoring_alertmanager-data"
+
+# 5. the volume exists but is empty (recreated): same, the copy is not wiped.
+mv "$V/monitoring_grafana-data/_data" "$T/gr.off"; mkdir "$V/monitoring_grafana-data/_data"
+touch -d '2026-12-01' "$D/kdk-mon-01/.last-backup"
+run env
+grep -q 'kdk-mon-01 volume monitoring_grafana-data missing or empty' "$T/out" || fail "empty volume: no log line"
+[ -f "$G/monitoring_grafana-data/grafana.db" ] || fail "empty volume: copy wiped"
+fresh kdk-mon-01 && fail "empty volume: marker touched"
+ok "empty mon-01 Grafana volume: copy kept, marker stale"
+rmdir "$V/monitoring_grafana-data/_data"; mv "$T/gr.off" "$V/monitoring_grafana-data/_data"
+
+# 6. dkr-02's /opt/kdk-lab lost its app state (only the Komodo clone left, e.g. a
+#    rebuilt host or an unmounted disk): REFUSED, mirror kept, marker stale.
+mv "$R/10.1.30.21/root/opt/kdk-lab/app" "$T/app02.off"
+touch -d '2026-12-01' "$D/kdk-dkr-02/.last-backup"
+run env
+grep -q 'kdk-dkr-02 /opt/kdk-lab REFUSED' "$T/out" || fail "empty src: no REFUSED line"
+[ -f "$D/kdk-dkr-02/app/data.db" ] || fail "empty src: mirror wiped"
+fresh kdk-dkr-02 && fail "empty src: marker touched"
+fresh kdk-dkr-03 && fresh kdk-mon-01 && fresh kdk-dkr-04 || fail "empty src: other hosts"
+ok "empty remote /opt/kdk-lab (only stacks/): REFUSED, mirror kept, marker stale, other hosts fine"
+mv "$T/app02.off" "$R/10.1.30.21/root/opt/kdk-lab/app"
+
+# 7. kdk-dkr-04 as it really is: /opt/kdk-lab holds only stacks/ and backup/, the
+#    mirror only the marker. Not refused, marker fresh, still no backup/ copied.
+rm -r "$R/10.1.20.22/root/opt/kdk-lab/app" "$D/kdk-dkr-04/app"
+run env
+fresh kdk-dkr-04 || fail "dkr-04 steady state: marker not touched"
+[ ! -e "$D/kdk-dkr-04/backup" ] && ! grep -q 'kdk-dkr-04 /opt/kdk-lab REFUSED' "$T/out" || fail "dkr-04 steady state"
+ok "kdk-dkr-04 with only stacks/ + backup/ and a marker-only mirror: not refused, marker fresh"
 echo "all collect tests passed"

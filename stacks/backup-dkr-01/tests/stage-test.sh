@@ -33,7 +33,7 @@ mk "$V/network-sre-learning_progress-data/progress.db" progress
 # pg dumps written minutes earlier by the sidecars, yesterday's marker.
 mk "$D/stacks/proxy/old.yaml" stale
 mk "$D/backup/rclone/rclone.conf" old-proton-config
-mk "$D/backup/rclone/rclone.conf.bak.1789366708" old
+mk "$D/backup/rclone/rclone.conf.bak.1" old
 mk "$D/media/bazarr/backup/bazarr_backup.zip" old
 mk "$D/komodo/keys/core.key" must-go
 mk "$D/pgdump/jellystat-2027-01-02.sql.gz" dump
@@ -85,4 +85,15 @@ run env PATH="$T/bin:$PATH"
 grep -q 'stage: /opt/kdk-lab rsync rc=24' "$T/out" || fail "rc 24: no rc=24 line"
 fresh || fail "rc 24: marker not touched"
 ok "rsync exit 24 on every copy: counted as success, marker fresh"
+# 6. /opt/kdk-lab empty except the Komodo clone (unmounted / wiped): REFUSED,
+#    mirror kept (pgdump/ and volumes too), marker stale.
+mv "$S" "$T/src.off"; mkdir -p "$S/stacks/x"; echo clone > "$S/stacks/x/compose.yaml"
+touch -d '2026-12-01' "$D/.last-backup"
+run env
+grep -q 'stage: /opt/kdk-lab REFUSED' "$T/out" || fail "empty src: no REFUSED line"
+[ -f "$D/actual/data.db" ] || fail "empty src: mirror wiped"
+fresh && fail "empty src: marker touched"
+ok "empty /opt/kdk-lab (only stacks/): REFUSED, mirror kept, marker stale"
+rm -r "$S"; mv "$T/src.off" "$S"
+run env; fresh || fail "after empty src: marker not touched"
 echo "all backup-dkr-01 stage tests passed"

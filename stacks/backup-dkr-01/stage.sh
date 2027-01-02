@@ -22,6 +22,14 @@
 #    source keeps its previous copy (Docker creates an empty dir for a bind whose
 #    volume is gone).
 #
+# Empty-source guard (part 1): if /src has no file outside stacks/, backup/ and
+# lost+found (an unmounted or wiped /opt/kdk-lab, or a fresh host where Komodo
+# has only cloned the repo) while the mirror still holds files outside its
+# protected paths, the rsync is NOT run: --delete would empty the mirror and the
+# marker would say OK. The mirror is kept, the marker stays stale, the log says
+# `stage: /opt/kdk-lab REFUSED`. A missing /src is left to rsync (it fails
+# without deleting anything).
+#
 # Marker /dest/kdk-dkr-01/.last-backup is touched only when both parts succeeded,
 # so a failed volume copy pages through backup-verify's stale-marker check; the
 # log says which part failed. rsync rc 24 ("file vanished": live SQLite/media)
@@ -35,25 +43,42 @@ ok=1
 
 rsync_ok() { [ "$1" -eq 0 ] || [ "$1" -eq 24 ]; }
 
+# first_file DIR [REL...]: print the first regular file under DIR, skipping the
+# top-level paths REL (pruned), or nothing. -print -quit stops at the first hit,
+# so this is cheap even on a large tree.
+first_file() {
+  d=$1; shift
+  n=$#; i=0
+  while [ "$i" -lt "$n" ]; do p=$1; shift; set -- "$@" -path "$d/$p" -prune -o; i=$((i + 1)); done
+  find "$d" -mindepth 1 "$@" -type f -print -quit 2>/dev/null
+}
+
 # ---- 1. /opt/kdk-lab ---------------------------------------------------------
 # `komodo/keys` (Core key pair + the 2.4 encryption.key) never goes to the NAS or
 # offsite: it would sit next to the Komodo DB dumps it protects. Off-host copies:
 # the VM 300 vzdump (whole dir) and 1Password for encryption.key
 # (docs/runbooks/komodo-2.4-upgrade.md). `backup/` = the old Proton rclone.conf.
 mkdir -p "$HOSTDIR"
-rsync -a --delete --delete-excluded \
-  --filter 'P /pgdump/' --filter 'P /.last-backup' --filter 'P /_docker-volumes/' \
-  --exclude 'tdarr-temp' --exclude 'sabnzbd-incomplete' \
-  --exclude 'komodo/postgres' --exclude 'komodo/keys' \
-  --exclude 'jellystat/postgres' \
-  --exclude 'wger/postgres' --exclude 'wger/static' \
-  --exclude 'proxy/letsencrypt' \
-  --exclude 'stacks/' --exclude 'backup/' \
-  --exclude 'pgdump/' --exclude '/_docker-volumes/' \
-  "$SRC/" "$HOSTDIR/"
-rc=$?
-if rsync_ok "$rc"; then echo "stage: /opt/kdk-lab rsync rc=$rc"
-else echo "stage: /opt/kdk-lab rsync FAILED rc=$rc"; ok=0; fi
+have=""; [ -d "$SRC" ] && have=$(first_file "$SRC" stacks backup lost+found)
+kept=$(first_file "$HOSTDIR" stacks backup pgdump _docker-volumes .last-backup lost+found)
+if [ -d "$SRC" ] && [ -z "$have" ] && [ -n "$kept" ]; then
+  echo "stage: /opt/kdk-lab REFUSED: $SRC has no file outside stacks/ and backup/ but the mirror does (${kept#"$HOSTDIR"/}); source empty or not mounted? mirror kept"
+  ok=0
+else
+  rsync -a --delete --delete-excluded \
+    --filter 'P /pgdump/' --filter 'P /.last-backup' --filter 'P /_docker-volumes/' \
+    --exclude 'tdarr-temp' --exclude 'sabnzbd-incomplete' \
+    --exclude 'komodo/postgres' --exclude 'komodo/keys' \
+    --exclude 'jellystat/postgres' \
+    --exclude 'wger/postgres' --exclude 'wger/static' \
+    --exclude 'proxy/letsencrypt' \
+    --exclude 'stacks/' --exclude 'backup/' \
+    --exclude 'pgdump/' --exclude '/_docker-volumes/' \
+    "$SRC/" "$HOSTDIR/"
+  rc=$?
+  if rsync_ok "$rc"; then echo "stage: /opt/kdk-lab rsync rc=$rc"
+  else echo "stage: /opt/kdk-lab rsync FAILED rc=$rc"; ok=0; fi
+fi
 
 # ---- 2. named volumes ----------------------------------------------------------
 for v in $VOLUMES; do
