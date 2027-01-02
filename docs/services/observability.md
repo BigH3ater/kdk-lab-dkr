@@ -6,7 +6,7 @@ tier: infra
 status: live
 storage: yes
 secrets: [pushover-kdk-lab, kdk-lab-idrac-fanctl-admin]
-updated: 2026-12-29
+updated: 2027-01-01
 tags: [homelab/stack, tier/infra, status/live]
 ---
 
@@ -153,6 +153,7 @@ Loki ruler rules live in `stacks/loki/rules/*.yml` (only `.yml` files there: the
 | `CloudflareZoneSettingDrift` | `cloudflare.yml` | warning | A Cloudflare zone setting for kmkdp.com drifted from policy | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `BackupFileShrank` | `backups.yml` | warning | A nightly backup file (archive or pg dump) is under 50% of the previous file's size (pack.sh `backup-manifest` pct < 50) | [backups](backups.md#observability) |
 | `BackupVerifyMissing` | `backups.yml` | warning | No backup-verify ok/warn run for 31h, held 1h: neither its direct Loki status line (`{job="backup-verify"}`) nor its docker-event-watch exit `code=0`; the night never reached verify, or verify failed | [backups](backups.md#observability) |
+| `BackupVerifyPageLost` | `backups.yml` | critical | backup-verify reported `status=fail` and its own Pushover send failed 3 times (`pushover=failed` in its Loki line); critical, so it is also e-mailed | [backups](backups.md#observability) |
 | `CloudflareRuleDrift` | `cloudflare.yml` | warning | Cloudflare custom/rate-limit rules or DNS records for kmkdp.com changed since last week; one-time notice, resolves ~2h after the weekly run | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `CloudflareWatchMissing` | `cloudflare.yml` | warning | No cloudflare-watch output in Loki for 3h (hourly check silent) | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |
 | `CloudflareWatchWeeklyMissing` | `cloudflare.yml` | warning | No cloudflare-watch-weekly output in Loki for 8 days (Monday rule/DNS drift check silent) | [cloudflare-watch](../runbooks/security-alerts.md#cloudflare-watch) |

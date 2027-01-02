@@ -655,12 +655,15 @@ a scheduled job left no trace of a run for longer than its window
   `{host="<host>", container="docker-event-watch"}`. That does not depend on
   Komodo. backup-verify and storage-health also push their own status line
   (`{job="backup-verify"}` / `{job="storage-health", host=…}`,
-  `status=ok|warn|fail` plus counts), and cloudflare-watch-weekly pushes
+  `status=ok|warn|fail` plus counts; backup-verify adds `pushover=ok|failed`), and cloudflare-watch-weekly pushes
   `{job="cloudflare-watch", container="cloudflare-watch-weekly"}`.
 - Either signal keeps backup-verify and storage-health quiet.
   `BackupVerifyMissing` wants an **ok or warn** run, so it also fires when
   verify ran and failed (its own Pushover page has the reasons). It clears at
-  the next good night.
+  the next good night. When that page itself could not be sent (Pushover down, no
+  WAN), `BackupVerifyPageLost` (critical, so also e-mailed) says so within the
+  hour: the reasons are then only in `sudo docker logs backup-verify-verify-1` on
+  kdk-dkr-01 ([backups](../services/backups.md#observability)).
 
 1. **Many jobs on one host at once.** Alertmanager groups by alertname + host
    but re-notifies when a new alert joins the group, so a blind event-watch on

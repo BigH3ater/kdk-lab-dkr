@@ -2,23 +2,26 @@
 # (same digests as stacks/backup-offsite/compose.yaml):
 #   tests/pack-test.sh    in alpine (busybox ash + apk-added GNU tar/zstd): split
 #                         archives, excludes, rotation across formats, manifest,
-#                         the pack guard, and backup-verify's offsite + 3d-prints checks
+#                         the pack guard, failed= for a missing source
 #   tests/offsite-test.sh in rclone (busybox ash + the real rclone, a local
 #                         directory as "proton-crypt:", no network): guard, filters,
-#                         delete limit, pass loop, status line
+#                         delete limit, pass loop, landing record, status line
+#   stacks/backup-verify/tests/verify-test.sh in verify's alpine image: a full
+#                         normal night is clean, each fault gives one FAIL/WARN
+#                         line, the Pushover retry + Loki status line
 name: backup-offsite
 
 on:
   pull_request:
     paths:
       - "stacks/backup-offsite/**"
-      - "stacks/backup-verify/verify.sh"
+      - "stacks/backup-verify/**"
       - ".github/workflows/backup-offsite.yml"
   push:
     branches: [main]
     paths:
       - "stacks/backup-offsite/**"
-      - "stacks/backup-verify/verify.sh"
+      - "stacks/backup-verify/**"
       - ".github/workflows/backup-offsite.yml"
 
 permissions:
@@ -46,3 +49,8 @@ jobs:
           docker run --rm --network none -v "$PWD/stacks/backup-offsite:/w:ro" --entrypoint /bin/sh
           rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
           /w/tests/offsite-test.sh
+      - name: verify-test.sh in backup-verify's alpine image
+        run: >-
+          docker run --rm -v "$PWD/stacks:/w:ro"
+          alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+          /bin/sh /w/backup-verify/tests/verify-test.sh

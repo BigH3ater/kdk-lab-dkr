@@ -40,8 +40,8 @@
 # fail the Komodo stage and stop the rest of the night. backup-verify is the
 # alarm: it pages when today's NAME-DATE.sql.gz is missing or fails `gzip -t`,
 # which is what a failed dump leaves (it never writes today's file). The status
-# file is not read by backup-verify yet; it is there for people and a later
-# check.
+# file gives backup-verify the reason (and a WARN when it disagrees with a good
+# dump).
 set -u
 name=${1:-}
 [ -n "$name" ] || { echo "pgdump name= result=fail reason=usage (pgdump.sh NAME [pg_dump args])"; exit 0; }

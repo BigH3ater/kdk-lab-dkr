@@ -65,7 +65,7 @@
 # B2 also gets the Immich DB dumps: $DBSRC/immich-*.sql.gz -> b2photoscrypt:immich-db/
 # (one pass, 15-min cap, before the photos; same mode, --max-delete 5; refused
 # when the folder holds no immich dump). Proton already has them through the host
-# pgdumps (backup-offsite's `+ /*/pgdump/**` filter).
+# pgdumps (backup-offsite's `+ /kdk-dkr-dmz-01/pgdump/**` filter).
 # B2 flags: rclone's default comparison (size + modtime: B2 stores the source
 # modtime in the file info that the listing returns and crypt passes it through,
 # so a same-size change is still caught at no extra API cost), --fast-list,

@@ -6,7 +6,7 @@ tier: dmz
 status: live
 storage: yes
 secrets: [jellyfin-oidc]
-updated: 2026-12-27
+updated: 2027-01-01
 tags: [homelab/stack, tier/dmz, status/live]
 ---
 
@@ -160,7 +160,7 @@ Jellyfin's state lives on local disk at `/opt/kdk-lab/jellyfin/config` (bind-mou
 ### What is backed up
 
 - **Nightly (on-site):** the `backup-dmz` stack's `rsync` service mirrors `/opt/kdk-lab/` → `/mnt/backup/dkr/kdk-dkr-dmz-01/state/` on the NAS (NFS), run at 03:20 by the `nightly-backups` procedure and gated so the deploy blocks until it finishes. A `.last-backup` marker is touched on success; `backup-verify` is the single Pushover alert source.
-- **Off-site:** `backup-offsite` (on [[kdk-dkr-01]]) packs each host's NAS tree into one `tar.zst`, split into 512 MiB parts (`pack.sh`), and `rclone`s it to the Proton Drive crypt remote.
+- **Off-site:** `backup-offsite` (on [[kdk-dkr-04]] since 2026-10-30) packs each host's NAS tree into one `tar.zst`, split into 512 MiB parts (`pack.sh`), and `rclone`s it to the Proton Drive crypt remote.
 - **In scope for Jellyfin (verified present and current in both the on-site tree and the off-site pack):** `config/data/data/jellyfin.db` (+ `-wal`/`-shm`), `playback_reporting.db`, every `config/data/plugins/configurations/*.xml` **including `LDAP-Auth.xml` and `SSO-Auth.xml`** (these embed auth secrets — treat the backup as sensitive), and `config/system.xml`, `network.xml`, `encoding.xml`, `branding.xml`.
 
 ### Excluded on purpose (regenerable)

@@ -442,7 +442,7 @@ b2photoscrypt = crypt(b2photos:<bucket>), names + dirs encrypted; b2photos = B2,
 - **The Immich DB dumps.** `backup-dmz` writes `immich-YYYY-MM-DD.sql.gz` into
   `/mnt/backup/dkr/kdk-dkr-dmz-01/pgdump` earlier the same night and keeps 15. **Proton
   already has them:** `backup-offsite` syncs `/data` (= `/mnt/backup/dkr`) with
-  `--filter "+ /*/pgdump/**"`, so they land in `proton-crypt:kdk-dkr-dmz-01/pgdump/`
+  `--filter "+ /kdk-dkr-dmz-01/pgdump/**"`, so they land in `proton-crypt:kdk-dkr-dmz-01/pgdump/`
   ([[backups]]). B2 gets them from the same folder (this container already binds
   `/mnt/backup/dkr` at `/data`): one pass (15-min cap) before the photos, only
   `immich-*.sql.gz` (not authelia/tandoor), same mode (`sync`, so B2 follows the 15-kept
