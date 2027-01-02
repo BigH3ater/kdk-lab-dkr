@@ -23,7 +23,7 @@ Acquisition, subtitles, request-library management and GPU transcode on kdk-dkr-
 | Purpose | Sonarr/Radarr/Prowlarr/Bazarr/SABnzbd + Tdarr NVENC transcode |
 | Status | 🟢 Live — each UI 302s to SSO; arr health clean |
 | Host | [[kdk-dkr-01]] |
-| Images | `ghcr.io/linuxserver/sonarr:4.0.20.3014-ls329`, `ghcr.io/linuxserver/radarr:7.1.2.11103-ls333`, `ghcr.io/linuxserver/prowlarr:3.2.1.5871-ls174`, `ghcr.io/linuxserver/bazarr:development-v1.6.3-beta.22-ls31`, `ghcr.io/linuxserver/sabnzbd:5.2.0-ls289`, `ghcr.io/haveagitgat/tdarr:3.14.00`, `ghcr.io/haveagitgat/tdarr_node:3.14.00` (digest-pinned; LazyLibrarian's image is on [[lazylibrarian]]) |
+| Images | `ghcr.io/linuxserver/sonarr:4.0.20.3014-ls329`, `ghcr.io/linuxserver/radarr:7.1.2.11103-ls333`, `ghcr.io/linuxserver/prowlarr:3.2.1.5871-ls175`, `ghcr.io/linuxserver/bazarr:development-v1.6.3-beta.22-ls31`, `ghcr.io/linuxserver/sabnzbd:5.2.1-ls291`, `ghcr.io/haveagitgat/tdarr:3.14.00`, `ghcr.io/haveagitgat/tdarr_node:3.14.00` (digest-pinned; LazyLibrarian's image is on [[lazylibrarian]]) |
 | Endpoints | `prowlarr / sabnzbd / sonarr / radarr / bazarr / lazylibrarian / tdarr .kmkdp.com` |
 | Deploy | Komodo stack `media` (git-linked, `op inject` pre_deploy) |
 | Storage | `/opt/kdk-lab/media/<app>` (config); bulk on `/mnt/media/{tv,movies,staging,quarantine}` + `/mnt/dee-exchange` |

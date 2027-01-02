@@ -3,7 +3,7 @@
 # container never needs the internet. Built by Komodo (run_build) as kdk/hermes:latest.
 # Renovate bumps the FROM pin; the Claude Code version is bumped by Renovate's npm regex
 # manager (renovate.json). docs/services/hermes.md.
-FROM nousresearch/hermes-agent:v1.1.2@sha256:9f8dd7b15c93167a77a9fc0b72eca822d1ff35c322f5cdd0381c3bb18ca3d312
+FROM nousresearch/hermes-agent:v1.1.3@sha256:321d1f195d57d4662b7a3677216017ee38ca0fd461e5a01ac2ccb5cac0545527
 
 # Claude Code. --allow-scripts: the package's install script fetches its native binary;
 # without it `claude` is a stub, and `claude --version` fails the build. npm's global bin is
