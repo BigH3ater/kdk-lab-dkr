@@ -16,10 +16,13 @@ commands.
 Only the archive parts in `offsite/` (the per-host archives and the CAD library
 archive `3d-prints-*`, built from the read-only `/mnt/3d-prints` bind,
 [docs/runbooks/cad-library.md](../../docs/runbooks/cad-library.md)) + `pve-templates/**` (the Proxmox
-template vzdump) + every host's `*/pgdump/**`. The scope is set by `--filter`
+template vzdump) + the `pgdump/**` of the two hosts that write dumps (`kdk-dkr-01`,
+`kdk-dkr-dmz-01`; not any top-level dir's `pgdump/`). The scope is set by `--filter`
 rules in `offsite.sh` (all `--filter`, never mixed `--include`/`--exclude`, so
-their order is deterministic). Dot files in `offsite/` (a killed run's partials)
-and pack's staging dir `/mnt/backup/dkr/.pack-tmp/` never match.
+their order is deterministic). Dot files in `offsite/` (a killed run's partials),
+dot files in `pgdump/` (`pgdump.sh`'s in-flight `.<db>-DATE.sql.gz.partial`), any
+`*.partial`, `.pgdump-status/` and pack's staging dir `/mnt/backup/dkr/.pack-tmp/`
+never match.
 
 ## Parts, passes and the Proton freeze (2027-01)
 
@@ -52,13 +55,31 @@ permits back. From 2026-12-27 the DMZ archive reached 7.2 GB and no night finish
   `--retries 1` means a failed pass ends, and the next pass, a fresh process, is
   the retry.
 - **The time budget stays 9000 s** (the old 6 × 25 min), shared by at most
-  15 passes, and the last pass is clipped to what is left. backup-photos (the same
-  Proton session) starts no later than before, and the `BackupVerifyMissing` window
-  (31 h) still holds. A bad night needs about 4 × 10 min instead of failing after
-  150 min. Three fast failures in a row (not exit 10, under 2 min each, 60 s apart)
-  stop the night, so a dead session cannot turn into a login storm. Each pass also
-  runs under `timeout` (cap + 300 s, then KILL) because on 12-09 a frozen pass ran
-  2565 s despite its 1500 s `--max-duration`.
+  15 passes, and it is wall clock: each pass runs under `timeout` (cap + 300 s,
+  then KILL 60 s later) because on 12-09 a frozen pass ran 2565 s despite its
+  1500 s `--max-duration`, so a pass may only start with its cap clipped to
+  `9000 − elapsed − 570 s` (300 + 60 for its own worst case, 180 + 30 for the
+  landing listing after it). So the stage ends at most 9000 s after the first pass
+  (plus the guard's seconds), even when the last pass freezes; until 2027-01-02
+  the clip ignored the backstop and the worst case was 9000 + 360 s. The price:
+  the last ~9.5 min of the budget are never used for a new pass. backup-photos (the
+  same Proton session) starts no later than before, and the `BackupVerifyMissing`
+  window (31 h) still holds. A bad night needs about 4 × 10 min instead of failing
+  after 150 min.
+- **Fast failures.** A pass that exits non-10 in under 2 min **and moved no bytes**
+  (its last `--stats` line reads `0 B / ...`, or it printed none) counts; three in a
+  row (60 s apart) stop the night (`stop=fast`), so a dead session or a usage error
+  cannot turn into a login storm. A short pass that moved data (the last small
+  parts and dumps of a set, then an error) resets the count: it made progress, and
+  `OFFSITE_MAX_PASSES` and the budget still bound the night. A 512 MiB part takes
+  about 25 s at 22 MB/s, so a short pass can move real data.
+- **Landing record.** `/mnt/backup/dkr/.offsite-landed` says, per archive series,
+  the newest complete set that is on Proton, for backup-verify's per-host age check.
+  A clean night needs no Proton call (rclone checked every part); any other night
+  with a working session makes **one** `rclone lsf proton-crypt:offsite` after the
+  last pass (one process at a time, under `timeout` 180 s, inside the budget); a
+  dead session, a fatal exit 7 or no run keeps the previous dates. Details:
+  [docs/services/backups.md](../../docs/services/backups.md#offsite-landing).
 - **No stall watchdog.** A frozen process has no open connection, so rclone's
   `--timeout` never fires. Detecting the freeze would mean parsing `--stats` and
   killing rclone on a guess, and killing it during a token refresh burns the
@@ -98,19 +119,24 @@ as `/data`. The stage must then delete nothing offsite:
 - **`--max-delete`** = `(files dated tonight + 5) × (missed nights + 2)`, unless
   `OFFSITE_MAX_DELETE` is set. Files dated tonight (about 18 parts + 5 dumps) are what
   rotates out each night, and the 5 covers the monthly template pair and one-offs.
-  Missed nights are the whole days since the last `rc=0` (deletes only run on a
-  clean pass, so they pile up), capped at 4, or 3 when unknown (the first run).
+  Missed nights are the whole days since the last clean night, `rc=0` with
+  `guard=ok` (deletes only run on a clean pass, and not for a refused source, so
+  they pile up), capped at 4, or 3 when unknown (the first run).
   That gives about 56 on a normal night, out of about 140 objects on the remote, so
   a bad night's damage stays bounded even if the guard misses something. After
   3 failed nights the backlog is about 90 and the limit is 140. If the limit trips,
-  rclone exits 7 after the uploads, having deleted up to the limit. offsite does not
-  retry, and verify FAILs with `offsite: delete limit hit`. The rest is deleted on
+  rclone exits 7 after the uploads, having deleted up to the limit, and prints
+  `--max-delete threshold reached` (status `max_delete_hit=1`). offsite does not
+  retry, and verify FAILs with `offsite: delete limit hit`. rclone also exits 7 on
+  other fatal errors (auth, config): `max_delete_hit=0`, verify FAILs with
+  `rclone fatal error`. The rest is deleted on
   the next clean night, or at once by hand: see
   [docs/services/backups.md](../../docs/services/backups.md#offsite-delete-limit).
 
-Tests: `tests/pack-test.sh` (alpine image) and `tests/offsite-test.sh` (rclone
-image, a local directory as `proton-crypt:`), run by
-`.github/workflows/backup-offsite.yml`.
+Tests: `tests/pack-test.sh` (alpine image), `tests/offsite-test.sh` (rclone
+image, a local directory as `proton-crypt:`) and
+`../backup-verify/tests/verify-test.sh` (what backup-verify makes of these status
+files), run by `.github/workflows/backup-offsite.yml`.
 
 The photo originals (Immich + Insta360) are **not** shipped here: they go file by
 file in the separate `backup-photos` stack, the next stage of the procedure, which

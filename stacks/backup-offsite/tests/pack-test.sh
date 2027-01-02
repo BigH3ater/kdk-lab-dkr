@@ -1,7 +1,8 @@
 #!/bin/sh
 # Local test of pack.sh (split archives, excludes, rotation across the old
 # single-file and the new part names, same-date re-run, manifest lines, CAD change
-# list, the fail-closed guard) and of backup-verify's offsite + 3d-prints checks.
+# list, the fail-closed guard, failed= for a missing source). backup-verify's
+# checks of these files: stacks/backup-verify/tests/verify-test.sh.
 # Runs in the image pack uses (alpine, busybox ash) on a fake /data tree in a temp
 # dir with a fake mountinfo; nothing leaves the container. Needs GNU tar + zstd
 # (apk-added here when missing, so the container needs the Alpine mirror):
@@ -11,7 +12,6 @@
 # Exits non-zero on the first failed expectation.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-VERIFY=$HERE/../backup-verify/verify.sh
 if ! tar --version 2>/dev/null | grep -q 'GNU tar' || ! command -v zstd >/dev/null 2>&1; then
   apk add --no-cache tar zstd >/dev/null 2>&1 || { echo "FAIL: apk add tar zstd"; exit 1; }
 fi
@@ -166,41 +166,13 @@ grep -q '^pack: kdk-dkr-01 failed (tar rc=0, split rc=1, parts=0), older archive
 ok "split failure: nothing published or rotated, staging cleaned, status sets=0 failed=<all 7>"
 run env
 
-# --- backup-verify: the offsite status and the 3d-prints part checks
-# /dest = this tree; fake apk/curl so nothing is installed or sent.
-mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/apk"; cp "$T/bin/apk" "$T/bin/curl"; chmod +x "$T/bin/"*
-[ -e /dest ] && fail "/dest exists in this container"
-ln -s "$D" /dest; printf 'PUSHOVER_TOKEN=x\nPUSHOVER_USER=y\n' > /pushover.env
-vrun() { PATH="$T/bin:$PATH" LOKI_URL="" sh "$VERIFY" > "$T/out" 2>&1; }
-ost() { echo "rc=$1 ts=$(date +%s) date=x passes=$2 guard=$3 last_ok=0 max_delete=56" > "$D/.offsite-status"; }
-ost 0 1 ok; vrun
-! grep -q -e '^- offsite' -e '^- 3d-prints archive' "$T/out" || fail "verify clean: $(grep -e offsite -e 3d-prints "$T/out")"
-ost 90 0 "refused:not-nfs:ext4"; vrun; grep -q '^- offsite: REFUSED not-nfs:ext4 (left out tonight' "$T/out" || fail "verify refused"
-! grep -q 'rclone exit=90' "$T/out" || fail "verify: rc=90 reported as an rclone exit"
-ost 0 2 "refused:kdk-dkr-01-pgdump:empty"; vrun; grep -q '^- offsite: REFUSED kdk-dkr-01-pgdump:empty' "$T/out" || fail "verify source refused"
-ost 7 1 ok; vrun; grep -q '^- offsite: delete limit hit (rclone exit 7, more than 56 deletes pending' "$T/out" || fail "verify rc=7"
-ost 10 15 ok; vrun; grep -q '^- offsite: rclone exit=10 after 15 passes$' "$T/out" || fail "verify rc=10"
-echo "rc=0 ts=$((now - 30000)) date=x" > "$D/.offsite-status"; vrun
-grep -q '^- offsite: status stale (' "$T/out" && ! grep -q 'rclone exit' "$T/out" || fail "verify stale"
-echo "rc=10 ts=$(date +%s) date=2027-01-01T11:57:56+00:00" > "$D/.offsite-status"; vrun
-grep -q '^- offsite: rclone exit=10 after ? passes$' "$T/out" || fail "verify old-format status"
-ok "verify offsite: ok quiet; REFUSED (global + per source), delete limit (7), exit 10, stale, pre-2027 status line each get their own message"
-ost 0 1 ok
-c3=$(find "$O" -name "3d-prints-$D0.tar.zst.part-*" | wc -l | tr -d ' ')
-[ "$c3" = 1 ] || fail "3d-prints should be 1 part of 64k ($c3)"
-# re-pack the CAD library in 2 KB parts so middle/last parts exist
-PACK_DATA=$D PACK_CAD_SRC=$CAD PACK_MOUNTINFO=$MI PACK_PART_SIZE=2k sh "$HERE/pack.sh" > /dev/null 2>&1
-c3=$(find "$O" -name "3d-prints-$D0.tar.zst.part-*" | wc -l | tr -d ' ')
-[ "$c3" -ge 3 ] || fail "3d-prints: $c3 parts of 2k"
-vrun; ! grep -q '3d-prints archive' "$T/out" || fail "verify 3d-prints good: $(grep 3d-prints "$T/out")"
-last=$(find "$O" -name "3d-prints-$D0.tar.zst.part-*" | sort | tail -1); mid=$(find "$O" -name "3d-prints-$D0.tar.zst.part-002-*")
-mv "$last" "$T/last"; vrun; grep -q "^- 3d-prints archive incomplete ($((c3 - 1)) of $(printf %03d "$c3") parts" "$T/out" || fail "verify: missing last part"
-mv "$T/last" "$last"; mv "$mid" "$T/mid"; vrun; grep -q '^- 3d-prints archive incomplete' "$T/out" || fail "verify: missing middle part"
-head -c 1000 "$T/mid" > "$mid"; vrun; grep -q '^- 3d-prints archive corrupt (zstd -t of the joined parts failed)' "$T/out" || fail "verify: truncated part"
-mv "$T/mid" "$mid"; vrun; ! grep -q '3d-prints archive' "$T/out" || fail "verify 3d-prints restored"
-rm "$O"/3d-prints-"$D0".tar.zst.part-*; tar -cf - -C "$T/src" 3d-prints | zstd -q > "$O/3d-prints-$D0.tar.zst"; vrun
-! grep -q '3d-prints archive' "$T/out" || fail "verify old single 3d-prints"
-rm "$O/3d-prints-$D0.tar.zst"; vrun; grep -q "^- 3d-prints archive missing/empty ($D0)" "$T/out" || fail "verify 3d-prints missing"
-rm -f /dest /pushover.env
-ok "verify 3d-prints: $c3 parts ok; missing last / missing middle part = incomplete; truncated part = corrupt; old single accepted; none = missing"
+# 11. a host dir missing (and the CAD share empty): packed as failed=<name>:missing,
+#     the others still packed (backup-verify FAILs on failed=)
+mv "$D/kdk-dkr-03" "$T/dkr-03-away"; mv "$CAD" "$T/cad-away"; mkdir "$CAD"
+run env
+[ "$(pst guard)" = ok ] && [ "$(pst sets)" = 5 ] && [ "$(pst failed)" = "kdk-dkr-03:missing,3d-prints:missing" ] || fail "missing host: $(cat "$D/.pack-status")"
+grep -q '^pack: kdk-dkr-03 missing, FAILED$' "$T/out" && grep -q '^pack: .* empty or missing (is /mnt/3d-prints mounted on dkr-04?), FAILED$' "$T/out" || fail "missing host: log lines"
+rmdir "$CAD"; mv "$T/cad-away" "$CAD"; mv "$T/dkr-03-away" "$D/kdk-dkr-03"
+run env; [ "$(pst failed)" = none ] || fail "restored: $(cat "$D/.pack-status")"
+ok "a missing host dir and an empty CAD share: failed=kdk-dkr-03:missing,3d-prints:missing, the 5 others packed"
 echo "all pack tests passed"

@@ -70,3 +70,24 @@ groups:
           summary: "Nightly backups: no backup-verify ok for 32h (kdk-dkr-01)"
           description: "Neither backup-verify's Loki status line nor its container exit shows an ok/warn run in 32h. Either the night never reached the verify stage (Komodo → Procedures → nightly-backups: the latest run and the stage that failed; a disabled procedure or a Komodo Core outage leaves no run at all), or verify ran and failed (its own Pushover page has the reasons; `{job=\"backup-verify\"}` shows status=fail). Clears at the next ok/warn run."
           runbook: docs/services/backups.md#observability
+
+      # backup-verify FAILED and its own Pushover page did not go out (3 tries:
+      # Pushover down, a bad token, no curl because the WAN or the Alpine mirror
+      # was down). verify.sh adds pushover=ok|failed to its Loki status line.
+      # critical, so Alertmanager's critical-ops receiver sends it by e-mail too
+      # (Proton bridge on kdk-dkr-01), the channel that does not depend on
+      # Pushover. If the WAN is down nothing leaves the lab: the admin page's
+      # Backups tile (verify exit 1) and BackupVerifyMissing 32h later remain.
+      # Fires for 2h after the run, like BackupFileShrank.
+      - alert: BackupVerifyPageLost
+        expr: |
+          sum by (host) (count_over_time({job="backup-verify", host="kdk-dkr-01"} |= "status=fail " |= "pushover=failed" [2h])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          source: loki
+          scope: backups
+        annotations:
+          summary: "Nightly backups FAILED and backup-verify's Pushover page was not delivered ({{ $labels.host }})"
+          description: "backup-verify reported status=fail but could not send its Pushover message after 3 tries, so the reasons are only in its log: on kdk-dkr-01, sudo docker logs backup-verify-verify-1 (the BACKUP VALIDATION FAILED lines, then 'Pushover send FAILED (http=... curl_rc=...)'). Then check Pushover itself (its status page, the app token in /etc/kdk/pushover.env on kdk-dkr-01)."
+          runbook: docs/services/backups.md#observability

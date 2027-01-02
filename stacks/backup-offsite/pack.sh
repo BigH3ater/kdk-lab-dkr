@@ -33,6 +33,9 @@
 # in the status file. Every run writes /data/.pack-status (outside offsite/, never
 # shipped), which offsite.sh reads before it syncs:
 #   date=D ts=EPOCH guard=ok|refused:<why> sets=N parts=N failed=<name,...>|none
+# failed= lists every archive not written tonight: <name> when tar/split/mv
+# failed, <name>:missing when its source dir is missing or empty. backup-verify
+# FAILs on it (and on a missing, stale or refused status).
 # Parts are staged in /data/.pack-tmp/ (same filesystem, outside every offsite
 # filter) and renamed into offsite/ only after tar and split both succeeded, so a
 # half-written part never reaches offsite/. A re-run on the same date replaces that
@@ -387,7 +390,7 @@ pack_one() {
 # the archive never recurses /data/offsite (our own output) or /data/.pack-tmp --
 # both are siblings of the host dirs, not under one.
 for host in $HOSTS; do
-  [ -d "$DATA/$host" ] || { echo "pack: $host missing, skip"; continue; }
+  [ -d "$DATA/$host" ] || { echo "pack: $host missing, FAILED"; FAILED="$FAILED${FAILED:+,}$host:missing"; continue; }
   pack_one "$host" "$DATA" "$host" "$EXFILE"
 done
 
@@ -400,7 +403,7 @@ done
 # `.~<name>.sc.lock` (.~*.lock); keep both in step with hosts/mbp-dev/cad-sync.sh.
 # An empty /src/3d-prints means the NFS mount is down (Docker bind-mounts the
 # bare mountpoint dir): skip, so a dead mount never rotates good archives out;
-# backup-verify then fails on the missing archive.
+# it goes into failed= as 3d-prints:missing, and backup-verify FAILs on that.
 CADEX=/tmp/pack-excludes-3d-prints
 cat > "$CADEX" <<'EOF'
 *.log
@@ -421,7 +424,8 @@ if [ -n "$(ls -A "$CADSRC" 2>/dev/null)" ]; then
     rm -f "$DATA/.3d-prints-last-sync"
   fi
 else
-  echo "pack: $CADSRC empty or missing (is /mnt/3d-prints mounted on dkr-04?), skip"
+  echo "pack: $CADSRC empty or missing (is /mnt/3d-prints mounted on dkr-04?), FAILED"
+  FAILED="$FAILED${FAILED:+,}3d-prints:missing"
 fi
 
 rmdir "$STAGE" 2>/dev/null

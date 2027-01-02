@@ -45,13 +45,21 @@ In Komodo, Procedure `nightly-backups` shows a recent successful run.
 | Problem | Cause | Command to validate |
 |---|---|---|
 | No new dumps | Procedure didn't run / stack failed | Komodo Procedure history; `docker logs <backup-container>` |
-| Offsite pass exits `rc=10` | the pass hit its 10-min cap, usually the Proton freeze after a few `502`s (rclone #10224) | the next pass (a fresh process) resumes with the next part; FAIL `offsite: rclone exit=10 after N passes` only when the 9000 s budget ran out. `rc=0` in `/mnt/backup/dkr/.offsite-status` means fully in sync |
+| Offsite pass exits `rc=10` | the pass hit its 10-min cap, usually the Proton freeze after a few `502`s (rclone #10224) | the next pass (a fresh process) resumes with the next part. When the 9000 s budget runs out: WARN `offsite: not fully in sync tonight (rclone exit=10 ...)` while the last clean night is < 3 days old, FAIL after that. `rc=0` in `/mnt/backup/dkr/.offsite-status` means fully in sync |
+| WARN `offsite: tonight's set not on Proton yet: <host> (newest D)` / FAIL `... no new archive set on Proton for 3+ nights` | that host's newest complete set on Proton (`.offsite-landed`) is 1-2 / 3+ nights old | [§ Offsite landing](#offsite-landing) |
+| FAIL `offsite: 3 fast rclone failures in a row that moved nothing` | every pass failed in < 2 min without moving a byte: a dead Proton session or a broken command | `sudo docker logs backup-offsite-offsite-1 2>&1 \| grep ERROR` on kdk-dkr-04; reseed: [stacks/backup-offsite/README.md](../../stacks/backup-offsite/README.md#reseed-the-proton-session-by-hand-only-if-it-is-fully-dead) |
+| FAIL `offsite: rclone fatal error (exit 7, not the delete limit ...)` | rclone exit 7 without `--max-delete threshold reached` in its output (auth, config) | the same log's `ERROR` lines |
 | Offsite pass exits `rc=143` | the `timeout` backstop ended a pass that ignored `--max-duration` | retried like exit 10 |
 | FAIL `offsite: REFUSED not-nfs:...` / `offsite:pack-...` / `<host>-pgdump:empty` / `pve-templates:empty` | the guard left that source out (or, for `not-nfs`, made no rclone run): its Proton copy is untouched | [§ Offsite guard](#offsite-guard) |
 | FAIL `offsite: delete limit hit` | more deletes pending than `--max-delete` (after several failed nights, or a source that lost its files) | [§ Offsite delete limit](#offsite-delete-limit) |
 | FAIL `offsite: status stale` | the stage did not finish, or `/mnt/backup` was not mounted on kdk-dkr-04 (the status then went into the bare local directory) | `ssh kdkadmin@10.1.20.22 findmnt /mnt/backup`; `docker logs backup-offsite-offsite-1` |
-| Offsite pack wrote nothing / `tar` failed | `apk add tar zstd` could not reach the Alpine CDN, a host dir was absent, or the guard refused | `docker logs` the `backup-offsite-pack-*` container; `sudo cat /mnt/backup/dkr/.pack-status`; `sudo ls -la /mnt/backup/dkr/offsite/` shows today's `<host>-DATE.tar.zst.part-*` |
-| `3d-prints archive missing/empty` | `/mnt/3d-prints` not mounted on kdk-dkr-04 (pack skips an empty source) | `ssh kdkadmin@10.1.20.22 findmnt /mnt/3d-prints`; [[cad-library]] step 2 |
+| FAIL `pack: FAILED <name>[:missing],...` / `pack: REFUSED <why>` / `pack: status from D` / `pack: no status file` | `tar`/`split`/`mv` failed for that archive (`apk add tar zstd` could not reach the Alpine CDN, say), its source dir was missing or empty (`:missing`), the pack guard refused, or pack did not run today | `docker logs` the `backup-offsite-pack-*` container (the `pack:` lines); `sudo cat /mnt/backup/dkr/.pack-status`; `sudo ls -la /mnt/backup/dkr/offsite/` shows today's `<host>-DATE.tar.zst.part-*` |
+| FAIL `pack: FAILED 3d-prints:missing` | `/mnt/3d-prints` not mounted on kdk-dkr-04 (pack skips an empty source) | `ssh kdkadmin@10.1.20.22 findmnt /mnt/3d-prints`; [[cad-library]] step 2 |
+| FAIL `archive <series>-D incomplete / corrupt / missing` | a part of tonight's set is gone, the joined parts fail `zstd -t`, or the set is missing though pack reported none failed | `sudo ls -l /mnt/backup/dkr/offsite/<series>-D.*`; the previous night's set is the restore point |
+| FAIL `pgdump <db> incomplete` / `tonight's dump failed (reason=...)` | the dump has no `-- PostgreSQL database dump complete` line at its end (pg_dump cut short), or `pgdump.sh` refused it (`/mnt/backup/dkr/.pgdump-status/<db>`) | the `pgdump-<db>` container log of that host's stage |
+| FAIL `mirror: missing or empty: ...` | an appdata or Docker-volume copy is missing or empty: the copy did not run, or its source moved | the script named in the line (`stacks/backup-dmz/stage.sh`, `stacks/backup-dkr-01/stage.sh`, `stacks/backup-collect/collect.sh`) and its log |
+| FAIL `mirror: Proton config copy in the NAS mirror: ...` | an `rclone.conf` or a `<host>/backup/` dir in `/mnt/backup/dkr` | delete it by hand; the stage that copied it must exclude `/opt/kdk-lab/backup` |
+| WARN `silo-backup: ... finished Nh ago` / `grafana.db ... last changed Nh ago` | Silo's own nightly backup did not complete for 2 nights ([[silo]]), or collect copies a Grafana volume nobody writes | Silo → Backups; `docker ps` on kdk-mon-01 |
 | WARN `laptop cad-sync last ran Nd ago` | the laptop has been away/asleep, or its timer is off | on the laptop: `systemctl --user list-timers cad-sync.timer`, `journalctl --user -u cad-sync -n 20` ([[cad-library]]) |
 | Offsite accumulates dead objects | crypt password changed without a purge | `rclone purge proton:kdk-lab-backup` before the first sync under a new password |
 | WARN `photos/proton: first upload still seeding` | normal for the first nights after the photos stage went live (4 × 25-min passes a night) | [[photo-offsite]] § Proton seeding; FAIL after 14 days |
@@ -98,10 +106,11 @@ backup-change-summary date=2026-11-16 added=1 changed=1 removed=0 truncated=fals
 - `backup-change`: the newest `3d-prints` archive's file list (path, size, mtime) against the previous archive's, at most 300 lines, paths always quoted (`\` and `"` escaped; GNU tar's own escapes for odd characters stay). The summary carries the real counts and `truncated=true` past 300. With no previous archive it writes one summary line with `baseline=true`.
 - Reporting is best-effort (a subshell): it never fails or delays pack.
 - `backup-photos` (`stacks/backup-photos/photos.sh`, Loki `{stack="backup-photos", service="photos"}`) writes one `backup-manifest ... kind=photos host=kdk-nas-01 series=immich|insta360-flat name=photos/<series> bytes=N prev_bytes=N|none pct=P|none files=N prev_files=N|none guard=ok|<why>` line per photo source: bytes = the whole source tree, prev = the last night the deletion guard accepted. They show in the Files table (Proton = the final `photos rclone exit=`, `left out (guard)` for a refused source) and feed `BackupFileShrank` like the pack lines. [[photo-offsite]]
-- `offsite.sh` adds `secs=` to each `offsite pass N: rclone exit=N` line and `passes=N secs=S guard=... max_delete=N` to the final `offsite rclone exit=N` line (the `rclone exit=N` text is unchanged). rclone's own `--stats 2m` one-liners (bytes, speed) come in between, so a frozen pass shows as a flat line.
+- `offsite.sh` adds `secs=S moved=0|1` to each `offsite pass N: rclone exit=N` line (`moved=1`: the pass's last stats line showed bytes transferred) and `passes=N secs=S guard=... max_delete=N stop=done|fatal|fast|budget|passes|none landed=sync|list|carry|list-failed` to the final `offsite rclone exit=N` line (the `rclone exit=N` text is unchanged). rclone's own `--stats 2m` one-liners (bytes, speed) come in between, so a frozen pass shows as a flat line.
 - Alert `BackupFileShrank` (`stacks/loki/rules/backups.yml`, warning → Pushover like every Loki warning): a manifest line with `pct < 50`, labels `host` + `name`, fires for 2 h after the run. Check the Files table, then the previous file on kdk-dkr-04 (`sudo ls -l /mnt/backup/dkr/offsite/` or `/mnt/backup/dkr/<host>/pgdump/`) before it rotates out (archives keep 3, dumps keep 15).
-- `backup-verify` pushes one line per run straight to Loki (`stacks/backup-verify/verify.sh` `loki_status`, busybox wget to `10.1.20.21:3100`, not via Alloy): `{job="backup-verify", host="kdk-dkr-01"}` `backup-verify status=ok|warn|fail problems=N warnings=N`. The pushed line carries counts only. The problem text quotes marker and status-file contents, so it is left to Pushover and stdout (stdout reaches Loki as `{job="docker", stack="backup-verify"}`, see One-shot output below); the push does not depend on that shipping. A failed push is logged to stderr and never changes the exit code.
+- `backup-verify` pushes one line per run straight to Loki (`stacks/backup-verify/verify.sh` `loki_status`, busybox wget to `10.1.20.21:3100`, not via Alloy): `{job="backup-verify", host="kdk-dkr-01"}` `backup-verify status=ok|warn|fail problems=N warnings=N pushover=ok|failed`, sent after the Pushover attempt (3 tries: network errors, HTTP 429 and 5xx are retried, another 4xx is not; `curl -s` alone exits 0 on an HTTP error, so the HTTP code decides). The pushed line carries counts only. The problem text quotes marker and status-file contents, so it is left to Pushover and stdout (stdout reaches Loki as `{job="docker", stack="backup-verify"}`, see One-shot output below); the push does not depend on that shipping. A failed push is logged to stderr and never changes the exit code.
 - Alert `BackupVerifyMissing` (`backups.yml`, warning): no ok/warn run for 31 h, held 1 h (32 h: a slow night with offsite and photos at their caps ends ~15:52Z). Neither that status line nor docker-event-watch's `action=die code=0 project=backup-verify` appeared, so the night never reached the verify stage (an earlier stage failed, the procedure is disabled, Komodo Core was down) or verify kept failing. Open Komodo → Procedures → `nightly-backups`, latest run, the stage that failed. [Scheduled job missing](../runbooks/pushover-alerts.md#scheduled-job-missing)
+- Alert `BackupVerifyPageLost` (`backups.yml`, **critical**): a `status=fail` line with `pushover=failed`, for 2 h after the run. Critical goes to Alertmanager's `critical-ops` receiver, so it is also **e-mailed** (Proton bridge on kdk-dkr-01), the path that does not need Pushover; its Pushover leg arrives once Pushover is back. The reasons are only in the verify log: `ssh kdkadmin@10.1.20.20 'sudo docker logs backup-verify-verify-1 2>&1 | tail -40'`. With the WAN down nothing leaves the lab: the admin page's Backups tile (verify exit 1) shows it, and `BackupVerifyMissing` follows after 32 h. A failed send on an ok or warn night is only logged (and shows in the Loki line).
 
 **Re-emit the report without a backup run** (`pack.sh --report-only [YYYY-MM-DD]`): reads the files already on disk, writes the same lines, and does not pack, rotate, copy the CAD marker or write anything under `/mnt/backup`. The date defaults to the newest archive date in `offsite/`. It then holds the container `REPORT_HOLD` seconds (90): Alloy's `discovery.docker` refreshes every 60 s and only sees running containers, so a container that exits sooner never reaches Loki. Run it from a repo checkout on kdk-dkr-04, **not** the Komodo clone, outside the nightly window (03:20 until the photos step ends):
 
@@ -133,7 +142,7 @@ Other DMZ data that lives on `/mnt/appdata` instead of `/opt/kdk-lab` (Seerr, Wi
 | `stacks/backup-dkr-01/compose.yaml` | Jellystat + wger pg dumps + rsync of `/opt/kdk-lab` to the NAS. `pgdump-wger` joins the external `wger_backend` network: if the wger stack is down, the whole dkr-01 stage fails |
 | `stacks/backup-offsite/compose.yaml` | separate stage: `pack` service builds per-host archives in parts, then `offsite` service `rclone sync`s `offsite/` + `pve-templates/` + `*/pgdump/` to Proton (crypt), 10-min passes within 9000 s, writes `.offsite-status` |
 | `stacks/backup-offsite/pack.sh` | builds `/mnt/backup/dkr/offsite/<host>-YYYY-MM-DD.tar.zst.part-NNN-of-MMM` per host (512 MiB parts; excludes caches/logs/clones/creds/pgdump/ML models/game backup copies/Silo rollback copy), plus `3d-prints-YYYY-MM-DD.tar.zst.part-*` from `/src/3d-prints` (ro bind of dkr-04 `/mnt/3d-prints`), keeps the newest 3 nights of each, writes `.pack-status` |
-| `stacks/backup-offsite/offsite.sh` | guard, filters, `--max-delete`, the pass loop, `.offsite-status` (`rc= ts= date= passes= guard= last_ok= max_delete=`); knobs `OFFSITE_PASS_SECS` (600), `OFFSITE_BUDGET_SECS` (9000), `OFFSITE_MAX_PASSES` (15), `OFFSITE_MAX_DELETE` (computed) |
+| `stacks/backup-offsite/offsite.sh` | guard, filters, `--max-delete`, the pass loop, `.offsite-status` (`rc= ts= date= passes= guard= last_ok= max_delete= stop= max_delete_hit= landed=`), `.offsite-landed` (per series: the newest complete set on Proton); knobs `OFFSITE_PASS_SECS` (600), `OFFSITE_BUDGET_SECS` (9000, wall clock), `OFFSITE_MAX_PASSES` (15), `OFFSITE_MAX_DELETE` (computed), `OFFSITE_LIST_SECS` (180) |
 | `stacks/backup-dmz/compose.yaml` | Authelia + Immich + Tandoor pg dumps + rsync of `/opt/kdk-lab` (excludes live Postgres dirs, certs, clones, Jellyfin metadata/cache/transcodes, `audiobookshelf/podcasts`, Silo's live `silo/config/postgres` + `silo/config/redis`: Silo dumps its own DB nightly to the appdata NFS, [[silo]]) |
 | `stacks/backup-photos/compose.yaml`, `photos.sh` | separate stage after offsite: guard, then `rclone sync --size-only --max-delete 100` of the photo originals to `proton-crypt:photos/`, up to 4 × 25-min passes, writes `.photos-status-proton`; then B2 (DB dumps + photos, up to 2 × 60-min passes, `.photos-status-b2`) ([[photo-offsite]]) |
 | `/etc/kdk/backup-photos-b2/b2.env` (kdk-dkr-04, root 600) | B2 key, bucket, crypt password + salt for `backup-photos` (from 1Password `kdk-ops/b2-photos-app-key` + `b2-photos-crypt`; never in `rclone.conf`) |
@@ -160,14 +169,15 @@ index are in that disk image; a restore loses at most the day since the last dum
 
 ## Offsite status (2027-01-02)
 
-Encrypted offsite to Proton runs **every night** as the `backup-offsite` stage of the `nightly-backups` Procedure; there is **no** profile gate. The `pack` service writes each host's archive as 512 MiB parts into `/mnt/backup/dkr/offsite/`, then `offsite.sh` runs `rclone sync` of only the parts + `pve-templates/` + `*/pgdump/` in passes of at most 10 min (up to 15, within 9000 s, one part in flight), then writes `/mnt/backup/dkr/.offsite-status` and always exits 0 so the verify stage still runs.
+Encrypted offsite to Proton runs **every night** as the `backup-offsite` stage of the `nightly-backups` Procedure; there is **no** profile gate. The `pack` service writes each host's archive as 512 MiB parts into `/mnt/backup/dkr/offsite/`, then `offsite.sh` runs `rclone sync` of only the parts + `pve-templates/` + the `kdk-dkr-01` and `kdk-dkr-dmz-01` `pgdump/` in passes of at most 10 min (up to 15, one part in flight), all within 9000 s of wall clock including a frozen last pass and the landing listing, then writes `/mnt/backup/dkr/.offsite-landed` and `/mnt/backup/dkr/.offsite-status` and always exits 0 so the verify stage still runs.
 
 **History.** Until 2026-10-30 the whole tree went up file by file and no pass finished (Proton's API chokes on small-file volume). Packing fixed that. From 2026-12-27 the nights failed again (`rclone exit=10` after 6 × 25-min passes): rclone issue #10224 freezes a process after about three block-upload `502`s, every `502` restarted the 7 GB DMZ file from zero, and that archive had grown from 2.2 to 7.2 GB (Satisfactory's own backup copies, Immich's ML models, a Silo rollback copy). The parts, the short passes and the excludes are the 2027-01 fix; the numbers are in [stacks/backup-offsite/README.md](../../stacks/backup-offsite/README.md#parts-passes-and-the-proton-freeze-2027-01).
 
 ```bash
 ssh kdkadmin@10.1.20.22 'sudo ls -la /mnt/backup/dkr/offsite/'   # <host>-YYYY-MM-DD.tar.zst.part-NNN-of-MMM, 3 nights
 ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/.pack-status'  # date=<today> ... guard=ok sets=7 ... failed=none
-ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/.offsite-status'  # rc=0 ... guard=ok last_ok=<epoch> max_delete=N
+ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/.offsite-status'  # rc=0 ... guard=ok last_ok=<epoch> max_delete=N stop=done max_delete_hit=0 landed=sync
+ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/.offsite-landed'  # <series> <newest set on Proton> <first seen>, one line each
 ```
 
 ### Offsite guard
@@ -184,9 +194,21 @@ ssh kdkadmin@10.1.20.22 'sudo cat /mnt/backup/dkr/.offsite-status'  # rc=0 ... g
 
 A source left out keeps its Proton copy because rclone never deletes what its filters exclude (no `--delete-excluded`).
 
+### Offsite landing
+
+`backup-verify` checks per host what really is on Proton, not only the last exit code. `offsite.sh` keeps `/mnt/backup/dkr/.offsite-landed`, one line per archive series: `<series> <newest complete set on Proton: DATE|none> <first seen: DATE>`. A set counts only with all `MMM` parts (an old single file counts as one). The date comes from:
+
+| `landed=` | When | Proton cost |
+|---|---|---|
+| `sync` | the night ended `rc=0` with `offsite/` accepted: rclone checked every local part, so tonight's sets are there | none |
+| `list` | any other end while the session worked (a pass that was not a fast failure; exit 7 only for the delete limit): **one** `rclone lsf proton-crypt:offsite` after the last pass, under `timeout` 180 s, sizes compared with the local parts | one listing process, after the last pass, inside the 9000 s budget |
+| `carry` / `list-failed` | no rclone run, 3 fast failures, another fatal exit 7, or the listing failed | none: the previous dates are kept |
+
+verify: nights behind = today − that date (for `none`: since first seen, + 1). 0 = ok, 1-2 = WARN `tonight's set not on Proton yet`, 3+ = FAIL `no new archive set on Proton for 3+ nights`. The dumps are not listed: a clean night (`last_ok`) covers them, and an unfinished night FAILs once the last clean one is 3 days old.
+
 ### Offsite delete limit
 
-`--max-delete` = `(files dated tonight + 5) × (missed nights + 2)` (about 56 on a normal night; missed nights = whole days since the last `rc=0`, capped at 4, 3 on the first run). Deletes only run after a clean pass, so after failed nights they pile up: 3 failed nights leave about 90 pending, under the 140 the formula then allows. When it trips, rclone exits 7 **after** the uploads, having deleted up to the limit; offsite does not retry and verify FAILs with `offsite: delete limit hit`. What to do:
+`--max-delete` = `(files dated tonight + 5) × (missed nights + 2)` (about 56 on a normal night; missed nights = whole days since the last clean night, `rc=0` with `guard=ok`, capped at 4, 3 on the first run). A night with a refused source does not count as clean: its deletes did not run. Deletes only run after a clean pass, so after failed nights they pile up: 3 failed nights leave about 90 pending, under the 140 the formula then allows. When it trips, rclone exits 7 **after** the uploads, having deleted up to the limit, and prints `--max-delete threshold reached` (`max_delete_hit=1` in the status); offsite does not retry and verify FAILs with `offsite: delete limit hit`. An exit 7 without that line is another fatal error (auth, config) and FAILs as `rclone fatal error`. What to do:
 
 1. Check it is a backlog, not a wipe: `ssh kdkadmin@10.1.20.22 'sudo ls /mnt/backup/dkr/offsite/ | wc -l; sudo ls /mnt/backup/dkr/*/pgdump | wc -l'` (about 54 parts and 80 dumps when healthy) and `sudo cat /mnt/backup/dkr/.offsite-status`.
 2. A backlog clears itself: each clean night deletes up to the limit. To clear it now, set `OFFSITE_MAX_DELETE=300` in the `backup-offsite` stack's Komodo environment, Deploy the stack by hand outside the nightly window (it repacks tonight's date and re-uploads it, up to 150 min), then remove the variable again. Empty = the computed limit.
@@ -208,12 +230,13 @@ From Proton (NAS lost), on kdk-dkr-04, **outside the nightly window** (03:20 unt
 
 ```bash
 H=kdk-dkr-dmz-01; D=2027-01-02      # on kdk-dkr-04 (ssh kdkadmin@10.1.20.22)
-sudo mkdir -p /tmp/restore
-sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config -v /tmp/restore:/out rclone/rclone:1.76.1 \
+sudo mkdir -p /var/tmp/restore      # root disk, 104 GB free (2027-01-02); /tmp is a 15.7 GB tmpfs (RAM)
+df -h /var/tmp                       # room for the set? the DMZ one is ~2-7 GB
+sudo docker run --rm -v /opt/kdk-lab/backup/rclone:/config -v /var/tmp/restore:/out rclone/rclone:1.76.1 \
   --config /config/rclone.conf copy proton-crypt:offsite/ /out/ --include "$H-$D.tar.zst.part-*" --transfers 1
 # then on the laptop (H and D set there too):
-ssh kdkadmin@10.1.20.22 "sudo sh -c 'cat /tmp/restore/$H-$D.tar.zst.part-*'" | zstd -dc | tar -xf - -C ~/restore
-ssh kdkadmin@10.1.20.22 'sudo rm -r /tmp/restore'
+ssh kdkadmin@10.1.20.22 "sudo sh -c 'cat /var/tmp/restore/$H-$D.tar.zst.part-*'" | zstd -dc | tar -xf - -C ~/restore
+ssh kdkadmin@10.1.20.22 'sudo rm -r /var/tmp/restore'
 ```
 
 Or read-only through the laptop's own Proton session: [CAD library § Validate offsite from the laptop](../runbooks/cad-library.md#validate-offsite-from-the-laptop) (`cat ~/mnt/offsite/offsite/$H-$D.tar.zst.part-* | zstd -dc | tar -xf - -C ~/restore`).

@@ -143,10 +143,20 @@ preserves source mtimes, so a freshly-touched marker is the only reliable
 `backup-verify` (`stacks/backup-verify/verify.sh`) checks, and pages Pushover on
 any failure:
 
-- every host's `.last-backup` marker is < 2 h old (host silently skipped?)
-- DMZ `pg_dump`s for today exist, are non-empty, and pass `gzip -t`
-- `backup-offsite` reported `rclone exit=0`, no guard refusal, and its status is < 6 h old
-  (own messages for `REFUSED`, the delete limit and a stale status)
+- every host's `.last-backup` marker is < 12 h old (host silently skipped?)
+- all five `pg_dump`s for today exist, pass `gzip`, and end with pg_dump's
+  `-- PostgreSQL database dump complete` line; the reason of a failed dump comes from
+  `/mnt/backup/dkr/.pgdump-status/<db>`
+- the mirror holds the appdata and Docker-volume copies (present and non-empty, not
+  by mtime), no Proton `rclone.conf` or `<host>/backup/`; WARN when Silo's newest set
+  is > 48 h old or `grafana.db` > 30 h
+- `pack` ran today (`.pack-status`: guard=ok, `failed=none`), and tonight's archive
+  of every host + `3d-prints` has all its parts and passes `zstd -t` (~30 s)
+- `backup-offsite`: no guard refusal, status < 6 h old, the delete limit or another
+  fatal `exit 7`, a dead session (3 fast failures); an unfinished night (exit 10) is
+  a WARN while the last clean night is < 3 days old
+- per host, the newest archive set that really is on Proton
+  (`.offsite-landed`): 1-2 nights behind = WARN, 3+ = FAIL
 - the Proxmox template vzdump is present (< 40 d) — **warning only**
 - the photo originals are in sync on Proton and on B2 (`.photos-status-proton`,
   `.photos-status-b2`, same rules each): FAIL on a guard refusal, `--max-delete`, a stale
@@ -154,7 +164,10 @@ any failure:
   (< 14 days) or after a single short night; B2 also checks the Immich DB dump sync
 
 Priority 1 (retries) on failure, priority 0 on warning, quiet (-1) when clean.
-Creds from `/etc/kdk/pushover.env` (already on every host).
+Creds from `/etc/kdk/pushover.env` (already on every host). The send is retried
+(3 tries); a send that still fails shows as `pushover=failed` in verify's Loki line,
+and on a failed night the Loki rule `BackupVerifyPageLost` e-mails it
+([services/backups](services/backups.md#observability)).
 
 What each night produced (files, sizes against the previous night, CAD changes,
 upload passes) is on the Grafana **Backups → Nightly backups** dashboard, fed by
